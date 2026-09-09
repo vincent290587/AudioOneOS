@@ -168,6 +168,20 @@
     compatible = "adi,adxl345", "adxl345", "adi,adxl34x", "adxl34x";
     reg = <0x53>;
     interrupt-parent = <&intc>;
-    interrupts = <0 35 4>;
+    interrupts = <0 32 4>;
+  };
+};
+
+&axi_iic_1 {
+  status = "okay";
+  clock-frequency = <100000>;
+  
+  touchscreen@38 {
+    compatible = "focaltech,ft5336";
+    reg = <0x38>;
+    interrupt-parent = <&intc>;
+    interrupts = <0 33 4>;
+    touchscreen-size-x = <480>;
+    touchscreen-size-y = <272>;
   };
 };
