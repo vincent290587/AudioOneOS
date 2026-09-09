@@ -23,14 +23,14 @@
       alloc-ranges = <0x31000000 0x08000000>;
       linux,cma-default; /* Makes this the default pool for the system */
     };
+    
+    /* LCD screen memory reservation */
+    display_reserved: buffer@3fc00000 {
+        no-map;
+        reg = <0x3fc00000 0x400000>;
+    };
  
-  };
-  
-  axidma_chrdev: axidma_chrdev@0 {
-    compatible = "xlnx,axidma-chrdev";
-    dmas = <&spw_0_axi_dma_spw_0 0 &spw_0_axi_dma_spw_0 1>;
-    dma-names = "tx_channel", "rx_channel";
-  };    
+  }; 
   
   gpio-leds {
     compatible = "gpio-leds";
@@ -88,39 +88,8 @@
   };
 };
 
-&spw_0_axi_dma_spw_0 {
-  memory-region = <&dma_src_reserved>;
-  dma-channel@40400000 {
-    xlnx,device-id = <0x0>;
-  };
-  dma-channel@40400030 {
-    xlnx,device-id = <0x1>;
-  };
-};
-
-&spw_0_axi_fifo_mm_spw_0 {
-  compatible = "xlnx,axi-fifo-mm-s-4.3", "xlnx,axi-fifo-mm-s-4.2", "xlnx,axi-fifo-mm-s-4.1";
-};
-
-&spw_1_clk_wiz_0 {
-  status = "okay";
-};
-
-&spw_1_axi_bram_spw_native {
-  compatible = "xlnx,spacewire";
-	interrupt-parent = <&intc>;
-	interrupts = <0 34 4>;
-	clock-names = "spw_clk_tx_flex";
-	clocks = <&spw_1_clk_wiz_0 2>;
-};
-
 &axi_gpio_rgb {
   gpio-line-names = "ledR", "ledG", "ledB";
-};
-
-&spw_0_axi_gpio_spw {
-  gpio-line-names = "linkdis", "autostart", "linkstart", "txdiv0", "txdiv1", "txdiv2", "txdiv3", "txdiv4", "txdiv5", "txdiv6", "txdiv7", "errdisc", "started", "running", "connecting", "errcred", "erresc", "errpar";
-  xlnx,dout-default = <0x00000001>;
 };
 
 /* Fix broken link to DAI */
