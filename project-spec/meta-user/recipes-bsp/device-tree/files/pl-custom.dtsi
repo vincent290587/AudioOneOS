@@ -60,3 +60,16 @@
     touchscreen-size-y = <272>;
   };
 };
+
+/* HP port widths (AFI). DTG emits compatible "xlnx,afi-fpga", but the
+ * kernel's zynq-afi driver only matches "xlnx,zynq-afi-fpga"; unbound, HP0
+ * stays in 64-bit mode and the 32-bit audio formatter's DMA stalls (no
+ * period IRQs, aplay EIO). With the bitstream in BOOT.BIN the FSBL set
+ * this; with the FPGA manager the overlay has to. */
+&afi0 {
+  compatible = "xlnx,zynq-afi-fpga";
+};
+
+&afi1 {
+  compatible = "xlnx,zynq-afi-fpga";
+};
