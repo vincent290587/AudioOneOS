@@ -1,37 +1,65 @@
+# AudioOne
 
-# Intro
+PetaLinux 2025.1 project (Linux side) for the MYIR Z-turn v2 (Zynq-7010): an
+audio player (S/PDIF out) with a 480×272 RK043FN48H touchscreen. The
+programmable logic (PL) comes from the Vivado project
+[audio_fpga](../audio_fpga), and Linux loads it at runtime through the FPGA
+manager.
 
-PL Vivado project targetted at MYIR v2 Zynq 7010
+## Layout
 
-## Peripherals
+| Path | What it is |
+|---|---|
+| `design_1_wrapper.xsa` | Hardware description, a copy of `audio_fpga/design_1_wrapper.xsa` (`HARDWARE_PATH`) |
+| `project-spec/configs/config`, `rootfs_config` | PetaLinux system and rootfs configuration |
+| `project-spec/meta-user/recipes-bsp/device-tree/files/system-user.dtsi` | Base device tree: board and PS peripherals only (no PL nodes) |
+| `project-spec/meta-user/recipes-bsp/device-tree/files/pl-custom.dtsi` | Additions to the PL overlay (sound card, S/PDIF ↔ formatter links, AXI IIC + touchscreen, AXI GPIO names) |
+| `project-spec/meta-user/recipes-firmware/audio-fpga` | Firmware app: bitstream + overlay installed in `/lib/firmware/xilinx/audio-fpga/` |
+| `project-spec/meta-user/recipes-kernel/linux` | Kernel config fragments |
+| `project-spec/meta-user/recipes-user` | Audio apps: gmrender-resurrect, librespot, spotifyd, mdac |
 
-- Board peripherals
-- RK043FN48H Touchscreen from st735dk
+Board peripherals in the base tree: Ethernet (GEM0), USB host (ULPI), SD,
+QSPI flash (W25Q128), PS I2C0 (LM75 temperature, ADXL345 accelerometer), user
+LEDs and the K1 key. Memory reservations: `0x3000_0000` (16 MiB DMA tests),
+CMA 128 MiB at `0x3100_0000`, LCD framebuffer `0x3FC0_0000` (4 MiB, read by
+the PL display pipeline).
 
-## Startup
+## Build
 
 ```bash
 source ../../petalinux20251/settings.sh
+petalinux-build
+petalinux-package boot --u-boot --force    # BOOT.BIN = FSBL + U-Boot (no bitstream)
 ```
+
+Downloads and sstate are shared with the other PetaLinux projects in
+`/mnt/hdd0/Sandbox/downloads` and `/mnt/hdd0/Sandbox/sstate-cache`.
+
+### Updating the PL
+
+1. Rebuild in `audio_fpga` (see its README) and copy its
+   `design_1_wrapper.xsa` here.
+2. `petalinux-config --get-hw-description=$PWD/design_1_wrapper.xsa --silentconfig`
+3. If addresses, interrupts or IP settings changed, update `pl-custom.dtsi`.
+4. `petalinux-build`
 
 ## PL loaded at runtime (FPGA manager)
 
-The bitstream is not in BOOT.BIN; Linux loads it with its device-tree overlay.
+`CONFIG_SUBSYSTEM_FPGA_MANAGER=y`: BOOT.BIN carries no bitstream and the base
+`system.dtb` has no PL nodes. Until the overlay is loaded, the PL is
+unconfigured: no audio, LCD, touchscreen or RGB LED.
 
-- `CONFIG_SUBSYSTEM_FPGA_MANAGER=y`: the base `system.dtb` has no PL nodes.
-- PL device-tree additions (sound card, S/PDIF ↔ formatter links, AXI IIC
-  touchscreen, AXI GPIO names) live in
-  `project-spec/meta-user/recipes-bsp/device-tree/files/pl-custom.dtsi`,
-  not in `system-user.dtsi`.
-- Firmware app `recipes-firmware/audio-fpga` (dfx_dtg_zynq_full) builds
-  `/lib/firmware/xilinx/audio-fpga/audio-fpga.{bin,dtbo}` from
-  `design_1_wrapper.xsa` + `pl-custom.dtsi` (both symlinked, one source).
+- Anything that references a PL node goes in `pl-custom.dtsi`, never in
+  `system-user.dtsi` (the base tree would fail to build).
+- `device-tree.bbappend` sets `YAML_OVERLAY_CUSTOM_DTS = "pl-final.dts"` so
+  the device-tree generator (DTG) includes `pl-custom.dtsi` in the overlay,
+  and copies ours over the empty one DTG generates. The result is
+  `images/linux/pl.dtbo`.
+- The `audio-fpga` firmware app (class `dfx_dtg_zynq_full`) builds its own
+  `audio-fpga.bin` (bootgen-processed) and `audio-fpga.dtbo` from the same
+  XSA and `pl-custom.dtsi`; its `files/` are symlinks to them.
 
-Update the PL: copy `audio_fpga/design_1_wrapper.xsa` here, then
-`petalinux-config --get-hw-description=$PWD/design_1_wrapper.xsa --silentconfig`
-and `petalinux-build`.
-
-On the board:
+On the board, as root:
 
 ```bash
 fpgautil -b /lib/firmware/xilinx/audio-fpga/audio-fpga.bin \
@@ -39,5 +67,18 @@ fpgautil -b /lib/firmware/xilinx/audio-fpga/audio-fpga.bin \
 fpgautil -R -n Full                                           # unload
 ```
 
-Boot image without bitstream:
-`petalinux-package boot --u-boot --output images/linux/BOOT.BIN`
+Check that it worked: `cat /sys/class/fpga_manager/fpga0/state` shows
+`operating`, `aplay -l` lists the S/PDIF card, `i2cdetect -l` shows the AXI
+IIC bus, and the touchscreen appears in `/proc/bus/input/devices`.
+
+## SD card
+
+| Partition | Contents |
+|---|---|
+| p1, FAT32 | `BOOT.BIN`, `boot.scr`, `image.ub` (kernel + `system.dtb`) |
+| p2, ext4 | rootfs (`root=/dev/mmcblk0p2`) |
+
+Updating a card from `images/linux/`: copy `BOOT.BIN`, `boot.scr` and
+`image.ub` to p1, then either write `rootfs.ext4` to p2 or extract
+`rootfs.tar.gz` into it. The rootfs is what carries the overlay firmware and
+`fpgautil`, so both partitions have to come from the same build.
