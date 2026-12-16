@@ -28,7 +28,8 @@
 };
 
 &axi_gpio_rgb {
-  gpio-line-names = "ledR", "ledG", "ledB";
+  /* LEDS[0] drives blue and LEDS[2] red (checked on the board). */
+  gpio-line-names = "ledB", "ledG", "ledR";
 };
 
 /* Fix broken link to DAI */
@@ -45,10 +46,13 @@
 
 &axi_iic_1 {
   status = "okay";
-  clock-frequency = <10000>;
+  /* No clock-frequency: xiic only accepts 100k/400k/1M and would override
+   * the core's own 20 kHz timing (IIC_FREQ_KHZ in audio_fpga), which the
+   * 35 cm touch cable with only internal pull-ups needs. */
   
   touchscreen@38 {
-    compatible = "focaltech,ft5336";
+    /* No kernel driver matches ft5336; edt-ft5x06 handles it as an FT5x06. */
+    compatible = "focaltech,ft5336", "edt,edt-ft5306";
     reg = <0x38>;
     interrupt-parent = <&intc>;
     interrupts = <0 33 4>;

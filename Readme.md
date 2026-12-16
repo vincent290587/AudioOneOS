@@ -64,12 +64,37 @@ On the board, as root:
 ```bash
 fpgautil -b /lib/firmware/xilinx/audio-fpga/audio-fpga.bin \
          -o /lib/firmware/xilinx/audio-fpga/audio-fpga.dtbo   # load
-fpgautil -R -n Full                                           # unload
+fpgautil -R -n full                                           # unload (lowercase: -n Full exits 0 and does nothing)
 ```
 
 Check that it worked: `cat /sys/class/fpga_manager/fpga0/state` shows
 `operating`, `aplay -l` lists the S/PDIF card, `i2cdetect -l` shows the AXI
 IIC bus, and the touchscreen appears in `/proc/bus/input/devices`.
+
+To try another bitstream with the same overlay, its file name must match
+the overlay's `firmware-name` (`audio-fpga.bin`): `fpgautil` copies `-b`
+into `/lib/firmware` under its own name.
+
+Test a frame on the LCD: `~petalinux/lcd/fb_recv ~petalinux/lcd/colorbars.bin`
+(writes RGB565 to the framebuffer at `0x3FC0_0000`).
+
+### Board status (2026-12-16)
+
+Checked on the board: bitstream + overlay load and unload; S/PDIF card
+registers (`hw:0`); LCD shows the colour-bar frame; RGB LED via
+`gpiochip1` (`ledB`/`ledG`/`ledR`); AXI IIC bus at 20 kHz.
+
+Open:
+- Touch (FT5336 at `0x38` on `i2c-2`) never acknowledges, so `edt_ft5x06`
+  fails with `-EIO`. The controller side is fine (20 kHz, bus idle), so
+  this is hardware: the ~35 cm ribbon, no external pull-ups, and the
+  touch RST/power wiring. Add 2.2–4.7 kΩ pull-ups on SCL/SDA.
+- The kernel's `edt-ft5x06` has no `focaltech,ft5336` match; the node
+  also lists `edt,edt-ft5306`, which binds.
+- Ethernet comes up as `enx000a35001e53`; `/etc/network/interfaces` maps
+  `en*` to DHCP, but ifupdown runs `udhcpc -n` while the gigabit link is
+  still negotiating, so there's often no address after boot. Workaround:
+  `udhcpc -i enx000a35001e53`.
 
 ## SD card
 
