@@ -91,10 +91,11 @@ Open:
   touch RST/power wiring. Add 2.2–4.7 kΩ pull-ups on SCL/SDA.
 - The kernel's `edt-ft5x06` has no `focaltech,ft5336` match; the node
   also lists `edt,edt-ft5306`, which binds.
-- Ethernet comes up as `enx000a35001e53`; `/etc/network/interfaces` maps
-  `en*` to DHCP, but ifupdown runs `udhcpc -n` while the gigabit link is
-  still negotiating, so there's often no address after boot. Workaround:
-  `udhcpc -i enx000a35001e53`.
+- Ethernet (`enx000a35001e53`): `project-spec/configs/init-ifupdown/interfaces`
+  runs `udhcpc -b` for `en*` instead of ifupdown's `udhcpc -n`, which gave
+  up after 3 discovers while the link/switch port was still coming up.
+  Verified on one boot; a boot with the cable plugged in later hasn't been
+  tried yet.
 
 ## SD card
 
