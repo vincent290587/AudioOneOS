@@ -25,6 +25,14 @@ do_install() {
     # Install SysV init script
     install -d ${D}${sysconfdir}/init.d
     install -m 0755 ${S}/scripts/init.d/gmediarenderer ${D}${sysconfdir}/init.d/gmediarenderer
+    # Upstream's script targets a Raspberry Pi install (/usr/local/bin, user
+    # pi). Here: our binary, root in the audio group, and ALSA loopback
+    # subdevice 1, which audiohub routes to the S/PDIF output as "upnp".
+    sed -i -e 's|^DAEMON_USER=.*|DAEMON_USER="root:audio"|' \
+           -e 's|^UPNP_DEVICE_NAME=.*|UPNP_DEVICE_NAME="AudioOne"|' \
+           -e 's|^ALSA_DEVICE=.*|ALSA_DEVICE="hw:Loopback,0,1"|' \
+           -e 's|^BINARY_PATH=.*|BINARY_PATH=${bindir}/gmediarender|' \
+           ${D}${sysconfdir}/init.d/gmediarenderer
 }
 
 # Register SysV init service

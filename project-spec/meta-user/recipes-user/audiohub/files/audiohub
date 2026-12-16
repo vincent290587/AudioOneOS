@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""audiohub: route the active audio source to the S/PDIF output.
+
+Sources (see /etc/audiohub.conf):
+  loopback  a network player (shairport-sync, gmrender, ...) playing into
+            an ALSA loopback subdevice; active while that subdevice runs.
+  i2s       an I2S receiver in the PL (H1 USB interface, BT module); probed
+            with a short capture: active when data flows and isn't silent.
+  spdif     the S/PDIF receiver; probed the same way, played through the
+            PL's hardware bypass (I_SPDIF straight to O_SPDIF).
+
+The newest source to become active wins. When it stops, the output falls
+back to the highest-priority source still active. Except for the bypass,
+alsaloop copies the source to the S/PDIF output at the source's own rate;
+the S/PDIF card switches the audio clock to the matching family.
+
+State is written to /run/audiohub.json.
+"""
+
+import configparser
+import glob
+import json
+import logging
+import logging.handlers
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+
+CONF = "/etc/audiohub.conf"
+STATUS = "/run/audiohub.json"
+RATES = (32000, 44100, 48000, 88200, 96000, 176400, 192000)
+
+log = logging.getLogger("audiohub")
+
+
+# ---------------------------------------------------------------- ALSA ---
+
+def card_by_formatter(addr):
+    """Card index of the sound card built on the formatter at addr."""
+    for d in glob.glob("/sys/class/sound/card*"):
+        if addr.lower() in os.path.realpath(os.path.join(d, "device")):
+            return int(d.rsplit("card", 1)[1])
+    return None
+
+
+def card_by_id(card_id):
+    for d in glob.glob("/sys/class/sound/card*"):
+        try:
+            with open(os.path.join(d, "id")) as f:
+                if f.read().strip() == card_id:
+                    return int(d.rsplit("card", 1)[1])
+        except OSError:
+            pass
+    return None
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def substream_state(card, dev, direction, sub=0):
+    """(state, hw_ptr, rate) of /proc/asound/cardN/pcmD{p,c}/subS."""
+    base = f"/proc/asound/card{card}/pcm{dev}{direction}/sub{sub}"
+    st = read(base + "/status")
+    m = re.search(r"state:\s*(\w+)", st)
+    state = m.group(1) if m else "closed"
+    m = re.search(r"hw_ptr\s*:\s*(\d+)", st)
+    ptr = int(m.group(1)) if m else None
+    m = re.search(r"rate:\s*(\d+)", read(base + "/hw_params"))
+    rate = int(m.group(1)) if m else None
+    return state, ptr, rate
+
+
+def upnp_transport_state(url):
+    """CurrentTransportState of a UPnP AVTransport control URL, or None if
+    the renderer doesn't answer."""
+    import socket
+    import urllib.request
+    if "//auto:" in url:
+        # gmrender listens on the LAN address only, not on 127.0.0.1.
+        # A UDP connect picks the outgoing address without sending anything.
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+                sk.connect(("192.0.2.1", 9))
+                url = url.replace("//auto:", "//%s:" % sk.getsockname()[0])
+        except OSError:
+            return None
+    svc = "urn:schemas-upnp-org:service:AVTransport:1"
+    body = ('<?xml version="1.0"?><s:Envelope '
+            'xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+            f'<s:Body><u:GetTransportInfo xmlns:u="{svc}">'
+            '<InstanceID>0</InstanceID></u:GetTransportInfo></s:Body>'
+            '</s:Envelope>').encode()
+    req = urllib.request.Request(url, data=body, headers={
+        "Content-Type": 'text/xml; charset="utf-8"',
+        "SOAPACTION": f'"{svc}#GetTransportInfo"'})
+    try:
+        with urllib.request.urlopen(req, timeout=1) as r:
+            m = re.search(r"<CurrentTransportState>(\w+)<", r.read().decode())
+            return m.group(1) if m else None
+    except OSError:
+        return None
+
+
+def snap_rate(est):
+    best = min(RATES, key=lambda r: abs(r - est))
+    return best if abs(best - est) < 0.03 * best else None
+
+
+def probe(device, fmt, rate, seconds, threshold):
+    """Capture briefly. Returns the measured rate if data flows and its peak
+    exceeds threshold (fraction of full scale), else None."""
+    width = 4 if fmt in ("S24_LE", "S32_LE") else 2
+    cmd = ["arecord", "-q", "-D", device, "-f", fmt, "-c", "2",
+           "-r", str(rate), "-t", "raw",
+           "--period-time=10000", "--buffer-time=100000"]
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL)
+    except OSError as e:
+        log.error("arecord: %s", e)
+        return None
+    os.set_blocking(p.stdout.fileno(), False)
+    deadline = time.monotonic() + seconds + 0.7
+    t_first = t_last = None
+    nbytes = 0
+    peak = 0
+    try:
+        while time.monotonic() < deadline:
+            r, _, _ = select.select([p.stdout], [], [], 0.1)
+            if not r:
+                if p.poll() is not None:
+                    break
+                continue
+            chunk = p.stdout.read(65536)
+            if not chunk:
+                break
+            now = time.monotonic()
+            if t_first is None:
+                t_first = now
+                if t_first + seconds < deadline:
+                    deadline = t_first + seconds
+            else:
+                nbytes += len(chunk)
+                t_last = now
+            # prime stride, so a pure test tone cannot alias to zero
+            for i in range(0, len(chunk) - width + 1, width * 61):
+                v = int.from_bytes(chunk[i:i + width], "little", signed=True)
+                if fmt == "S24_LE":
+                    v = ((v & 0xFFFFFF) ^ 0x800000) - 0x800000
+                peak = max(peak, abs(v))
+    finally:
+        p.kill()
+        p.wait()
+    if t_first is None or t_last is None or t_last - t_first < seconds / 3:
+        return None
+    est = nbytes / (2 * width) / (t_last - t_first)
+    full = {2: 1 << 15, 4: 1 << 23 if fmt == "S24_LE" else 1 << 31}[width]
+    if peak <= threshold * full:
+        log.debug("probe %s: %d Hz but silent", device, est)
+        return None
+    return snap_rate(est)
+
+
+# ---------------------------------------------------------------- GPIO ---
+
+class Gpio:
+    """Named PL GPIO lines (python3-gpiod, libgpiod 2)."""
+
+    def __init__(self):
+        self.req = {}
+        try:
+            import gpiod
+            from gpiod.line import Direction, Value
+        except ImportError:
+            log.warning("python3-gpiod missing: no routing GPIOs")
+            self.gpiod = None
+            return
+        self.gpiod, self.Direction, self.Value = gpiod, Direction, Value
+
+    def _find(self, name):
+        for path in sorted(glob.glob("/dev/gpiochip*")):
+            try:
+                with self.gpiod.Chip(path) as chip:
+                    return path, chip.line_offset_from_id(name)
+            except (OSError, ValueError):
+                continue
+        return None, None
+
+    def output(self, name, value):
+        if not self.gpiod:
+            return
+        if name not in self.req:
+            path, off = self._find(name)
+            if path is None:
+                return
+            settings = self.gpiod.LineSettings(
+                direction=self.Direction.OUTPUT,
+                output_value=self.Value.ACTIVE if value else self.Value.INACTIVE)
+            self.req[name] = (self.gpiod.request_lines(
+                path, consumer="audiohub", config={off: settings}), off)
+        req, off = self.req[name]
+        req.set_value(off, self.Value.ACTIVE if value else self.Value.INACTIVE)
+
+    def input(self, name):
+        if not self.gpiod:
+            return None
+        if name not in self.req:
+            path, off = self._find(name)
+            if path is None:
+                return None
+            settings = self.gpiod.LineSettings(direction=self.Direction.INPUT)
+            self.req[name] = (self.gpiod.request_lines(
+                path, consumer="audiohub", config={off: settings}), off)
+        req, off = self.req[name]
+        return req.get_value(off) == self.Value.ACTIVE
+
+    def release(self):
+        for req, _ in self.req.values():
+            req.release()
+        self.req = {}
+
+
+# ------------------------------------------------------------- sources ---
+
+class Source:
+    def __init__(self, name, sec, hub):
+        self.name = name
+        self.hub = hub
+        self.type = sec.get("type")
+        self.priority = 0
+        self.active = False
+        self.since = 0.0
+        self.rate = None
+        self.misses = 0
+        self.formatter = sec.get("formatter", "")
+        self.device = sec.getint("device", 0)
+        self.subdevice = sec.getint("subdevice", 0)
+        self.format = sec.get("format", "S24_LE")
+        self.flags = sec.get("dsd_flag", "")
+        self.upnp = sec.get("upnp_control", "")
+        self.last_ptr = None
+
+    def card(self):
+        if self.type == "loopback":
+            return card_by_id("Loopback")
+        return card_by_formatter(self.formatter)
+
+    def capture_device(self):
+        c = self.card()
+        if c is None:
+            return None
+        if self.type == "loopback":
+            return f"plughw:{c},1,{self.subdevice}"
+        return f"hw:{c},{self.device}"
+
+    def set_active(self, active, rate=None):
+        if active:
+            self.misses = 0
+            self.rate = rate or self.rate
+            if not self.active:
+                # one timestamp per poll: sources starting together tie,
+                # and the priority decides
+                self.active, self.since = True, self.hub.now
+                log.info("%s active (%s Hz)", self.name, self.rate)
+        elif self.active:
+            self.misses += 1
+            if self.misses >= self.hub.misses:
+                self.active = False
+                self.last_ptr = None
+                log.info("%s stopped", self.name)
+
+    def check(self, routed):
+        """Update self.active. routed: this source is the one playing."""
+        c = self.card()
+        if c is None:
+            self.set_active(False)
+            return
+        if self.type == "loopback":
+            state, _, rate = substream_state(c, 0, "p", self.subdevice)
+            running = state == "RUNNING"
+            if running and self.upnp:
+                # gmrender keeps its ALSA sink running (writing silence)
+                # after it stops: ask the renderer itself
+                running = upnp_transport_state(self.upnp) in (
+                    "PLAYING", "TRANSITIONING", None)
+            self.set_active(running, rate)
+            return
+        if self.flags and self.hub.gpio.input(self.flags):
+            self.set_active(False)          # DSD: S/PDIF can't carry it
+            return
+        if routed and self.type != "spdif":
+            # alsaloop holds the capture: watch its hardware pointer move
+            state, ptr, _ = substream_state(c, self.device, "c")
+            moving = state == "RUNNING" and ptr is not None \
+                and ptr != self.last_ptr
+            self.last_ptr = ptr
+            self.set_active(moving)
+            return
+        if not self.hub.due(self):
+            return
+        rate = 48000
+        if self.type == "spdif":
+            fam = self.hub.output_family()
+            if fam:
+                rate = fam
+            else:
+                rate = 44100 if self.hub.flip(self) else 48000
+        got = probe(self.capture_device(), self.format, rate,
+                    self.hub.probe_time, self.hub.threshold)
+        self.set_active(got is not None, got)
+
+
+# ----------------------------------------------------------------- hub ---
+
+class Hub:
+    def __init__(self, conf):
+        g = conf["general"]
+        self.poll = g.getfloat("poll", 1.0)
+        self.probe_every = g.getfloat("probe_every", 3.0)
+        self.probe_time = g.getfloat("probe_time", 0.6)
+        self.threshold = g.getfloat("silence", 0.0005)
+        self.misses = g.getint("misses", 3)
+        self.out_formatter = g.get("output_formatter", "43c20000")
+        self.out_format = g.get("output_format", "S24_LE")
+        self.latency = g.getint("latency_us", 100000)
+        self.sync = g.get("sync", "5")
+        self.gpio = Gpio()
+        self.sources = []
+        order = g.get("priority", "").split()
+        for name in order:
+            if conf.has_section(name):
+                s = Source(name, conf[name], self)
+                s.priority = len(order) - order.index(name)
+                self.sources.append(s)
+        self.current = None
+        self.loop = None
+        self.loop_rate = None
+        self.bypass = False
+        self.next_probe = {}
+        self.flips = {}
+        self.running = True
+        self.now = 0.0
+
+    def due(self, src):
+        now = time.monotonic()
+        if now < self.next_probe.get(src.name, 0):
+            return False
+        self.next_probe[src.name] = now + self.probe_every
+        return True
+
+    def flip(self, src):
+        self.flips[src.name] = not self.flips.get(src.name, False)
+        return self.flips[src.name]
+
+    def output_family(self):
+        if self.loop and self.loop_rate:
+            return 44100 if self.loop_rate % 11025 == 0 else 48000
+        return None
+
+    def pick(self):
+        live = [s for s in self.sources if s.active]
+        if not live:
+            return None
+        return max(live, key=lambda s: (s.since, s.priority))
+
+    def stop_loop(self):
+        if self.loop:
+            self.loop.terminate()
+            try:
+                self.loop.wait(3)
+            except subprocess.TimeoutExpired:
+                self.loop.kill()
+                self.loop.wait()
+            self.loop = None
+            self.loop_rate = None
+
+    def set_bypass(self, on):
+        self.gpio.output("out_bypass", on)
+        self.bypass = on
+
+    def route(self, src):
+        self.stop_loop()
+        if src is None:
+            self.set_bypass(False)
+            log.info("output idle")
+            return
+        if src.type == "spdif":
+            self.set_bypass(True)
+            log.info("output: %s (hardware bypass)", src.name)
+            return
+        self.set_bypass(False)
+        out = card_by_formatter(self.out_formatter)
+        cap = src.capture_device()
+        if out is None or cap is None or not src.rate:
+            log.error("cannot route %s: card or rate missing", src.name)
+            return
+        cmd = ["alsaloop", "-C", cap, "-P", f"plughw:{out},0",
+               "-f", self.out_format, "-c", "2", "-r", str(src.rate),
+               "-t", str(self.latency), "-S", self.sync]
+        log.info("output: %s at %d Hz: %s", src.name, src.rate, " ".join(cmd))
+        self.loop = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+        self.loop_rate = src.rate
+
+    def write_status(self):
+        st = {
+            "current": self.current.name if self.current else None,
+            "bypass": self.bypass,
+            "rate": self.loop_rate,
+            "sources": {s.name: {"active": s.active, "rate": s.rate}
+                        for s in self.sources},
+        }
+        tmp = STATUS + ".tmp"
+        try:
+            with open(tmp, "w") as f:
+                json.dump(st, f)
+            os.replace(tmp, STATUS)
+        except OSError:
+            pass
+
+    def step(self):
+        self.now = time.monotonic()
+        for s in self.sources:
+            s.check(s is self.current)
+        if self.loop and self.loop.poll() is not None:
+            log.warning("alsaloop exited (%s)", self.loop.returncode)
+            self.loop = None
+            self.loop_rate = None
+            self.current = None   # re-route below if still active
+        want = self.pick()
+        if want is not self.current or (
+                want and want.type != "spdif" and want.rate != self.loop_rate):
+            self.current = want
+            self.route(want)
+        self.write_status()
+
+    def run(self):
+        self.gpio.output("ox2_from_tx", True)    # OX2 mirrors O_SPDIF
+        self.set_bypass(False)
+        log.info("sources: %s", ", ".join(s.name for s in self.sources))
+        while self.running:
+            t = time.monotonic()
+            try:
+                self.step()
+            except Exception:
+                log.exception("step failed")
+            time.sleep(max(0.05, self.poll - (time.monotonic() - t)))
+        self.stop_loop()
+        self.set_bypass(False)
+        self.gpio.release()
+
+
+def main():
+    conf = configparser.ConfigParser()
+    conf.read_dict({"general": {}})
+    conf.read(sys.argv[1] if len(sys.argv) > 1 else CONF)
+    level = logging.DEBUG if conf["general"].getboolean("debug", False) \
+        else logging.INFO
+    log.setLevel(level)
+    if os.path.exists("/dev/log") and sys.stderr.isatty() is False:
+        h = logging.handlers.SysLogHandler("/dev/log")
+        h.setFormatter(logging.Formatter("audiohub: %(message)s"))
+    else:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    log.addHandler(h)
+    hub = Hub(conf)
+
+    def stop(*_):
+        hub.running = False
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    hub.run()
+
+
+if __name__ == "__main__":
+    main()

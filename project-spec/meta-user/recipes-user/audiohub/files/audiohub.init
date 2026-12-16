@@ -1,0 +1,51 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          audiohub
+# Required-Start:    $local_fs $syslog
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Load the audio FPGA design and route audio sources
+### END INIT INFO
+
+DAEMON=/usr/bin/audiohub
+PIDFILE=/run/audiohub.pid
+FW=/lib/firmware/xilinx/audio-fpga
+BIN=$FW/audio-fpga.bin
+DTBO=$FW/audio-fpga.dtbo
+# /etc/default/audiohub may set DTBO, e.g. to an overlay with the oscillator
+# rates set to 0 when the audio board isn't fitted (see pl-custom.dtsi).
+[ -r /etc/default/audiohub ] && . /etc/default/audiohub
+
+# Load the PL design and its overlay unless the S/PDIF card already exists.
+load_fpga() {
+	for d in /sys/class/sound/card*; do
+		case "$(readlink -f $d/device)" in *43c20000*) return 0 ;; esac
+	done
+	[ -f $BIN ] && [ -f $DTBO ] || return 0
+	echo "Loading audio FPGA design ($DTBO)"
+	fpgautil -b $BIN -o $DTBO >/dev/null
+	sleep 2
+}
+
+case "$1" in
+start)
+	load_fpga
+	echo "Starting audiohub"
+	start-stop-daemon -S -b -m -p $PIDFILE -x /usr/bin/python3 -- $DAEMON
+	;;
+stop)
+	echo "Stopping audiohub"
+	start-stop-daemon -K -p $PIDFILE -s TERM --retry 5
+	rm -f $PIDFILE
+	;;
+restart)
+	$0 stop
+	$0 start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0

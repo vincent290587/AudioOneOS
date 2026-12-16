@@ -22,8 +22,10 @@ LCD version is on branch `fpga-overlay`. Plan and status:
 | `project-spec/meta-user/recipes-bsp/device-tree/files/system-user.dtsi` | Base device tree: board and PS peripherals only (no PL nodes) |
 | `project-spec/meta-user/recipes-bsp/device-tree/files/pl-custom.dtsi` | Additions to the PL overlay (formatter ↔ S/PDIF/I2S links for the sound cards, GPIO line names, nRF UART, AFI) |
 | `project-spec/meta-user/recipes-firmware/audio-fpga` | Firmware app: bitstream + overlay installed in `/lib/firmware/xilinx/audio-fpga/` |
-| `project-spec/meta-user/recipes-kernel/linux` | Kernel config fragments |
-| `project-spec/meta-user/recipes-user` | Audio apps: gmrender-resurrect, librespot, spotifyd, mdac |
+| `project-spec/meta-user/recipes-kernel/linux` | Kernel config fragments and the three Xilinx audio driver patches |
+| `project-spec/meta-user/recipes-user` | Audio apps: `audiohub` (source selector), gmrender-resurrect, librespot, spotifyd, mdac |
+| `project-spec/meta-user/recipes-multimedia/shairport-sync` | AirPlay receiver (classic AirPlay) |
+| `tools/noboard-dtbo.sh` | Makes the overlay variant for a board without the audio board |
 
 Board peripherals in the base tree: Ethernet (GEM0), USB host (ULPI), SD,
 QSPI flash (W25Q128), PS I2C0 (LM75 temperature, ADXL345 accelerometer), user
@@ -88,24 +90,95 @@ The formatter driver builds the cards itself from each formatter's
 `xlnx,tx`/`xlnx,rx` links (`sound/soc/xilinx/xlnx_pl_snd_card.c`); a
 `simple-audio-card` node isn't needed.
 
-Don't set `txclk_osc` without the audio board fitted: the TX clock mux
-would switch to a stopped oscillator and stall until the PL is reloaded.
+The audio clock mux (`txclk_osc`, `txclk_48k`) belongs to the kernel: the
+overlay describes it as two `gpio-mux-clock` nodes, and the S/PDIF card
+selects the oscillator for each stream's rate family. Without the audio
+board fitted, that switches to a stopped oscillator and the stream stalls
+(EIO) until the PL is reloaded; use the no-board overlay instead (below).
 
 To try another bitstream with the same overlay, its file name must match
 the overlay's `firmware-name` (`audio-fpga.bin`): `fpgautil` copies `-b`
 into `/lib/firmware` under its own name.
 
-### Board status (2026-12-16, LCD design on `fpga-overlay`)
+### Audio clock: both rate families
 
-Audio-board design, loaded on the board without the audio board fitted
-(2026-12-16, kernel with the 8250 driver and both S/PDIF patches):
-- Overlay loads; `aplay -l`/`arecord -l` show the S/PDIF card (playback and
-  capture) and both I2S capture cards; `gpioinfo` shows every line name.
-  Card numbers change between loads, so pick cards by name, not number.
-- S/PDIF playback still works on the internal clock (6 s tone in 6.03 s,
-  period IRQs counting).
+The S/PDIF TX and RX and formatter_0's `aud_mclk` share one audio clock
+(`audio_board_glue` in the PL): the internal MMCM (45.157 MHz), or the audio
+board's CR45 (45.1584 MHz, 44.1 kHz family) or CR49 (49.152 MHz, 48 kHz
+family). `pl-custom.dtsi` declares the oscillators as fixed clocks and the
+two muxes as `gpio-mux-clock` nodes on `axi_gpio_route` lines 2 and 3.
+`0003-xlnx_pl_snd_card-spdif-family-clock.patch` makes the card ask for
+1024 × 44.1 kHz or 1024 × 48 kHz, and the clock framework picks the
+oscillator. The patch also refuses a capture in the other family while
+playback is set up, and the reverse, since both share the clock.
+
+No audio board fitted: `tools/noboard-dtbo.sh` writes a copy of the overlay
+with both oscillator rates set to 0. The mux then stays on the MMCM, 44.1 kHz
+plays and 48 kHz-family streams fail cleanly in `hw_params`. Install it as
+`/lib/firmware/xilinx/audio-fpga-noboard/audio-fpga-noboard.dtbo` and set
+`DTBO=` to that path in `/etc/default/audiohub`. **Remove that file once the
+audio board is fitted.**
+
+Clock nodes added by `pl-custom.dtsi` must go under `&amba`. A second
+`&fpga_full` block makes a second fragment targeting the FPGA region, which
+then refuses the overlay ("Region already has overlay applied").
+
+## Audio hub
+
+At boot, `/etc/init.d/audiohub` (S94) loads the PL design and its overlay
+(unless the S/PDIF card already exists) and starts `/usr/bin/audiohub`.
+Sources and their settings are in `/etc/audiohub.conf`; the current state is
+in `/run/audiohub.json`; logs go to syslog.
+
+| Source | How it reaches Linux | Active when |
+|---|---|---|
+| `spdif` | S/PDIF receiver → formatter_0 S2MM | a short capture probe gets non-silent data; then played through the PL bypass (`out_bypass`), not through Linux |
+| `h1` | `i2s_rx_h1` → formatter_h1 | a probe gets non-silent data (and `h1_dsd_on` is low) |
+| `bt` | `i2s_rx_bt` → formatter_bt | a probe gets non-silent data |
+| `airplay` | shairport-sync → `hw:Loopback,0,0` | the loopback subdevice runs |
+| `upnp` | gmrender-resurrect → `hw:Loopback,0,1` | it runs and gmrender reports PLAYING |
+
+The newest source to start wins; when it stops, the output falls back to
+the highest-priority source still active. audiohub copies the source to the
+S/PDIF output with `alsaloop`, at the source's own rate (a probe measures
+the rate of the I2S and S/PDIF inputs). For S/PDIF in it uses the hardware
+bypass instead. Sound cards are found by their formatter's address, since
+card numbers change between boots.
+
+- shairport-sync 4.3.7 (`recipes-multimedia/shairport-sync`): classic
+  AirPlay, advertised by Avahi as "AudioOne". AirPlay 2 would also need
+  nqptp, libplist, libsodium and libgcrypt.
+- gmrender-resurrect: UPnP/DLNA renderer "AudioOne". The recipe fixes
+  upstream's init script, which pointed at `/usr/local/bin` and a `pi` user.
+- The kernel has `CONFIG_SND_ALOOP=y` (`audio-board.cfg`).
+
+## Board status
+
+### Audio-board design
+
+Checked on the board without the audio board fitted (2026-12-17, kernel with
+patches 0001–0003, the loopback driver and the 8250 UART):
+- Overlay loads at boot; S/PDIF card (playback and capture), both I2S capture
+  cards and the loopback card appear; `gpioinfo` shows every line name.
+  `txclk_osc`/`txclk_48k` are held by the clock mux ("select"), `out_bypass`
+  and `ox2_from_tx` by audiohub.
+- Clock mux, real overlay: a 44.1 kHz stream sets the routing register to
+  `0x5` (oscillators, CR45), and 48 kHz to `0xD` (CR49). Both then stall
+  with EIO as expected, since no oscillator is fitted; the board stays up,
+  and reloading the PL recovers.
+- Clock mux, no-board overlay: 44.1 kHz plays on the MMCM (6 s tone in
+  6.02 s); 48 kHz fails in `hw_params` (-22).
+- AirPlay: Avahi advertises `AudioOne` (`_raop._tcp`). Not yet played from
+  a real AirPlay client.
+- Network-player path: a tone played into loopback subdevice 0 is detected
+  as `airplay`, routed by `alsaloop` (output period IRQs counting), and the
+  output goes idle 3 s after it stops.
+- UPnP: SOAP `SetAVTransportURI` + `Play` from the host; gmrender plays it
+  into the loopback, audiohub routes it as `upnp`, and the output goes idle
+  when the track ends.
 - nRF UART: the AXI 16550 probes as `/dev/ttyS0` (mmio 0x81221000).
-- I2S capture with no source: `arecord` fails with EIO, as expected.
+- I2S capture with no source fails with EIO after about 0.6 s; audiohub's
+  probes treat that as "no source".
 - S/PDIF capture with no source used to hang the board. Cause, caught with
   the lockup detectors below: `xlnx_spdif_trigger` slept up to 40 ms waiting
   for channel status, under the PCM spinlock ("BUG: scheduling while
@@ -121,13 +194,15 @@ Debugging aids in `audio-board.cfg`: SysRq over the serial console, the
 soft-lockup, buddy hard-lockup and hung-task detectors (all panic), and a
 reboot 10 s after a panic, so a hang reboots the board by itself.
 
+### LCD design (branch `fpga-overlay`)
+
 Checked on the board: bitstream + overlay load and unload; S/PDIF card
 registers (`hw:0`); LCD shows the colour-bar frame; RGB LED via
 `gpiochip1` (`ledB`/`ledG`/`ledR`); AXI IIC bus at 20 kHz; S/PDIF playback
 (`aplay -D hw:0,0` of a 6 s 44.1 kHz tone runs in 6.0 s, formatter period
 IRQs counting, rc=0).
 
-S/PDIF needs three fixes, all in this tree:
+S/PDIF needs these fixes, all in this tree:
 - `&afi0` in `pl-custom.dtsi` gets the `xlnx,zynq-afi-fpga` compatible so
   `zynq-afi.c` binds and sets HP0 to 32 bits.
 - `linux-xlnx/0001-xlnx_spdif-clear-fifo-flush.patch`: the driver sets the
@@ -137,11 +212,8 @@ S/PDIF needs three fixes, all in this tree:
 - `linux-xlnx/0002-xlnx_spdif-detect-rx-stream-in-prepare.patch`: the RX
   stream detection slept in `.trigger` (atomic) and hung the board; it now
   runs in `.prepare`.
-
-Only 44.1 kHz-family rates play for now (the TX clock defaults to the
-45.1584 MHz MMCM). With the audio board, the PL can switch the TX to the
-board's 49.152 MHz oscillator for the 48 kHz family; the kernel side of that
-is still to do (see the plan).
+- `linux-xlnx/0003-xlnx_pl_snd_card-spdif-family-clock.patch`: the card asks
+  for the rate family's base clock (see "Audio clock" above).
 
 Open:
 - LCD branch only: touch (FT5336 at `0x38`) never acknowledges; it needs

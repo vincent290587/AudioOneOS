@@ -1,0 +1,93 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx_pl_snd_card: S/PDIF asks for the rate family's clock
+
+xlnx_spdif_card_hw_params() set aud_mclk to 1024 x rate. With aud_mclk
+behind a clock mux of a 45.1584 MHz and a 49.152 MHz oscillator, the mux
+picks the highest parent not above the request: 88.2 kHz and up got the
+48 kHz family's clock, and rates below 44.1 kHz found no parent at all.
+Ask for 1024 x 44.1 kHz or 1024 x 48 kHz instead; the S/PDIF cores divide
+that down. Write the actual MCLK/fs ratio for the formatter. Playback and
+capture share the clock, so refuse a stream in the other family while one
+is set up.
+
+--- a/sound/soc/xilinx/xlnx_snd_common.h	2026-12-16 23:26:01.161611570 +0100
++++ b/sound/soc/xilinx/xlnx_snd_common.h	2026-12-16 23:26:01.187436421 +0100
+@@ -19,5 +19,8 @@
+ 	u32 mclk_ratio;
+ 	int xlnx_snd_dev_id;
+ 	struct clk *mclk;
++	/* S/PDIF: both directions share mclk; rate set and who holds it */
++	unsigned long mclk_family;
++	bool mclk_held[XLNX_MAX_PATHS];
+ };
+ #endif /* _XLNX_SND_COMMON_H */
+--- a/sound/soc/xilinx/xlnx_pl_snd_card.c	2026-12-16 23:26:01.161523909 +0100
++++ b/sound/soc/xilinx/xlnx_pl_snd_card.c	2026-12-16 23:26:01.187640025 +0100
+@@ -56,17 +56,55 @@
+ 	},
+ };
+ 
++/*
++ * The S/PDIF cores' aud_clk can come from a clock mux (for instance the
++ * 45.1584 MHz and 49.152 MHz oscillators and an internal clock). Ask for the
++ * rate family's base clock, 1024 x 44.1 kHz or 1024 x 48 kHz: the cores
++ * divide it by 64 x {4, 8, 16, 24, 32, 48, 64}, which covers 32 to 192 kHz.
++ * Asking for 1024 x rate made the mux pick the 48 kHz family's clock for
++ * 88.2 kHz and above (the highest parent rate not above the request), and
++ * failed below 44.1 kHz.
++ *
++ * Playback and capture share this clock, so a stream in the other family
++ * is refused while one is set up.
++ */
+ static int xlnx_spdif_card_hw_params(struct snd_pcm_substream *substream,
+ 				     struct snd_pcm_hw_params *params)
+ {
+ 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+ 	struct pl_card_data *prv = snd_soc_card_get_drvdata(rtd->card);
+ 	u32 sample_rate = params_rate(params);
++	int dir = substream->stream;
++	unsigned long family;
++	int ret;
++
++	family = (sample_rate % 11025) ? 1024 * 48000 : 1024 * 44100;
++	if (prv->mclk_held[!dir] && prv->mclk_family != family) {
++		dev_err(rtd->card->dev,
++			"%u Hz: the other direction holds the %lu Hz clock\n",
++			sample_rate, prv->mclk_family);
++		return -EBUSY;
++	}
+ 
+-	/* mclk must be >=1024 * sampleing rate */
+-	prv->mclk_val = 1024 * sample_rate;
+-	prv->mclk_ratio = 1024;
+-	return clk_set_rate(prv->mclk, prv->mclk_val);
++	ret = clk_set_rate(prv->mclk, family);
++	if (ret)
++		return ret;
++	prv->mclk_family = family;
++	prv->mclk_held[dir] = true;
++
++	/* the formatter writes mclk_ratio to its FS multiplier register */
++	prv->mclk_val = clk_get_rate(prv->mclk);
++	prv->mclk_ratio = DIV_ROUND_CLOSEST(prv->mclk_val, sample_rate);
++	return 0;
++}
++
++static int xlnx_spdif_card_hw_free(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = substream->private_data;
++	struct pl_card_data *prv = snd_soc_card_get_drvdata(rtd->card);
++
++	prv->mclk_held[substream->stream] = false;
++	return 0;
+ }
+ 
+ static int xlnx_sdi_card_hw_params(struct snd_pcm_substream *substream,
+@@ -213,6 +251,7 @@
+ 
+ static const struct snd_soc_ops xlnx_spdif_card_ops = {
+ 	.hw_params = xlnx_spdif_card_hw_params,
++	.hw_free = xlnx_spdif_card_hw_free,
+ };
+ 
+ SND_SOC_DAILINK_DEFS(xlnx_i2s_capture,

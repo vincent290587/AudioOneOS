@@ -17,6 +17,7 @@
  */
 &hier_spdif_audio_formatter_0 {
   status = "okay";
+  clocks = <&audio_clk_mux>, <&clkc 15>, <&clkc 15>, <&clkc 15>;
   xlnx,tx = <&hier_spdif_spdif_0>;
   xlnx,rx = <&spdif_rx>;
 };
@@ -24,11 +25,62 @@
 &hier_spdif_spdif_0 {
   status = "okay";
   xlnx,snd-pcm = <&hier_spdif_audio_formatter_0>;
+  clocks = <&audio_clk_mux>, <&clkc 15>, <&clkc 15>;
 };
 
 &spdif_rx {
   status = "okay";
+  clocks = <&audio_clk_mux>, <&clkc 15>, <&clkc 15>;
   xlnx,snd-pcm = <&hier_spdif_audio_formatter_0>;
+};
+
+/*
+ * S/PDIF audio clock (aud_clk of audio_board_glue.vhd): formatter_0's
+ * aud_mclk and the aud_clk_i of both S/PDIF cores, which divide it down.
+ *
+ *   misc_clk_0 (MMCM, 45.157384 MHz) --0-+
+ *   CR45 45.1584 MHz --0-+               +-- audio_clk_mux (txclk_osc) = aud_clk
+ *   CR49 49.152 MHz  --1-+- txclk_mux ---1
+ *                          (txclk_48k)
+ *
+ * The clock framework drives both select lines: the S/PDIF card asks for
+ * 1024 x 44.1 kHz or 1024 x 48 kHz (kernel patch 0003), and the muxes pick
+ * the matching oscillator. Without the audio board the oscillators don't
+ * run and a stream on them stalls; for that case build the overlay with
+ * both oscillator rates set to 0, which leaves the MMCM selected and makes
+ * the 48 kHz family fail cleanly in hw_params.
+ *
+ * These nodes go under amba, not fpga_full: a second fragment targeting the
+ * FPGA region makes it refuse the overlay ("Region already has overlay
+ * applied").
+ */
+&amba {
+  audio_osc_45m: audio-osc-45m {
+    compatible = "fixed-clock";
+    #clock-cells = <0>;
+    clock-frequency = <45158400>;
+    clock-output-names = "cr45";
+  };
+  audio_osc_49m: audio-osc-49m {
+    compatible = "fixed-clock";
+    #clock-cells = <0>;
+    clock-frequency = <49152000>;
+    clock-output-names = "cr49";
+  };
+  txclk_mux: txclk-mux {
+    compatible = "gpio-mux-clock";
+    #clock-cells = <0>;
+    clocks = <&audio_osc_45m>, <&audio_osc_49m>;
+    select-gpios = <&axi_gpio_route 3 0>;
+    clock-output-names = "osc_clk";
+  };
+  audio_clk_mux: audio-clk-mux {
+    compatible = "gpio-mux-clock";
+    #clock-cells = <0>;
+    clocks = <&misc_clk_0>, <&txclk_mux>;
+    select-gpios = <&axi_gpio_route 2 0>;
+    clock-output-names = "aud_clk";
+  };
 };
 
 &formatter_h1 {
@@ -71,11 +123,11 @@
  * Audio routing (outputs, see audio_board_glue.vhd in audio_fpga):
  *   ox2_from_tx    1: optical OX2 carries O_SPDIF, 0: I_SPDIF (reset 1)
  *   out_bypass     1: O_SPDIF = I_SPDIF unchanged, 0: the transmitter (reset 0)
- *   txclk_osc      1: TX clock from the board oscillators, 0: internal MMCM
- *                  (reset 0). Only with the audio board fitted: switching to
- *                  a clock that isn't running stalls the TX until the PL is
- *                  reloaded.
+ *   txclk_osc      1: audio clock from the board oscillators, 0: internal
+ *                  MMCM (reset 0)
  *   txclk_48k      oscillator: 0 = CR45 (44.1 kHz family), 1 = CR49 (48 kHz)
+ * The two txclk lines belong to the clock muxes above (the kernel drives
+ * them; gpioinfo shows them as used by "select").
  */
 &axi_gpio_route {
   gpio-line-names = "ox2_from_tx", "out_bypass", "txclk_osc", "txclk_48k";
