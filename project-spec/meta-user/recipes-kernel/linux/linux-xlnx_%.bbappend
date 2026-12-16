@@ -7,3 +7,6 @@ SRC_URI += "file://user_2026-01-11-13-49-00.cfg \
             "
 
 SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch"
+
+# Audio board: 8250 UART for the nRF52
+SRC_URI += "file://audio-board.cfg"

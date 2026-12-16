@@ -2,29 +2,53 @@
  * Additions to the PL overlay (pl.dtbo). With CONFIG_SUBSYSTEM_FPGA_MANAGER
  * the PL nodes are no longer in the base device tree, so everything that
  * references them lives here and is applied together with the bitstream:
- *   fpgautil -b design_1_wrapper.bit.bin -o pl.dtbo
+ *   fpgautil -b audio-fpga.bin -o audio-fpga.dtbo
+ *
+ * PL design: audio_fpga branch audio-board (docs/audio-board-plan.md there).
  */
 
-&{/} {
-  sound {
-      status = "okay"; 
-      compatible = "simple-audio-card";
-      simple-audio-card,name = "Zynq Sound Formatter";
-      simple-audio-card,bitclock-master = <&dailink0_master>;
-      simple-audio-card,frame-master = <&dailink0_master>;
-      
-      /* advertise supported rates & formats */
-      simple-audio-card,rates = <44100>;
-      simple-audio-card,formats = "S16_LE", "S24_LE";
+/*
+ * Sound cards. The formatter driver builds one card per audio formatter
+ * from its xlnx,tx / xlnx,rx links (sound/soc/xilinx/xlnx_pl_snd_card.c):
+ *   xlnx-spdif-snd-card-0  device 0 playback: S/PDIF out (O_SPDIF)
+ *                          device 1 capture:  S/PDIF in  (I_SPDIF)
+ *   xlnx-i2s-snd-card-0/1  capture: H1 (USB interface) and the BT module
+ * Each I2S or S/PDIF block points back at its formatter with xlnx,snd-pcm.
+ */
+&hier_spdif_audio_formatter_0 {
+  status = "okay";
+  xlnx,tx = <&hier_spdif_spdif_0>;
+  xlnx,rx = <&spdif_rx>;
+};
 
-      simple-audio-card,cpu {
-          sound-dai = <&hier_spdif_audio_formatter_0>;  /* <- Sound Formatter IP */
-      };
+&hier_spdif_spdif_0 {
+  status = "okay";
+  xlnx,snd-pcm = <&hier_spdif_audio_formatter_0>;
+};
 
-      dailink0_master: simple-audio-card,codec {
-          sound-dai = <&hier_spdif_spdif_0>;
-      };
-  };
+&spdif_rx {
+  status = "okay";
+  xlnx,snd-pcm = <&hier_spdif_audio_formatter_0>;
+};
+
+&formatter_h1 {
+  status = "okay";
+  xlnx,rx = <&i2s_rx_h1>;
+};
+
+&i2s_rx_h1 {
+  status = "okay";
+  xlnx,snd-pcm = <&formatter_h1>;
+};
+
+&formatter_bt {
+  status = "okay";
+  xlnx,rx = <&i2s_rx_bt>;
+};
+
+&i2s_rx_bt {
+  status = "okay";
+  xlnx,snd-pcm = <&formatter_bt>;
 };
 
 &axi_gpio_rgb {
@@ -32,44 +56,42 @@
   gpio-line-names = "ledB", "ledG", "ledR";
 };
 
-/* Fix broken link to DAI */
-&hier_spdif_audio_formatter_0 {
-  status = "okay";
-  xlnx,tx = <&hier_spdif_spdif_0>;
+/*
+ * Audio board inputs. Channel 1 (lines 0-6) are the flags of the USB
+ * interface on H1, inputs with an interrupt; channel 2 (lines 7-8) are the
+ * nRF52's SWD pins, for OpenOCD's linuxgpiod driver.
+ */
+&axi_gpio_audio {
+  gpio-line-names = "h1_mute", "h1_dsd_on", "h1_dsd64_128",
+                    "h1_f0", "h1_f1", "h1_f2", "h1_f3",
+                    "nrf_swdio", "nrf_swdclk";
 };
 
-/* Link the SPDIF TX IP with its Audio Formatter */
-&hier_spdif_spdif_0 {
-  status = "okay";
-  xlnx,snd-pcm = <&hier_spdif_audio_formatter_0>;
+/*
+ * Audio routing (outputs, see audio_board_glue.vhd in audio_fpga):
+ *   ox2_from_tx    1: optical OX2 carries O_SPDIF, 0: I_SPDIF (reset 1)
+ *   out_bypass     1: O_SPDIF = I_SPDIF unchanged, 0: the transmitter (reset 0)
+ *   txclk_osc      1: TX clock from the board oscillators, 0: internal MMCM
+ *                  (reset 0). Only with the audio board fitted: switching to
+ *                  a clock that isn't running stalls the TX until the PL is
+ *                  reloaded.
+ *   txclk_48k      oscillator: 0 = CR45 (44.1 kHz family), 1 = CR49 (48 kHz)
+ */
+&axi_gpio_route {
+  gpio-line-names = "ox2_from_tx", "out_bypass", "txclk_osc", "txclk_48k";
 };
 
-&axi_iic_1 {
-  status = "okay";
-  /* No clock-frequency: xiic only accepts 100k/400k/1M and would override
-   * the core's own 20 kHz timing (IIC_FREQ_KHZ in audio_fpga), which the
-   * 35 cm touch cable with only internal pull-ups needs. */
-  
-  touchscreen@38 {
-    /* No kernel driver matches ft5336; edt-ft5x06 handles it as an FT5x06. */
-    compatible = "focaltech,ft5336", "edt,edt-ft5306";
-    reg = <0x38>;
-    interrupt-parent = <&intc>;
-    interrupts = <0 33 4>;
-    touchscreen-size-x = <480>;
-    touchscreen-size-y = <272>;
-  };
+/* nRF52 (BMD-300) UART, with hardware flow control. */
+&axi_uart_nrf {
+  current-speed = <115200>;
+  uart-has-rtscts;
 };
 
-/* HP port widths (AFI). DTG emits compatible "xlnx,afi-fpga", but the
+/* HP port width (AFI). DTG emits compatible "xlnx,afi-fpga", but the
  * kernel's zynq-afi driver only matches "xlnx,zynq-afi-fpga"; unbound, HP0
- * stays in 64-bit mode and the 32-bit audio formatter's DMA stalls (no
+ * stays in 64-bit mode and the 32-bit audio formatters' DMA stalls (no
  * period IRQs, aplay EIO). With the bitstream in BOOT.BIN the FSBL set
- * this; with the FPGA manager the overlay has to. */
+ * this; with the FPGA manager the overlay has to. HP1 isn't used. */
 &afi0 {
-  compatible = "xlnx,zynq-afi-fpga";
-};
-
-&afi1 {
   compatible = "xlnx,zynq-afi-fpga";
 };
