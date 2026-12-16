@@ -6,7 +6,9 @@ SRC_URI += "file://user_2026-01-11-13-49-00.cfg \
             file://user_2026-09-09-18-51-00.cfg \
             "
 
-SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch"
+SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch \
+            file://0002-xlnx_spdif-detect-rx-stream-in-prepare.patch \
+            "
 
 # Audio board: 8250 UART for the nRF52
 SRC_URI += "file://audio-board.cfg"

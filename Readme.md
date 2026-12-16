@@ -98,21 +98,28 @@ into `/lib/firmware` under its own name.
 ### Board status (2026-12-16, LCD design on `fpga-overlay`)
 
 Audio-board design, loaded on the board without the audio board fitted
-(2026-12-16, on the previous kernel, without the 8250 driver):
+(2026-12-16, kernel with the 8250 driver and both S/PDIF patches):
 - Overlay loads; `aplay -l`/`arecord -l` show the S/PDIF card (playback and
   capture) and both I2S capture cards; `gpioinfo` shows every line name.
-- S/PDIF playback still works on the internal clock (6 s tone in 6.02 s,
+  Card numbers change between loads, so pick cards by name, not number.
+- S/PDIF playback still works on the internal clock (6 s tone in 6.03 s,
   period IRQs counting).
+- nRF UART: the AXI 16550 probes as `/dev/ttyS0` (mmio 0x81221000).
 - I2S capture with no source: `arecord` fails with EIO, as expected.
-- **S/PDIF capture with no source hangs the board:** `arecord` reports
-  "Invalid argument" (no stream detected within 40 ms), then userspace
-  stops being scheduled. Ping still answers; SSH and the serial console
-  don't, and serial SysRq gave no output. Needs a power-cycle.
-  Suspect: a level-interrupt storm. Both `xlnx_spdifrx_irq_handler` and
-  the formatter's `xlnx_s2mm_irq_handler` return IRQ_NONE for any status
-  bit they don't handle. Don't run S/PDIF capture until this is understood.
-  Next time: `echo 1 > /proc/sys/kernel/sysrq; dmesg -n 8` first, so a
-  serial SysRq-l shows what the CPUs are doing.
+- S/PDIF capture with no source used to hang the board. Cause, caught with
+  the lockup detectors below: `xlnx_spdif_trigger` slept up to 40 ms waiting
+  for channel status, under the PCM spinlock ("BUG: scheduling while
+  atomic", then an oops and a hang).
+  `0002-xlnx_spdif-detect-rx-stream-in-prepare.patch` moves the wait to
+  `.prepare`. Capture with no source now fails cleanly with EIO, and the
+  board stays up.
+  Still to check with a real source: with no input the receiver raises its
+  channel-status interrupt once per attempt anyway, so the "no stream"
+  test passes when it shouldn't.
+
+Debugging aids in `audio-board.cfg`: SysRq over the serial console, the
+soft-lockup, buddy hard-lockup and hung-task detectors (all panic), and a
+reboot 10 s after a panic, so a hang reboots the board by itself.
 
 Checked on the board: bitstream + overlay load and unload; S/PDIF card
 registers (`hw:0`); LCD shows the colour-bar frame; RGB LED via
@@ -120,13 +127,16 @@ registers (`hw:0`); LCD shows the colour-bar frame; RGB LED via
 (`aplay -D hw:0,0` of a 6 s 44.1 kHz tone runs in 6.0 s, formatter period
 IRQs counting, rc=0).
 
-S/PDIF needs two fixes, both in this tree:
+S/PDIF needs three fixes, all in this tree:
 - `&afi0` in `pl-custom.dtsi` gets the `xlnx,zynq-afi-fpga` compatible so
   `zynq-afi.c` binds and sets HP0 to 32 bits.
 - `linux-xlnx/0001-xlnx_spdif-clear-fifo-flush.patch`: the driver sets the
   core's FIFO-flush bit at stream start and never clears it. The bit is not
   self-clearing, so `s_axis_tready` stays low and playback stalls after the
   first burst. The patch pulses it.
+- `linux-xlnx/0002-xlnx_spdif-detect-rx-stream-in-prepare.patch`: the RX
+  stream detection slept in `.trigger` (atomic) and hung the board; it now
+  runs in `.prepare`.
 
 Only 44.1 kHz-family rates play for now (the TX clock defaults to the
 45.1584 MHz MMCM). With the audio board, the PL can switch the TX to the

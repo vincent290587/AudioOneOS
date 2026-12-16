@@ -1,0 +1,86 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx_spdif: detect the RX stream in .prepare, not .trigger
+
+rx_stream_detect() sleeps up to 40 ms in wait_event_interruptible_timeout(),
+but .trigger runs under the PCM stream spinlock. Starting a capture made the
+kernel report "BUG: scheduling while atomic" and then the system hung or
+oopsed, every time there was no signal on the input. Move the wait to
+.prepare, which may sleep, and re-arm the channel-status interrupt there
+since the handler disables it after the first event.
+
+--- a/sound/soc/xilinx/xlnx_spdif.c	2026-12-16 23:04:19.813889503 +0100
++++ b/sound/soc/xilinx/xlnx_spdif.c	2026-12-16 23:04:19.841466212 +0100
+@@ -166,16 +166,39 @@
+ 	return 0;
+ }
+ 
++/*
++ * Wait for the receiver to report channel status, i.e. for a valid stream on
++ * the input. This sleeps, so it must not run from .trigger, which ALSA calls
++ * with the stream spinlock held: sleeping there ("scheduling while atomic")
++ * corrupts the scheduler state and hangs the system. Run it from .prepare.
++ */
+ static int rx_stream_detect(struct snd_soc_dai *dai)
+ {
+-	int err;
++	long err;
++	u32 val;
+ 	struct spdif_dev_data *ctx = dev_get_drvdata(dai->dev);
+ 	unsigned long jiffies = msecs_to_jiffies(XSPDIF_CH_STS_UPDATE_TIMEOUT);
+ 
++	/* The IRQ handler disarms itself: re-arm for every prepare. */
++	ctx->rx_chsts_updated = false;
++	writel(XSPDIF_IRQ_STS_CH_STS_MASK, ctx->base + XSPDIF_IRQ_STS_REG);
++	writel(XSPDIF_IRQ_STS_CH_STS_MASK, ctx->base + XSPDIF_IRQ_ENABLE_REG);
++	writel(XSPDIF_GLOBAL_IRQ_ENABLE_MASK, ctx->base + XSPDIF_GLOBAL_IRQ_REG);
++
++	val = ioread32(ctx->base + XSPDIF_CONTROL_REG);
++	writel(val | XSPDIF_CONTROL_ENABLE_MASK, ctx->base + XSPDIF_CONTROL_REG);
++
+ 	/* start capture only if stream is detected within 40ms timeout */
+ 	err = wait_event_interruptible_timeout(ctx->chsts_q,
+ 					       ctx->rx_chsts_updated,
+ 					       jiffies);
++
++	/* .trigger enables the core again once the DMA is running */
++	writel(val & ~XSPDIF_CONTROL_ENABLE_MASK,
++	       ctx->base + XSPDIF_CONTROL_REG);
++
++	if (err < 0)
++		return err;
+ 	if (!err) {
+ 		dev_err(dai->dev, "No streaming audio detected!\n");
+ 		return -EINVAL;
+@@ -185,6 +208,15 @@
+ 	return 0;
+ }
+ 
++static int xlnx_spdif_prepare(struct snd_pcm_substream *substream,
++			      struct snd_soc_dai *dai)
++{
++	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
++		return rx_stream_detect(dai);
++
++	return 0;
++}
++
+ static int xlnx_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
+ 			      struct snd_soc_dai *dai)
+ {
+@@ -199,8 +231,6 @@
+ 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
+ 		val |= XSPDIF_CONTROL_ENABLE_MASK;
+ 		writel(val, ctx->base + XSPDIF_CONTROL_REG);
+-		if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
+-			ret = rx_stream_detect(dai);
+ 		break;
+ 	case SNDRV_PCM_TRIGGER_STOP:
+ 	case SNDRV_PCM_TRIGGER_SUSPEND:
+@@ -218,6 +248,7 @@
+ static const struct snd_soc_dai_ops xlnx_spdif_dai_ops = {
+ 	.startup = xlnx_spdif_startup,
+ 	.shutdown = xlnx_spdif_shutdown,
++	.prepare = xlnx_spdif_prepare,
+ 	.trigger = xlnx_spdif_trigger,
+ 	.hw_params = xlnx_spdif_hw_params,
+ };
