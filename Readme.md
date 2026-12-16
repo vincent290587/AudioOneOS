@@ -82,7 +82,19 @@ Test a frame on the LCD: `~petalinux/lcd/fb_recv ~petalinux/lcd/colorbars.bin`
 
 Checked on the board: bitstream + overlay load and unload; S/PDIF card
 registers (`hw:0`); LCD shows the colour-bar frame; RGB LED via
-`gpiochip1` (`ledB`/`ledG`/`ledR`); AXI IIC bus at 20 kHz.
+`gpiochip1` (`ledB`/`ledG`/`ledR`); AXI IIC bus at 20 kHz; S/PDIF playback
+(`aplay -D hw:0,0` of a 6 s 44.1 kHz tone runs in 6.0 s, formatter period
+IRQs counting, rc=0).
+
+S/PDIF needs two fixes, both in this tree:
+- `&afi0`/`&afi1` in `pl-custom.dtsi` get the `xlnx,zynq-afi-fpga`
+  compatible so `zynq-afi.c` binds and sets HP0 to 32 bits.
+- `linux-xlnx/0001-xlnx_spdif-clear-fifo-flush.patch`: the driver sets the
+  core's FIFO-flush bit at stream start and never clears it. The bit is not
+  self-clearing, so `s_axis_tready` stays low and playback stalls after the
+  first burst. The patch pulses it.
+
+Only 44.1 kHz-family rates play (aud_clk is 45.1584 MHz).
 
 Open:
 - Touch (FT5336 at `0x38` on `i2c-2`) never acknowledges, so `edt_ft5x06`
@@ -94,8 +106,8 @@ Open:
 - Ethernet (`enx000a35001e53`): `project-spec/configs/init-ifupdown/interfaces`
   runs `udhcpc -b` for `en*` instead of ifupdown's `udhcpc -n`, which gave
   up after 3 discovers while the link/switch port was still coming up.
-  Verified on one boot; a boot with the cable plugged in later hasn't been
-  tried yet.
+  Only `rootfs.tar.gz`/`rootfs.ext4` built after that change carry it; an
+  older rootfs boots with no IPv4 address.
 
 ## SD card
 

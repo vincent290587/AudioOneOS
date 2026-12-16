@@ -1,0 +1,26 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx_spdif: clear the FIFO flush bit after flushing
+
+xlnx_spdif_startup() sets XSPDIF_CONTROL_FIFO_FLUSH_MASK and never clears
+it. On the SPDIF v2.0 core the bit is not self-clearing, so the TX FIFO
+stays in flush, s_axis_tready stays low and the audio formatter stalls
+after its first burst (aplay: write error, no period interrupts).
+Pulse the bit instead.
+
+---
+--- a/sound/soc/xilinx/xlnx_spdif.c
++++ b/sound/soc/xilinx/xlnx_spdif.c
+@@ -94,6 +94,13 @@
+ 	val = ioread32(ctx->base + XSPDIF_CONTROL_REG);
+ 	val |= XSPDIF_CONTROL_FIFO_FLUSH_MASK;
+ 	writel(val, ctx->base + XSPDIF_CONTROL_REG);
++	/*
++	 * The flush bit is not self-clearing: left set, it holds the FIFO in
++	 * flush and the core never asserts s_axis_tready, so playback stalls
++	 * after the first burst. Pulse it.
++	 */
++	val &= ~XSPDIF_CONTROL_FIFO_FLUSH_MASK;
++	writel(val, ctx->base + XSPDIF_CONTROL_REG);
+ 
+ 	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
+ 		writel(XSPDIF_IRQ_STS_CH_STS_MASK,
