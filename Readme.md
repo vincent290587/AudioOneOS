@@ -103,11 +103,16 @@ Open:
   touch RST/power wiring. Add 2.2–4.7 kΩ pull-ups on SCL/SDA.
 - The kernel's `edt-ft5x06` has no `focaltech,ft5336` match; the node
   also lists `edt,edt-ft5306`, which binds.
-- Ethernet (`enx000a35001e53`): `project-spec/configs/init-ifupdown/interfaces`
-  runs `udhcpc -b` for `en*` instead of ifupdown's `udhcpc -n`, which gave
-  up after 3 discovers while the link/switch port was still coming up.
-  Only `rootfs.tar.gz`/`rootfs.ext4` built after that change carry it; an
-  older rootfs boots with no IPv4 address.
+- Ethernet (`enx000a35001e53`): `meta-user/recipes-core/init-ifupdown`
+  installs an `/etc/network/interfaces` whose `en*` stanza runs `udhcpc -b`
+  instead of ifupdown's `udhcpc -n`, which gave up after 3 discovers while
+  the gigabit link was still coming up. `project-spec/configs/init-ifupdown/`
+  can't be used for this: `petalinux-build` regenerates that file. The
+  recipe is in `SIGGEN_UNLOCKED_RECIPES` (`meta-user/conf/petalinuxbsp.conf`),
+  or the eSDK's locked signatures take the stock package from sstate. A
+  rootfs built before this boots with no IPv4 address.
+- `sudo reboot` once left the board silent (no console output, no ping)
+  until a power-cycle; not reproduced or explained yet.
 
 ## SD card
 
