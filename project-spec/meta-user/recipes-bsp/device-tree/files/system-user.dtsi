@@ -66,42 +66,6 @@
     view-port = <0x170>;
     drv-vbus;
   };
-  
-  sound {
-      status = "okay"; 
-      compatible = "simple-audio-card";
-      simple-audio-card,name = "Zynq Sound Formatter";
-      simple-audio-card,bitclock-master = <&dailink0_master>;
-      simple-audio-card,frame-master = <&dailink0_master>;
-      
-      /* advertise supported rates & formats */
-      simple-audio-card,rates = <44100>;
-      simple-audio-card,formats = "S16_LE", "S24_LE";
-  
-      simple-audio-card,cpu {
-          sound-dai = <&hier_spdif_audio_formatter_0>;  /* <- Sound Formatter IP */
-      };
-  
-      dailink0_master: simple-audio-card,codec {
-          sound-dai = <&hier_spdif_spdif_0>;
-      };
-  };
-};
-
-&axi_gpio_rgb {
-  gpio-line-names = "ledR", "ledG", "ledB";
-};
-
-/* Fix broken link to DAI */
-&hier_spdif_audio_formatter_0 {
-  status = "okay";
-  xlnx,tx = <&hier_spdif_spdif_0>;
-};
-
-/* Link the SPDIF TX IP with its Audio Formatter */
-&hier_spdif_spdif_0 {
-  status = "okay";
-  xlnx,snd-pcm = <&hier_spdif_audio_formatter_0>;
 };
 
 &usb0 {
@@ -172,16 +136,5 @@
   };
 };
 
-&axi_iic_1 {
-  status = "okay";
-  clock-frequency = <100000>;
-  
-  touchscreen@38 {
-    compatible = "focaltech,ft5336";
-    reg = <0x38>;
-    interrupt-parent = <&intc>;
-    interrupts = <0 33 4>;
-    touchscreen-size-x = <480>;
-    touchscreen-size-y = <272>;
-  };
-};
+/* PL nodes (audio formatter, S/PDIF, AXI GPIO/IIC, sound card) are in the
+ * FPGA overlay: see pl-custom.dtsi. */
