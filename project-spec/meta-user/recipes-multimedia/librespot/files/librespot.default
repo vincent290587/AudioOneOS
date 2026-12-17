@@ -1,0 +1,9 @@
+# Options for librespot (Spotify Connect), read by /etc/init.d/librespot.
+# Plays into ALSA loopback subdevice 2; audiohub routes it as "spotify".
+# 320 kbit/s, 24-bit output without dither, start at full volume (volume
+# is set on the amplifier); discovery through the Avahi daemon.
+LIBRESPOT_OPTS="--name AudioOne --device-type avr \
+ --backend alsa --device hw:Loopback,0,2 --format S24 --dither none \
+ --bitrate 320 --initial-volume 100 \
+ --cache /var/lib/librespot --disable-audio-cache \
+ --zeroconf-backend avahi --quiet"

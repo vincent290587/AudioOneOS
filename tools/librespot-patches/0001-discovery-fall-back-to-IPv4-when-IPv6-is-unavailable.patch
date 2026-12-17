@@ -1,0 +1,35 @@
+From 7fb21584c61a3ccc83e092dc5a76477ca7206648 Mon Sep 17 00:00:00 2001
+From: AudioOne <audioone@localhost>
+Date: Thu, 17 Dec 2026 09:05:21 +0100
+Subject: [PATCH] discovery: fall back to IPv4 when IPv6 is unavailable
+
+The discovery server binds a dual-stack [::] socket on non-Windows systems.
+On a kernel built without IPv6 that fails with EAFNOSUPPORT, and discovery
+is unavailable. Retry on 0.0.0.0 in that case.
+---
+ discovery/src/server.rs | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/discovery/src/server.rs b/discovery/src/server.rs
+index f4ce615..2973379 100644
+--- a/discovery/src/server.rs
++++ b/discovery/src/server.rs
+@@ -290,7 +290,14 @@ impl DiscoveryServer {
+ 
+         let (close_tx, close_rx) = oneshot::channel();
+ 
+-        let listener = match TcpListener::bind(address) {
++        // kernels without IPv6 refuse the dual-stack socket: fall back to IPv4
++        let listener = match TcpListener::bind(address).or_else(|e| {
++            if address.is_ipv6() && e.raw_os_error() == Some(97) {
++                TcpListener::bind(SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), *port))
++            } else {
++                Err(e)
++            }
++        }) {
+             Ok(listener) => listener,
+             Err(e) => {
+                 warn!("Discovery server failed to start: {e}");
+-- 
+2.43.0
+

@@ -25,7 +25,9 @@ LCD version is on branch `fpga-overlay`. Plan and status:
 | `project-spec/meta-user/recipes-kernel/linux` | Kernel config fragments and the three Xilinx audio driver patches |
 | `project-spec/meta-user/recipes-user` | Audio apps: `audiohub` (source selector), gmrender-resurrect, librespot, spotifyd, mdac |
 | `project-spec/meta-user/recipes-multimedia/shairport-sync` | AirPlay receiver (classic AirPlay) |
+| `project-spec/meta-user/recipes-multimedia/librespot` | Spotify Connect, prebuilt; not in the image (see below) |
 | `tools/noboard-dtbo.sh` | Makes the overlay variant for a board without the audio board |
+| `tools/build-librespot.sh` | Cross-builds librespot with a rustup toolchain (`tools/librespot-patches`) |
 
 Board peripherals in the base tree: Ethernet (GEM0), USB host (ULPI), SD,
 QSPI flash (W25Q128), PS I2C0 (LM75 temperature, ADXL345 accelerometer), user
@@ -137,6 +139,7 @@ in `/run/audiohub.json`; logs go to syslog.
 | `bt` | `i2s_rx_bt` → formatter_bt | a probe gets non-silent data |
 | `airplay` | shairport-sync → `hw:Loopback,0,0` | the loopback subdevice runs and shairport-sync's metadata heartbeat (`phbt`, UDP 127.0.0.1:5555) is under 2.5 s old |
 | `upnp` | gmrender-resurrect → `hw:Loopback,0,1` | it runs and gmrender reports PLAYING |
+| `spotify` | librespot → `hw:Loopback,0,2` (not installed) | the loopback subdevice runs |
 
 The newest source to start wins; when it stops, the output falls back to
 the highest-priority source still active. audiohub copies the source to the
@@ -156,6 +159,19 @@ card numbers change between boots.
   and starts it at 0 dB instead of -10 dB (volume is set on the amplifier).
   No AAC decoder: MP3, FLAC, WAV, Ogg Vorbis and Opus play.
 - The kernel has `CONFIG_SND_ALOOP=y` (`audio-board.cfg`).
+- chrony sets the clock at boot (the board has no RTC and otherwise starts
+  in 2018, which breaks TLS).
+- librespot (Spotify Connect) is **not in the image**. Since Nov 2026
+  Spotify refuses the audio keys librespot asks for, on most accounts
+  ("error audio key 0 1", librespot issue #1649; the maintainers know no
+  workaround). Tested 2026-12-17 with v0.8.0: it logs in, then skips every
+  track. To try again: run `tools/build-librespot.sh` (rustup with the
+  `armv7-unknown-linux-gnueabihf` target; links against the PetaLinux
+  build's glibc and alsa-lib with its cross gcc), then add `librespot` to
+  `IMAGE_INSTALL` in `layer.conf`. PetaLinux's own Rust (1.75) is too old
+  for librespot (1.85+). The patch in `tools/librespot-patches` lets
+  discovery listen on IPv4: this kernel has no IPv6. Settings are in
+  `/etc/default/librespot` (24-bit, no dither, full start volume, Avahi).
 
 ## Board status
 
