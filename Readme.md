@@ -135,7 +135,7 @@ in `/run/audiohub.json`; logs go to syslog.
 | `spdif` | S/PDIF receiver → formatter_0 S2MM | a short capture probe gets non-silent data; then played through the PL bypass (`out_bypass`), not through Linux |
 | `h1` | `i2s_rx_h1` → formatter_h1 | a probe gets non-silent data (and `h1_dsd_on` is low) |
 | `bt` | `i2s_rx_bt` → formatter_bt | a probe gets non-silent data |
-| `airplay` | shairport-sync → `hw:Loopback,0,0` | the loopback subdevice runs |
+| `airplay` | shairport-sync → `hw:Loopback,0,0` | the loopback subdevice runs and shairport-sync's metadata heartbeat (`phbt`, UDP 127.0.0.1:5555) is under 2.5 s old |
 | `upnp` | gmrender-resurrect → `hw:Loopback,0,1` | it runs and gmrender reports PLAYING |
 
 The newest source to start wins; when it stops, the output falls back to
@@ -146,7 +146,10 @@ bypass instead. Sound cards are found by their formatter's address, since
 card numbers change between boots.
 
 - shairport-sync 4.3.7 (`recipes-multimedia/shairport-sync`): classic
-  AirPlay, advertised by Avahi as "AudioOne". AirPlay 2 would also need
+  AirPlay, advertised by Avahi as "AudioOne". Built `--with-metadata`: a
+  paused sender keeps its session, and shairport-sync can keep the loopback
+  running, so audiohub follows the metadata heartbeat instead of the ALSA
+  state alone. AirPlay 2 would also need
   nqptp, libplist, libsodium and libgcrypt.
 - gmrender-resurrect: UPnP/DLNA renderer "AudioOne". The recipe fixes
   upstream's init script, which pointed at `/usr/local/bin` and a `pi` user.
@@ -168,8 +171,11 @@ patches 0001–0003, the loopback driver and the 8250 UART):
   and reloading the PL recovers.
 - Clock mux, no-board overlay: 44.1 kHz plays on the MMCM (6 s tone in
   6.02 s); 48 kHz fails in `hw_params` (-22).
-- AirPlay: Avahi advertises `AudioOne` (`_raop._tcp`). Not yet played from
-  a real AirPlay client.
+- AirPlay from an iPhone: detected as `airplay` at 44.1 kHz and routed by
+  `alsaloop` (output period IRQs at 12.5/s). Before the metadata check a
+  stopped phone left the source active (session open, loopback still
+  RUNNING); now a pause goes idle within 3 s and a resume picks AirPlay
+  again.
 - Network-player path: a tone played into loopback subdevice 0 is detected
   as `airplay`, routed by `alsaloop` (output period IRQs counting), and the
   output goes idle 3 s after it stops.

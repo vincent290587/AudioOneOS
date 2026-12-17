@@ -17,9 +17,10 @@ DEPENDS = "alsa-lib popt libconfig openssl avahi"
 
 inherit autotools pkgconfig update-rc.d useradd
 
-# AirPlay 1, ALSA output, Avahi for mDNS. No upstream startup scripts,
+# AirPlay 1, ALSA output, Avahi for mDNS, metadata (audiohub listens for
+# its play/pause events). No upstream startup scripts,
 # config files or user creation: those hooks run useradd on the build host.
-EXTRA_OECONF = "--with-alsa --with-avahi --with-ssl=openssl \
+EXTRA_OECONF = "--with-alsa --with-avahi --with-ssl=openssl --with-metadata \
                 --without-systemv --without-systemd \
                 --without-configfiles --without-create-user-group"
 

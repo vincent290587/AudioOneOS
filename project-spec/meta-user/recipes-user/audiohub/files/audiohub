@@ -4,7 +4,9 @@
 
 Sources (see /etc/audiohub.conf):
   loopback  a network player (shairport-sync, gmrender, ...) playing into
-            an ALSA loopback subdevice; active while that subdevice runs.
+            an ALSA loopback subdevice; active while that subdevice runs
+            and, where the player reports it (shairport-sync metadata,
+            UPnP transport state), while the player says it is playing.
   i2s       an I2S receiver in the PL (H1 USB interface, BT module); probed
             with a short capture: active when data flows and isn't silent.
   spdif     the S/PDIF receiver; probed the same way, played through the
@@ -27,6 +29,7 @@ import os
 import re
 import select
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -250,6 +253,38 @@ class Source:
         self.flags = sec.get("dsd_flag", "")
         self.upnp = sec.get("upnp_control", "")
         self.last_ptr = None
+        # shairport-sync metadata (UDP): 'phbt' heartbeats arrive while it
+        # plays frames from the stream; a pause or session end stops them
+        self.meta = None
+        self.meta_last = 0.0
+        self.meta_timeout = sec.getfloat("metadata_timeout", 2.5)
+        port = sec.getint("metadata_port", 0)
+        if port:
+            self.meta = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.meta.bind(("127.0.0.1", port))
+            self.meta.setblocking(False)
+
+    META_PLAY = {b"phb0", b"phbt", b"prsm", b"pres"}
+    META_STOP = {b"pfls", b"paus", b"pend"}
+
+    def meta_playing(self):
+        """Drain the metadata socket; True while heartbeats are recent."""
+        now = time.monotonic()
+        while True:
+            try:
+                pkt = self.meta.recv(4096)
+            except BlockingIOError:
+                break
+            if pkt[:4] != b"ssnc":
+                continue
+            code = pkt[4:8]
+            if code in self.META_PLAY:
+                self.meta_last = now
+            elif code in self.META_STOP:
+                self.meta_last = 0.0
+            if code != b"phbt":
+                log.debug("%s metadata %s", self.name, code.decode("ascii", "replace"))
+        return now - self.meta_last < self.meta_timeout
 
     def card(self):
         if self.type == "loopback":
@@ -289,6 +324,10 @@ class Source:
         if self.type == "loopback":
             state, _, rate = substream_state(c, 0, "p", self.subdevice)
             running = state == "RUNNING"
+            if self.meta is not None:
+                # shairport-sync keeps its ALSA sink running while paused
+                playing = self.meta_playing()
+                running = running and playing
             if running and self.upnp:
                 # gmrender keeps its ALSA sink running (writing silence)
                 # after it stops: ask the renderer itself
