@@ -152,7 +152,9 @@ card numbers change between boots.
   state alone. AirPlay 2 would also need
   nqptp, libplist, libsodium and libgcrypt.
 - gmrender-resurrect: UPnP/DLNA renderer "AudioOne". The recipe fixes
-  upstream's init script, which pointed at `/usr/local/bin` and a `pi` user.
+  upstream's init script, which pointed at `/usr/local/bin` and a `pi` user,
+  and starts it at 0 dB instead of -10 dB (volume is set on the amplifier).
+  No AAC decoder: MP3, FLAC, WAV, Ogg Vorbis and Opus play.
 - The kernel has `CONFIG_SND_ALOOP=y` (`audio-board.cfg`).
 
 ## Board status
@@ -181,7 +183,8 @@ patches 0001–0003, the loopback driver and the 8250 UART):
   output goes idle 3 s after it stops.
 - UPnP: SOAP `SetAVTransportURI` + `Play` from the host; gmrender plays it
   into the loopback, audiohub routes it as `upnp`, and the output goes idle
-  when the track ends.
+  when the track ends. From a phone app: plays as `upnp` at 44.1 kHz, and a
+  pause goes idle within 2 s (gmrender reports `PAUSED_PLAYBACK`).
 - nRF UART: the AXI 16550 probes as `/dev/ttyS0` (mmio 0x81221000).
 - I2S capture with no source fails with EIO after about 0.6 s; audiohub's
   probes treat that as "no source".
