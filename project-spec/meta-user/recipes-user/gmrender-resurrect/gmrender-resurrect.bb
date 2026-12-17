@@ -28,10 +28,14 @@ do_install() {
     # Upstream's script targets a Raspberry Pi install (/usr/local/bin, user
     # pi). Here: our binary, root in the audio group, and ALSA loopback
     # subdevice 1, which audiohub routes to the S/PDIF output as "upnp".
+    # Start at full volume (upstream: -10 dB): volume is set on the
+    # amplifier, so the S/PDIF output stays bit-perfect unless an app
+    # turns gmrender down.
     sed -i -e 's|^DAEMON_USER=.*|DAEMON_USER="root:audio"|' \
            -e 's|^UPNP_DEVICE_NAME=.*|UPNP_DEVICE_NAME="AudioOne"|' \
            -e 's|^ALSA_DEVICE=.*|ALSA_DEVICE="hw:Loopback,0,1"|' \
            -e 's|^BINARY_PATH=.*|BINARY_PATH=${bindir}/gmediarender|' \
+           -e 's|^INITIAL_VOLUME_DB=.*|INITIAL_VOLUME_DB=0|' \
            ${D}${sysconfdir}/init.d/gmediarenderer
 }
 
