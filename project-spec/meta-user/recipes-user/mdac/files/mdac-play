@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Play WAV files bit-perfect on the S/PDIF output.
+
+usage: mdac-play [-n] [FILE...]
+       (no FILE: every .wav in /usr/share/sounds/mdac, in name order)
+
+Each file goes straight to the S/PDIF device (hw:, never plughw:) at its own
+rate, so ALSA does no resampling, mixing, volume or dither. The samples are
+only moved into the container the hardware takes:
+  16-bit PCM            -> S16_LE, unchanged
+  24-bit PCM (3 bytes)  -> S24_LE (low 3 bytes of 32), sign-extended
+  24-in-32 / 32-bit PCM -> S24_LE, only if the low byte of every sample is 0
+Anything else (float, 8-bit, mono, more channels, a rate outside the board's
+two oscillator families) is refused rather than altered.
+
+audiohub is stopped while files play (it would take the output) and started
+again at the end, also after Ctrl-C. -n leaves audiohub alone.
+
+After the start of each file the hardware's actual hw_params are read back
+and printed, with the SHA-256 of the PCM data that was sent.
+"""
+import glob
+import hashlib
+import os
+import struct
+import subprocess
+import sys
+import time
+
+DIR = "/usr/share/sounds/mdac"
+CARD = "xlnxspdifsndcar"
+DEVICE = f"hw:CARD={CARD},DEV=0"
+HUB = "/etc/init.d/audiohub"
+RATES = (32000, 44100, 48000, 88200, 96000, 176400, 192000)
+WAVE_FORMAT_PCM, WAVE_FORMAT_EXTENSIBLE = 1, 0xFFFE
+CHUNK_FRAMES = 8192
+# Sign byte for a 24-bit sample, from its top byte.
+SIGN = bytes(0xFF if i & 0x80 else 0 for i in range(256))
+
+
+class Refused(Exception):
+    pass
+
+
+def parse_wav(path):
+    """(channels, rate, container bytes, valid bits, data offset, data size)."""
+    with open(path, "rb") as f:
+        head = f.read(12)
+        if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+            raise Refused("not a RIFF/WAVE file")
+        fmt = None
+        while True:
+            h = f.read(8)
+            if len(h) < 8:
+                raise Refused("no data chunk")
+            cid, size = h[:4], struct.unpack("<I", h[4:])[0]
+            if cid == b"fmt ":
+                body = f.read(size)
+                tag, ch, rate, _, align, bits = struct.unpack("<HHIIHH", body[:16])
+                valid = bits
+                if tag == WAVE_FORMAT_EXTENSIBLE:
+                    valid = struct.unpack("<H", body[18:20])[0]
+                    tag = struct.unpack("<H", body[24:26])[0]
+                if tag != WAVE_FORMAT_PCM:
+                    raise Refused(f"format tag {tag:#x} is not integer PCM")
+                fmt = (ch, rate, align // ch, valid)
+                if size & 1:
+                    f.seek(1, 1)
+            elif cid == b"data":
+                if fmt is None:
+                    raise Refused("data before fmt chunk")
+                return fmt + (f.tell(), size)
+            else:
+                f.seek(size + (size & 1), 1)
+
+
+def plan(path):
+    """ALSA format and a converter for one file, or Refused."""
+    ch, rate, width, valid = parse_wav(path)[:4]
+    if ch != 2:
+        raise Refused(f"{ch} channels (the output is stereo)")
+    if rate not in RATES:
+        raise Refused(f"{rate} Hz is not a rate the oscillators can make")
+    if width == 2 and valid == 16:
+        return "S16_LE", None
+    if width == 3 and valid == 24:
+        def conv(b):
+            n = len(b) // 3
+            out = bytearray(4 * n)
+            out[0::4], out[1::4], out[2::4] = b[0::3], b[1::3], b[2::3]
+            out[3::4] = b[2::3].translate(SIGN)
+            return bytes(out)
+        return "S24_LE", conv
+    if width == 4 and valid in (24, 32):
+        def conv(b):
+            if any(b[0::4]):
+                raise Refused("32-bit samples use more than 24 bits")
+            out = bytearray(b)
+            out[0::4], out[1::4], out[2::4] = b[1::4], b[2::4], b[3::4]
+            out[3::4] = b[3::4].translate(SIGN)
+            return bytes(out)
+        return "S24_LE", conv
+    raise Refused(f"{valid}-bit samples in {width}-byte containers")
+
+
+def card_index():
+    with open("/proc/asound/cards") as f:
+        for line in f:
+            if f"[{CARD}" in line:
+                return int(line.split()[0])
+    raise SystemExit(f"S/PDIF card {CARD} not found")
+
+
+def hw_params(card):
+    try:
+        with open(f"/proc/asound/card{card}/pcm0p/sub0/hw_params") as f:
+            return dict(l.split(": ", 1) for l in f.read().splitlines() if ": " in l)
+    except OSError:
+        return {}
+
+
+def root(cmd):
+    return cmd if os.geteuid() == 0 else ["sudo", "-n"] + cmd
+
+
+def hub_running():
+    return subprocess.run(["pgrep", "-f", "/usr/bin/audiohub"],
+                          stdout=subprocess.DEVNULL).returncode == 0
+
+
+def play(path, card):
+    fmt, conv = plan(path)
+    ch, rate, width, valid, off, size = parse_wav(path)
+    frame = ch * width
+    print(f"{os.path.basename(path)}: {valid}-bit {rate} Hz -> {fmt}, "
+          f"{size / frame / rate:.1f} s", flush=True)
+    # The largest buffer the driver allows (it clamps), for slow moments.
+    ap = subprocess.Popen(["aplay", "-q", "-D", DEVICE, "-t", "raw", "-f", fmt,
+                           "-c", str(ch), "-r", str(rate),
+                           "--buffer-time=2000000"], stdin=subprocess.PIPE)
+    sha = hashlib.sha256()
+    checked = False
+    t0 = time.monotonic()
+    try:
+        with open(path, "rb") as f:
+            f.seek(off)
+            left = size - size % frame
+            while left:
+                b = f.read(min(left, CHUNK_FRAMES * frame))
+                if not b:
+                    break
+                left -= len(b)
+                sha.update(b)
+                ap.stdin.write(conv(b) if conv else b)
+                if not checked and time.monotonic() - t0 > 0.5:
+                    checked = report(card, fmt, rate)
+        ap.stdin.close()
+    except BrokenPipeError:
+        pass
+    rc = ap.wait()
+    if not checked:
+        print("  (too short to read back the hardware settings)")
+    print(f"  sha256 {sha.hexdigest()}  {'ok' if rc == 0 else f'aplay exit {rc}'}",
+          flush=True)
+    return rc == 0
+
+
+def report(card, fmt, rate):
+    p = hw_params(card)
+    if not p:
+        return False
+    got = (p.get("format"), p.get("rate", "").split()[0])
+    good = got == (fmt, str(rate))
+    print(f"  hardware: {got[0]} {got[1]} Hz, buffer {p.get('buffer_size')} "
+          f"frames, period {p.get('period_size')} -> "
+          f"{'bit-perfect path' if good else 'MISMATCH'}", flush=True)
+    return True
+
+
+def main(args):
+    keep_hub = "-n" in args
+    files = [a for a in args if a != "-n"] or sorted(glob.glob(f"{DIR}/*.wav"))
+    if not files:
+        raise SystemExit(f"no WAV files (looked in {DIR})")
+    card = card_index()
+    restart = False
+    if not keep_hub and hub_running():
+        subprocess.run(root([HUB, "stop"]), check=True, stdout=subprocess.DEVNULL)
+        restart = True
+        time.sleep(1)
+    failed = 0
+    try:
+        for path in files:
+            try:
+                ok = play(path, card)
+            except Refused as e:
+                print(f"{os.path.basename(path)}: refused: {e}", flush=True)
+                ok = False
+            failed += not ok
+    except KeyboardInterrupt:
+        print("\ninterrupted")
+        failed += 1
+    finally:
+        if restart:
+            subprocess.run(root([HUB, "start"]), stdout=subprocess.DEVNULL)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

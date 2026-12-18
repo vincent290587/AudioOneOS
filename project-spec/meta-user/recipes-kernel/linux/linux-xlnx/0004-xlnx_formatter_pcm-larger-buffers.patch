@@ -1,0 +1,22 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx_formatter_pcm: allow up to 32 periods
+
+The buffer was limited to 6 periods of at most 50 KiB, 300 KiB: 0.2 s of
+24-bit audio at 192 kHz, 1.7 s of 16-bit at 44.1 kHz. Long enough for a
+quiet system, short enough that a busy moment makes the output stutter.
+The formatter's period config register takes up to 255 periods (bits
+23:16, PG330); allow 32, a 1.6 MiB buffer (about 1 s at 24/192). The
+buffers are preallocated from CMA per substream.
+diff --git a/sound/soc/xilinx/xlnx_formatter_pcm.c b/sound/soc/xilinx/xlnx_formatter_pcm.c
+index 88e034deb0aa..d75716467673 100644
+--- a/sound/soc/xilinx/xlnx_formatter_pcm.c
++++ b/sound/soc/xilinx/xlnx_formatter_pcm.c
+@@ -68,7 +68,7 @@
+ #define PERIOD_CFG_PERIODS_SHIFT	16
+ 
+ #define PERIODS_MIN		2
+-#define PERIODS_MAX		6
++#define PERIODS_MAX		32
+ #define PERIOD_BYTES_MIN	192
+ #define PERIOD_BYTES_MAX	(50 * 1024)
+ #define XLNX_PARAM_UNKNOWN	0

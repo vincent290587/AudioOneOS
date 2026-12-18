@@ -173,6 +173,41 @@ card numbers change between boots.
   discovery listen on IPv4: this kernel has no IPv6. Settings are in
   `/etc/default/librespot` (24-bit, no dither, full start volume, Avahi).
 
+## Bit-perfect playback
+
+The amplifier recognises its verification files (`*_PerfectTest.wav`,
+16/24-bit, 44.1–192 kHz) only if every sample reaches it unchanged. The
+`mdac` recipe installs them in `/usr/share/sounds/mdac` (the WAVs are not
+in git) and installs `/usr/bin/mdac-play`:
+
+    sudo mdac-play                 # every file in /usr/share/sounds/mdac
+    sudo mdac-play FILE.wav ...    # given files; -n leaves audiohub alone
+
+It stops audiohub, plays each file straight to the S/PDIF device (`hw:`,
+never `plughw:`) at its own rate, reads the hardware's `hw_params` back,
+prints the SHA-256 of the PCM it sent, and starts audiohub again (also after
+Ctrl-C). 16-bit goes out as S16_LE unchanged; packed 24-bit is
+sign-extended into S24_LE, the only 24-bit container the S/PDIF driver
+takes. Float, mono, 8-bit and rates outside 32–192 kHz are refused rather
+than converted.
+
+Other paths, for reference:
+- AirPlay: shairport-sync writes S16 with volume ignored; alsaloop on a
+  loopback source adjusts the loopback's clock ("PCM Rate Shift") and takes
+  the source's format, so the samples pass unchanged. shairport-sync is
+  built without soxr: it keeps sync by inserting or dropping a single frame
+  now and then.
+- S/PDIF in: the PL bypass copies I_SPDIF to O_SPDIF.
+- H1 and BT: alsaloop falls back to resampling (libsamplerate), since the
+  transmitter runs on the board's oscillators, not the source's clock. For
+  H1 the fix is to clock the transmitter from H1's MCLK (J18, a
+  clock-capable pin, not used yet).
+
+Buffers: `0004-xlnx_formatter_pcm-larger-buffers.patch` lets the formatter
+use up to 32 periods of 50 KiB (1.6 MiB, about 1 s at 24-bit/192 kHz;
+the driver allowed 6, 0.2 s), and audiohub's `alsaloop` latency is 500 ms
+(`latency_us`), after a stutter heard on AirPlay.
+
 ## Board status
 
 ### Audio-board design
@@ -214,6 +249,18 @@ patches 0001–0003, the loopback driver and the 8250 UART):
   Still to check with a real source: with no input the receiver raises its
   channel-status interrupt once per attempt anyway, so the "no stream"
   test passes when it shouldn't.
+
+With the audio board fitted (2026-12-18), after reworking the oscillators
+(fitted swapped, one rotated and replaced) and soldering a forgotten J1
+pin 33 (S_SPDIF):
+- All seven rates play on the oscillators: 7 s of audio takes 7.006 s at
+  44.1 kHz (X2, `0x5`) and 7.000 s at 48 kHz (X1, `0xD`). A 440 Hz tone
+  has the same pitch at both.
+- OX2 into the amplifier: test tone and AirPlay music play clean.
+- The six verification files play through `mdac-play` with the hardware
+  at each file's own format and rate.
+- One dead oscillator stalls both rate families: the glitch-free clock muxes
+  can't switch away from it (aplay EIO after about 1.25 s at every rate).
 
 Debugging aids in `audio-board.cfg`: SysRq over the serial console, the
 soft-lockup, buddy hard-lockup and hung-task detectors (all panic), and a

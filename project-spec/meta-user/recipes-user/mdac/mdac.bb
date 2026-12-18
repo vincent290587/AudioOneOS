@@ -1,5 +1,6 @@
-SUMMARY = "Custom WAV sound files"
-DESCRIPTION = "Installs .wav files into the root filesystem"
+SUMMARY = "Bit-perfect test files and player"
+DESCRIPTION = "Installs the amplifier's bit-perfect verification WAV files \
+and mdac-play, which plays them unaltered on the S/PDIF output."
 LICENSE = "CLOSED"
 
 SRC_URI = " \
@@ -9,13 +10,16 @@ SRC_URI = " \
     file://24_192k_PerfectTest.wav \
     file://24_48k_PerfectTest.wav \
     file://24_96k_PerfectTest.wav \
+    file://mdac-play \
 "
 
 S = "${WORKDIR}"
 
 do_install() {
-    install -d ${D}/usr/share/sounds/mdac
-    install -m 0644 ${WORKDIR}/*.wav ${D}/usr/share/sounds/mdac/
+    install -d ${D}${datadir}/sounds/mdac ${D}${bindir}
+    install -m 0644 ${WORKDIR}/*.wav ${D}${datadir}/sounds/mdac/
+    install -m 0755 ${WORKDIR}/mdac-play ${D}${bindir}/mdac-play
 }
 
-FILES_${PN} += "/usr/share/sounds/mdac"
+FILES:${PN} += "${datadir}/sounds/mdac"
+RDEPENDS:${PN} = "python3-core python3-crypt python3-io alsa-utils-aplay"
