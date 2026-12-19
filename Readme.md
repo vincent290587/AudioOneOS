@@ -192,7 +192,33 @@ Media Server") and found by SSDP, with a fallback URL.
   TX actually runs at ("native rate" or "resampled"), or "USB S/PDIF
   bypass".
 - Python standard library only; `/api/browse`, `/api/search`,
-  `/api/status` (GET) and `/api/play`, `/api/control` (POST, JSON).
+  `/api/radios`, `/api/status` (GET) and `/api/play`, `/api/control`
+  (POST, JSON).
+
+### Internet radio
+
+The Radio tab (the page's first) plays FIP and NTS through gmrender, each
+at the best quality the station streams:
+
+| Station | Stream | Decoded to | Out |
+|---|---|---|---|
+| FIP, and its webradios Rock, Jazz, Groove, Monde, Nouveautés, Reggae, Electro, Metal, Pop, Hip-Hop | `icecast.radiofrance.fr/<name>-hifi.aac`: AAC 192 kbit/s, 48 kHz (no lossless exists) | 32-bit float | 48 kHz, S24 |
+| NTS 1, NTS 2 | `stream-relay-geo.ntslive.net/stream`, `/stream2`: MP3 256 kbit/s, 44.1 kHz (their only stream) | 32-bit float | 44.1 kHz, S24 |
+
+- Decoding: gstreamer1.0-libav (FFmpeg). The gmrender recipe's init
+  script sets `GST_PLUGIN_FEATURE_RANK` so `avdec_aac` and
+  `avdec_mp3float` win over `mpg123audiodec`, which would pick S16. The
+  float goes into the loopback unchanged and is converted to 24-bit once,
+  at the S/PDIF TX. The rate is never changed (see UPnP below). FLAC from
+  the library keeps its own format (S16 or S24), bit-exact.
+- The plugin carries Yocto's `commercial` license flag (patented codecs);
+  `petalinuxbsp.conf` accepts `commercial_gstreamer1.0-libav`.
+- Now playing: Radio France's livemeta API (`api.radiofrance.fr/livemeta/pull/<id>`)
+  and `www.nts.live/api/v2/live`, cached 15 s, with cover art. The ids of
+  FIP Pop and Hip-Hop are unknown, so those two show only the station name.
+- A dropped stream is restarted after 2 s.
+- Checked on the board: FIP reaches the loopback as FLOAT_LE 48000 and the
+  TX runs S24_LE 48000; NTS 1 FLOAT_LE 44100, TX S24_LE 44100.
 
 ## Bit-perfect playback
 
@@ -218,6 +244,14 @@ Other paths, for reference:
   the source's format, so the samples pass unchanged. shairport-sync is
   built without soxr: it keeps sync by inserting or dropping a single frame
   now and then.
+- UPnP: gmrender opens the loopback anew for each track at the track's
+  rate and format, and audiohub's alsaloop (`-a 2`) follows them, so the TX
+  runs at the track's own rate (checked with 44.1k, 48k, 88.2k and 96k
+  tracks in a row). This needs
+  `0005-ALSA-aloop-notify-lets-playback-change-params.patch`: with
+  `PCM Notify` on (audiohub sets it), the loopback's playback side may
+  change rate and format while the capture side stays open; without it,
+  every track was resampled to the first one's rate.
 - S/PDIF in: the PL bypass copies I_SPDIF to O_SPDIF.
 - USB: the USB interface's own S/PDIF output is I_SPDIF (H1 pin 1), so
   USB audio takes the PL bypass and is bit-perfect at every rate (checked
@@ -308,7 +342,8 @@ forgotten J1 pin 31 (I_SPDIF):
   192k breaks up on optical (OX2 doesn't lock, OX1 stutters) and on coax at
   0.4 Vpp through a plain audio RCA cable, also from the PL's own TX: the
   link, not the source. U6 340 -> 170 ohm raises the coax level into
-  75 ohm from 0.40 to about 0.66 Vpp (result at 192k pending).
+  75 ohm from 0.40 to about 0.66 Vpp: 192k then plays clean on coax
+  (optical still breaks up at 192k and sometimes at 88.2k).
 - Coax J3, schematic error: SLEEVE (pin 1) was unconnected and the
   transformer return went to SHUNT (pin 3), which stays on TIP with a plug
   in, so the secondary was shorted. Bodge: J3 pin 3 lifted from the U3 pin
