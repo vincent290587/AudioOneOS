@@ -10,7 +10,11 @@ Sources (see /etc/audiohub.conf):
   i2s       an I2S receiver in the PL (H1 USB interface, BT module); probed
             with a short capture: active when data flows and isn't silent.
   spdif     the S/PDIF receiver; probed the same way, played through the
-            PL's hardware bypass (I_SPDIF straight to O_SPDIF).
+            PL's hardware bypass (I_SPDIF straight to O_SPDIF), bit-exact at
+            any rate. The receiver decodes 44.1/48 kHz only; with
+            'companion' (the same interface's I2S source) it also counts as
+            active while the companion plays above that. Once its carrier has
+            been seen, the companion is never routed itself.
 
 The newest source to become active wins. When it stops, the output falls
 back to the highest-priority source still active. Except for the bypass,
@@ -123,6 +127,14 @@ def snap_rate(est):
 def probe(device, fmt, rate, seconds, threshold):
     """Capture briefly. Returns the measured rate if data flows and its peak
     exceeds threshold (fraction of full scale), else None."""
+    got, loud = probe_full(device, fmt, rate, seconds, threshold)
+    return got if loud else None
+
+
+def probe_full(device, fmt, rate, seconds, threshold):
+    """Capture briefly. Returns (rate, loud): the measured rate if data flows
+    (else None), and whether its peak exceeds threshold (fraction of full
+    scale)."""
     width = 4 if fmt in ("S24_LE", "S32_LE") else 2
     cmd = ["arecord", "-q", "-D", device, "-f", fmt, "-c", "2",
            "-r", str(rate), "-t", "raw",
@@ -132,7 +144,7 @@ def probe(device, fmt, rate, seconds, threshold):
                              stderr=subprocess.DEVNULL)
     except OSError as e:
         log.error("arecord: %s", e)
-        return None
+        return None, False
     os.set_blocking(p.stdout.fileno(), False)
     deadline = time.monotonic() + seconds + 0.7
     t_first = t_last = None
@@ -166,13 +178,13 @@ def probe(device, fmt, rate, seconds, threshold):
         p.kill()
         p.wait()
     if t_first is None or t_last is None or t_last - t_first < seconds / 3:
-        return None
+        return None, False
     est = nbytes / (2 * width) / (t_last - t_first)
     full = {2: 1 << 15, 4: 1 << 23 if fmt == "S24_LE" else 1 << 31}[width]
-    if peak <= threshold * full:
+    loud = peak > threshold * full
+    if not loud:
         log.debug("probe %s: %d Hz but silent", device, est)
-        return None
-    return snap_rate(est)
+    return snap_rate(est), loud
 
 
 # ---------------------------------------------------------------- GPIO ---
@@ -257,6 +269,10 @@ class Source:
         # clocks the source from the TX's own oscillator).
         self.sync = sec.get("sync", "")
         self.master_gpio = sec.get("master_gpio", "")
+        # spdif: the I2S source fed by the same interface (see audiohub.conf)
+        self.companion = sec.get("companion", "")
+        self.carrier = False        # an S/PDIF carrier has been seen
+        self.carrier_misses = 0
         self.last_ptr = None
         # shairport-sync metadata (UDP): 'phbt' heartbeats arrive while it
         # plays frames from the stream; a pause or session end stops them
@@ -343,7 +359,10 @@ class Source:
         if self.flags and self.hub.gpio.input(self.flags):
             self.set_active(False)          # DSD: S/PDIF can't carry it
             return
-        if routed and self.type != "spdif":
+        if self.type == "spdif":
+            self.check_spdif()
+            return
+        if routed:
             # alsaloop holds the capture: watch its hardware pointer move
             state, ptr, _ = substream_state(c, self.device, "c")
             moving = state == "RUNNING" and ptr is not None \
@@ -353,16 +372,48 @@ class Source:
             return
         if not self.hub.due(self):
             return
-        rate = 48000
-        if self.type == "spdif":
-            fam = self.hub.output_family()
-            if fam:
-                rate = fam
-            else:
-                rate = 44100 if self.hub.flip(self) else 48000
-        got = probe(self.capture_device(), self.format, rate,
+        got = probe(self.capture_device(), self.format, 48000,
                     self.hub.probe_time, self.hub.threshold)
         self.set_active(got is not None, got)
+
+    def check_spdif(self):
+        """The S/PDIF input, played through the bypass at any rate.
+
+        The PL receiver decodes 44.1/48 kHz streams only (its clock is too
+        slow for more), but then reports their true rate whatever rate it is
+        opened at. Above 48 kHz it sees nothing, and the companion (the same
+        interface's I2S) tells whether the interface plays."""
+        comp = self.hub.source(self.companion)
+        comp_on = comp is not None and comp.active
+        if not self.hub.due(self):
+            # between probes, follow the companion at once
+            if self.carrier and comp_on:
+                self.set_active(True, comp.rate)
+            return
+        # Opening the receiver sets the audio clock family: keep the one
+        # alsaloop plays at, else always the same (no needless switching).
+        rate = self.hub.output_family() or 44100
+        got, loud = probe_full(self.capture_device(), self.format, rate,
+                               self.hub.probe_time, self.hub.threshold)
+        if got in (44100, 48000):
+            if not self.carrier:
+                log.info("%s: carrier seen (%d Hz)%s", self.name, got,
+                         f", {comp.name} is its companion" if comp else "")
+            self.carrier, self.carrier_misses = True, 0
+            self.set_active(loud or comp_on, comp.rate if comp_on else got)
+            return
+        if self.carrier and comp_on:
+            if comp.rate and comp.rate > 48000:
+                self.set_active(True, comp.rate)    # beyond the receiver
+                return
+            # the companion plays at a rate the receiver decodes, yet there
+            # is no carrier: this interface has no S/PDIF (any more)
+            self.carrier_misses += 1
+            if self.carrier_misses >= self.hub.misses:
+                self.carrier = False
+                log.info("%s: no carrier while %s plays at %s Hz: using %s",
+                         self.name, comp.name, comp.rate, comp.name)
+        self.set_active(False)
 
 
 # ----------------------------------------------------------------- hub ---
@@ -392,7 +443,6 @@ class Hub:
         self.loop_rate = None
         self.bypass = False
         self.next_probe = {}
-        self.flips = {}
         self.running = True
         self.now = 0.0
 
@@ -403,17 +453,25 @@ class Hub:
         self.next_probe[src.name] = now + self.probe_every
         return True
 
-    def flip(self, src):
-        self.flips[src.name] = not self.flips.get(src.name, False)
-        return self.flips[src.name]
+    def source(self, name):
+        for s in self.sources:
+            if s.name == name:
+                return s
+        return None
 
     def output_family(self):
         if self.loop and self.loop_rate:
             return 44100 if self.loop_rate % 11025 == 0 else 48000
         return None
 
+    def shadowed(self, src):
+        """src is the companion of an S/PDIF input with a carrier: the same
+        music, which the bypass plays bit-exact."""
+        return any(s.type == "spdif" and s.companion == src.name and s.carrier
+                   for s in self.sources)
+
     def pick(self):
-        live = [s for s in self.sources if s.active]
+        live = [s for s in self.sources if s.active and not self.shadowed(s)]
         if not live:
             return None
         return max(live, key=lambda s: (s.since, s.priority))
@@ -461,8 +519,11 @@ class Hub:
             "current": self.current.name if self.current else None,
             "bypass": self.bypass,
             "rate": self.loop_rate,
-            "sources": {s.name: {"active": s.active, "rate": s.rate}
-                        for s in self.sources},
+            "sources": {s.name: dict(
+                {"active": s.active, "rate": s.rate},
+                **({"carrier": s.carrier} if s.type == "spdif" else {}),
+                **({"shadowed": True} if self.shadowed(s) else {}))
+                for s in self.sources},
         }
         tmp = STATUS + ".tmp"
         try:

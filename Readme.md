@@ -134,7 +134,7 @@ in `/run/audiohub.json`; logs go to syslog.
 
 | Source | How it reaches Linux | Active when |
 |---|---|---|
-| `spdif` | S/PDIF receiver → formatter_0 S2MM | a short capture probe gets non-silent data; then played through the PL bypass (`out_bypass`), not through Linux |
+| `spdif` | S/PDIF receiver → formatter_0 S2MM | a short capture probe gets non-silent data, or (`companion = h1`) its carrier has been seen and H1 plays; played through the PL bypass (`out_bypass`), not through Linux |
 | `h1` | `i2s_rx_h1` → formatter_h1 | a probe gets non-silent data (and `h1_dsd_on` is low) |
 | `bt` | `i2s_rx_bt` → formatter_bt | a probe gets non-silent data |
 | `airplay` | shairport-sync → `hw:Loopback,0,0` | the loopback subdevice runs and shairport-sync's metadata heartbeat (`phbt`, UDP 127.0.0.1:5555) is under 2.5 s old |
@@ -199,8 +199,15 @@ Other paths, for reference:
   now and then.
 - S/PDIF in: the PL bypass copies I_SPDIF to O_SPDIF.
 - USB: the USB interface's own S/PDIF output is I_SPDIF (H1 pin 1), so
-  USB audio takes the PL bypass and is bit-perfect. Its I2S output (H1
-  BCLK/FCLK/SDO) goes through alsaloop, which resamples.
+  USB audio takes the PL bypass and is bit-perfect at every rate (checked
+  with the XMOS interface at 44.1k-192k; 192k needs the coax output, see
+  below). The PL receiver decodes 44.1/48 kHz only (its oversampling clock
+  is the 45/49 MHz audio clock), so above that audiohub learns that the
+  interface plays from its I2S output on H1 (`companion = h1` in
+  `[spdif]`). Once an S/PDIF carrier has been seen, H1 is never routed
+  itself; it takes over only when H1 plays at 44.1/48 kHz and no carrier
+  shows up for `misses` probes (an interface without S/PDIF). Then its I2S
+  goes through alsaloop, which resamples.
 - BT (TinySine AudioB I2S, 16-bit 48 kHz, lossy over the air): as shipped
   the module is the I2S master on its own clock, so alsaloop resamples.
   audio_fpga 38890ac adds a PL clock master: with the `bt_master` routing
@@ -270,6 +277,22 @@ pin 33 (S_SPDIF):
   at each file's own format and rate.
 - One dead oscillator stalls both rate families: the glitch-free clock muxes
   can't switch away from it (aplay EIO after about 1.25 s at every rate).
+
+USB interface (XMOS, SkySong) on H1, 2026-12-19, after soldering a
+forgotten J1 pin 31 (I_SPDIF):
+- Its S/PDIF (3.3 V logic on H1 pin 1) runs at the PC's rate, 44.1k-192k,
+  and also when idle. The bypass carries it to O_SPDIF unchanged (192k
+  checked on the scope: 81 ns cells).
+- The amplifier locks through the bypass at 44.1k-96k on optical and coax.
+  192k breaks up on optical (OX2 doesn't lock, OX1 stutters) and on coax at
+  0.4 Vpp through a plain audio RCA cable, also from the PL's own TX: the
+  link, not the source. U6 340 -> 170 ohm raises the coax level into
+  75 ohm from 0.40 to about 0.66 Vpp (result at 192k pending).
+- Coax J3, schematic error: SLEEVE (pin 1) was unconnected and the
+  transformer return went to SHUNT (pin 3), which stays on TIP with a plug
+  in, so the secondary was shorted. Bodge: J3 pin 3 lifted from the U3 pin
+  3 / U5 net, J3 pin 1 wired to it. For a respin: SLEEVE to U3 pin 3 / U5,
+  SHUNT unconnected.
 
 Debugging aids in `audio-board.cfg`: SysRq over the serial console, the
 soft-lockup, buddy hard-lockup and hung-task detectors (all panic), and a
