@@ -126,11 +126,15 @@
  *   txclk_osc      1: audio clock from the board oscillators, 0: internal
  *                  MMCM (reset 0)
  *   txclk_48k      oscillator: 0 = CR45 (44.1 kHz family), 1 = CR49 (48 kHz)
+ *   bt_master      1: the PL drives the BT module's BCK/LRCK from CR49 (module
+ *                  in I2S slave mode, 3.3 V I/O); 0: the module is the I2S
+ *                  master and the pins are inputs (reset 0)
  * The two txclk lines belong to the clock muxes above (the kernel drives
  * them; gpioinfo shows them as used by "select").
  */
 &axi_gpio_route {
-  gpio-line-names = "ox2_from_tx", "out_bypass", "txclk_osc", "txclk_48k";
+  gpio-line-names = "ox2_from_tx", "out_bypass", "txclk_osc", "txclk_48k",
+                    "bt_master";
 };
 
 /* nRF52 (BMD-300) UART, with hardware flow control. */

@@ -198,10 +198,19 @@ Other paths, for reference:
   built without soxr: it keeps sync by inserting or dropping a single frame
   now and then.
 - S/PDIF in: the PL bypass copies I_SPDIF to O_SPDIF.
-- H1 and BT: alsaloop falls back to resampling (libsamplerate), since the
-  transmitter runs on the board's oscillators, not the source's clock. For
-  H1 the fix is to clock the transmitter from H1's MCLK (J18, a
-  clock-capable pin, not used yet).
+- USB: the USB interface's own S/PDIF output is I_SPDIF (H1 pin 1), so
+  USB audio takes the PL bypass and is bit-perfect. Its I2S output (H1
+  BCLK/FCLK/SDO) goes through alsaloop, which resamples.
+- BT (TinySine AudioB I2S, 16-bit 48 kHz, lossy over the air): as shipped
+  the module is the I2S master on its own clock, so alsaloop resamples.
+  audio_fpga 38890ac adds a PL clock master: with the `bt_master` routing
+  line high, the PL drives the module's BCK (3.072 MHz, 64 fs) and LRCK
+  (48 kHz) from CR49, the TX's 48 kHz oscillator, and `sync = 0` copies
+  the samples unchanged. It needs a module in I2S slave mode with 3.3 V
+  I/O (AudioB I2S V3/V4, or a converted one); enable it in the `[bt]`
+  section of `/etc/audiohub.conf` (`master_gpio = bt_master`, `sync = 0`).
+  `bt_master` resets low, and audiohub leaves it low unless configured:
+  with a master module fitted, both would drive the clock pins.
 
 Buffers: `0004-xlnx_formatter_pcm-larger-buffers.patch` lets the formatter
 use up to 32 periods of 50 KiB (1.6 MiB, about 1 s at 24-bit/192 kHz;

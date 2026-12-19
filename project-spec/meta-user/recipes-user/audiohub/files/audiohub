@@ -252,6 +252,11 @@ class Source:
         self.format = sec.get("format", "S24_LE")
         self.flags = sec.get("dsd_flag", "")
         self.upnp = sec.get("upnp_control", "")
+        # alsaloop sync mode for this source (default: [general] sync), and
+        # a GPIO line held high while audiohub runs (bt_master: the PL
+        # clocks the source from the TX's own oscillator).
+        self.sync = sec.get("sync", "")
+        self.master_gpio = sec.get("master_gpio", "")
         self.last_ptr = None
         # shairport-sync metadata (UDP): 'phbt' heartbeats arrive while it
         # plays frames from the stream; a pause or session end stops them
@@ -446,7 +451,7 @@ class Hub:
             return
         cmd = ["alsaloop", "-C", cap, "-P", f"plughw:{out},0",
                "-f", self.out_format, "-c", "2", "-r", str(src.rate),
-               "-t", str(self.latency), "-S", self.sync]
+               "-t", str(self.latency), "-S", src.sync or self.sync]
         log.info("output: %s at %d Hz: %s", src.name, src.rate, " ".join(cmd))
         self.loop = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         self.loop_rate = src.rate
@@ -485,6 +490,11 @@ class Hub:
 
     def run(self):
         self.gpio.output("ox2_from_tx", True)    # OX2 mirrors O_SPDIF
+        for src in self.sources:
+            if src.master_gpio:
+                self.gpio.output(src.master_gpio, True)
+                log.info("%s: PL is the I2S clock master (%s)", src.name,
+                         src.master_gpio)
         self.set_bypass(False)
         log.info("sources: %s", ", ".join(s.name for s in self.sources))
         while self.running:
@@ -496,6 +506,9 @@ class Hub:
             time.sleep(max(0.05, self.poll - (time.monotonic() - t)))
         self.stop_loop()
         self.set_bypass(False)
+        for src in self.sources:
+            if src.master_gpio:
+                self.gpio.output(src.master_gpio, False)
         self.gpio.release()
 
 
