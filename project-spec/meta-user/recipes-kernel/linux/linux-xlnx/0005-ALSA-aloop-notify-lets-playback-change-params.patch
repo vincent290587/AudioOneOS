@@ -1,0 +1,65 @@
+From: Vincent Golle
+Subject: [PATCH] ALSA: aloop: with PCM Notify, let playback change parameters
+
+PCM Notify is meant to let the playback side change format, rate and
+channels: a running capture is then stopped and must reopen. But the
+format/rate/channels rules still restrict every hw_params of either side
+to the cable's current parameters, which the last playback prepare set.
+So a player that keeps the device open across tracks (gmrender, through
+GStreamer's alsasink) can never leave its first track's rate: it probes
+or reconfigures, is offered only the old rate, and resamples. A player
+opening while a capture holds the cable is likewise limited to the
+capture's rate.
+
+With PCM Notify set, skip these rules for the playback side; the capture
+side stays restricted to what the playback set up.
+diff --git a/sound/drivers/aloop.c b/sound/drivers/aloop.c
+--- a/sound/drivers/aloop.c
++++ b/sound/drivers/aloop.c
+@@ -971,6 +971,19 @@
+ 		return !substream->stream;
+ }
+ 
++/*
++ * With PCM Notify, the playback side may change format, rate and channels:
++ * a running capture is stopped and has to reopen with the new parameters.
++ * So don't restrict playback to the parameters the cable has now, or a
++ * player that keeps the device open across tracks (GStreamer) can never
++ * leave the first track's rate. The capture side stays restricted.
++ */
++static bool loopback_unrestricted(struct loopback_pcm *dpcm)
++{
++	return dpcm->substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
++	       get_notify(dpcm);
++}
++
+ static int rule_format(struct snd_pcm_hw_params *params,
+ 		       struct snd_pcm_hw_rule *rule)
+ {
+@@ -978,6 +991,8 @@
+ 	struct loopback_cable *cable = dpcm->cable;
+ 	struct snd_mask m;
+ 
++	if (loopback_unrestricted(dpcm))
++		return 0;
+ 	snd_mask_none(&m);
+ 	mutex_lock(&dpcm->loopback->cable_lock);
+ 	m.bits[0] = (u_int32_t)cable->hw.formats;
+@@ -993,6 +1008,8 @@
+ 	struct loopback_cable *cable = dpcm->cable;
+ 	struct snd_interval t;
+ 
++	if (loopback_unrestricted(dpcm))
++		return 0;
+ 	mutex_lock(&dpcm->loopback->cable_lock);
+ 	t.min = cable->hw.rate_min;
+ 	t.max = cable->hw.rate_max;
+@@ -1009,6 +1026,8 @@
+ 	struct loopback_cable *cable = dpcm->cable;
+ 	struct snd_interval t;
+ 
++	if (loopback_unrestricted(dpcm))
++		return 0;
+ 	mutex_lock(&dpcm->loopback->cable_lock);
+ 	t.min = cable->hw.channels_min;
+ 	t.max = cable->hw.channels_max;

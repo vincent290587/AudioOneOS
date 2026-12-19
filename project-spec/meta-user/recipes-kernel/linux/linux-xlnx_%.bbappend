@@ -10,6 +10,7 @@ SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch \
             file://0002-xlnx_spdif-detect-rx-stream-in-prepare.patch \
             file://0003-xlnx_pl_snd_card-spdif-family-clock.patch \
             file://0004-xlnx_formatter_pcm-larger-buffers.patch \
+            file://0005-ALSA-aloop-notify-lets-playback-change-params.patch \
             "
 
 # Audio board: 8250 UART for the nRF52
