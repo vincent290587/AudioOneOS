@@ -1,0 +1,935 @@
+#!/usr/bin/env python3
+"""Now-playing screen for AudioOne: an ILI9341 320x240 SPI TFT with an
+XPT2046 touch controller on the IO cape's J6.
+
+Shows the source, the album art, the title/artist/album, a progress bar and
+touch controls (previous, play/pause, next). The kernel drives the panel
+(tinydrm ili9341, /dev/fb0) and the touch controller (ads7846, an evdev
+input device); this program only draws into the framebuffer and reads
+touches.
+
+Sources of information:
+  audiolib  /api/status: transport state, position, track, radio, and the
+            audiohub source and output rates. Controls go to /api/control
+            and /api/play (radio stations).
+  shairport-sync's metadata pipe: AirPlay title, artist, album, cover art
+            and progress.
+  /run/audiohub.json: the active input and its rate (USB, BT).
+
+  nowplaying [--conf FILE]                    run on the screen
+  nowplaying --calibrate                      touch calibration, saved to the conf
+  nowplaying --png out.png [--api URL] [--status FILE] [--once]
+                                              render to a PNG instead (preview)
+"""
+import argparse
+import base64
+import configparser
+import fcntl
+import glob
+import io
+import json
+import logging
+import logging.handlers
+import os
+import re
+import struct
+import sys
+import threading
+import time
+import urllib.request
+
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
+
+CONF = "/etc/nowplaying.conf"
+W, H = 320, 240
+log = logging.getLogger("nowplaying")
+
+# ---------------------------------------------------------------- look ---
+
+BG = (12, 14, 18)
+PANEL = (28, 31, 38)
+TEXT = (238, 238, 240)
+DIM = (150, 154, 166)
+FAINT = (70, 74, 86)
+ACCENT = (232, 163, 61)
+GOOD = (110, 200, 120)
+FONT_DIRS = ["/usr/share/fonts/ttf", "/usr/share/fonts/truetype/liberation"]
+
+
+def font(style, size):
+    name = {"r": "LiberationSans-Regular.ttf", "b": "LiberationSans-Bold.ttf",
+            "i": "LiberationSans-Italic.ttf"}[style]
+    for d in FONT_DIRS:
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+
+class Fonts:
+    def __init__(self):
+        self.title = font("b", 18)
+        self.artist = font("r", 15)
+        self.album = font("i", 13)
+        self.small = font("r", 12)
+        self.chip = font("b", 11)
+        self.clock = font("b", 64)
+        self.big = font("b", 30)
+
+
+# Layout. The art and text sit above the progress bar; the controls are a
+# 48 px row at the bottom, split in three equal touch zones.
+ART = (8, 28, 144)                 # x, y, size
+TEXT_X = ART[0] + ART[2] + 10
+BAR_Y = 182
+CTRL_Y = 196
+ZONES = [(0, "prev"), (W // 3, "play"), (2 * W // 3, "next")]
+
+
+def hms(s):
+    """'0:03:25' -> 205 s (None when missing)."""
+    if not s:
+        return None
+    try:
+        parts = [float(p) for p in s.split(":")]
+    except ValueError:
+        return None
+    v = 0.0
+    for p in parts:
+        v = v * 60 + p
+    return v
+
+
+def fmt_time(s):
+    s = int(s or 0)
+    h, m = divmod(s, 3600)
+    m, s = divmod(m, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def khz(rate):
+    if not rate:
+        return ""
+    k = rate / 1000
+    return f"{k:g} kHz" if k != int(k) else f"{int(k)} kHz"
+
+
+def wrap(draw, text, fnt, width, lines):
+    """Word-wrap text into at most `lines` lines; ellipsis on the last."""
+    words, out, cur = (text or "").split(), [], ""
+    for w in words:
+        t = f"{cur} {w}".strip()
+        if draw.textlength(t, font=fnt) <= width:
+            cur = t
+            continue
+        if cur:
+            out.append(cur)
+        cur = w
+        if len(out) == lines:
+            break
+    if cur and len(out) < lines:
+        out.append(cur)
+    rest = len(" ".join(out).split()) < len(words)
+    if out and (rest or draw.textlength(out[-1], font=fnt) > width):
+        last = out[-1]
+        while last and draw.textlength(last + "…", font=fnt) > width:
+            last = last[:-1]
+        out[-1] = last.rstrip() + "…"
+    return out
+
+
+# ------------------------------------------------------------- outputs ---
+
+FBIOGET_VSCREENINFO, FBIOPUT_VSCREENINFO = 0x4600, 0x4601
+
+
+class Framebuffer:
+    """/dev/fb0 of the DRM fbdev emulation. Only the rows that changed are
+    written (the deferred-I/O flush then sends just those to the panel)."""
+
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR)
+        name = os.path.basename(path)
+        sysfs = f"/sys/class/graphics/{name}"
+        self.w, self.h = (int(v) for v in open(f"{sysfs}/virtual_size").read().split(","))
+        self.bpp = int(open(f"{sysfs}/bits_per_pixel").read())
+        self.stride = int(open(f"{sysfs}/stride").read())
+        var = bytearray(160)
+        fcntl.ioctl(self.fd, FBIOGET_VSCREENINFO, var)
+        self.red_offset = struct.unpack_from("I", var, 8 * 4)[0]
+        # Without fbcon nothing sets a mode on the panel: putting the
+        # current mode back makes the fbdev helper commit it.
+        fcntl.ioctl(self.fd, FBIOPUT_VSCREENINFO, var)
+        self.prev = None
+        log.info("framebuffer %dx%d, %d bpp, stride %d", self.w, self.h,
+                 self.bpp, self.stride)
+        if (self.w, self.h) != (W, H):
+            log.warning("expected %dx%d: check the panel rotation in the DT", W, H)
+
+    def pack(self, img):
+        if self.bpp == 16:
+            # RGB565, little endian: low byte gggbbbbb, high byte rrrrrggg
+            r, g, b = img.split()
+            if self.red_offset == 0:
+                r, b = b, r
+            lo = ImageChops.add(g.point(lambda v: (v << 3) & 0xE0),
+                                b.point(lambda v: v >> 3))
+            hi = ImageChops.add(r.point(lambda v: v & 0xF8),
+                                g.point(lambda v: v >> 5))
+            return Image.merge("LA", (lo, hi)).tobytes()
+        mode = "BGRX" if self.red_offset == 16 else "RGBX"
+        return img.tobytes("raw", mode)
+
+    def show(self, img):
+        img = img.crop((0, 0, self.w, self.h)) if img.size != (self.w, self.h) else img
+        data = self.pack(img)
+        row = self.w * self.bpp // 8
+        rows = [data[i * row:(i + 1) * row] for i in range(self.h)]
+        if self.prev is None:
+            changed = range(self.h)
+        else:
+            changed = [i for i in range(self.h) if rows[i] != self.prev[i]]
+        if changed:
+            first, last = changed[0], changed[-1]
+            if row == self.stride:
+                os.pwrite(self.fd, b"".join(rows[first:last + 1]), first * row)
+            else:
+                for i in range(first, last + 1):
+                    os.pwrite(self.fd, rows[i], i * self.stride)
+        self.prev = rows
+
+
+class PngOut:
+    def __init__(self, path):
+        self.path, self.last = path, None
+
+    def show(self, img):
+        data = img.tobytes()
+        if data != self.last:
+            img.save(self.path)
+            self.last = data
+
+
+# --------------------------------------------------------------- touch ---
+
+EV_KEY, EV_ABS = 0x01, 0x03
+ABS_X, ABS_Y, BTN_TOUCH = 0x00, 0x01, 0x14A
+EVENT = struct.Struct("llHHi")
+
+
+def find_touch(name_hint):
+    for p in sorted(glob.glob("/sys/class/input/event*")):
+        try:
+            name = open(f"{p}/device/name").read().strip()
+        except OSError:
+            continue
+        if name_hint.lower() in name.lower():
+            return "/dev/input/" + os.path.basename(p)
+    return None
+
+
+class Touch(threading.Thread):
+    """Reads the ads7846 evdev device. On release, calls on_tap(raw_x,
+    raw_y) with the median of the samples taken while pressed (the first
+    and last samples of a press are the noisiest)."""
+
+    def __init__(self, conf, on_tap):
+        super().__init__(daemon=True)
+        self.conf, self.on_tap = conf, on_tap
+
+    def run(self):
+        while True:
+            dev = self.conf.get("device", "auto")
+            if dev == "auto":
+                dev = find_touch(self.conf.get("name", "ADS7846"))
+            if not dev:
+                log.info("no touch device; retrying in 30 s")
+                time.sleep(30)
+                continue
+            try:
+                self.read(dev)
+            except OSError as e:
+                log.warning("touch %s: %s", dev, e)
+                time.sleep(5)
+
+    def read(self, dev):
+        log.info("touch input %s", dev)
+        x = y = None
+        xs, ys, down = [], [], False
+        with open(dev, "rb") as f:
+            while True:
+                ev = f.read(EVENT.size)
+                if len(ev) < EVENT.size:
+                    raise OSError("input device closed")
+                _, _, typ, code, val = EVENT.unpack(ev)
+                if typ == EV_ABS and code == ABS_X:
+                    x = val
+                elif typ == EV_ABS and code == ABS_Y:
+                    y = val
+                elif typ == EV_KEY and code == BTN_TOUCH:
+                    down = bool(val)
+                    if down:
+                        xs, ys = [], []
+                    elif xs:
+                        xs.sort()
+                        ys.sort()
+                        self.on_tap(xs[len(xs) // 2], ys[len(ys) // 2])
+                    continue
+                elif typ == 0 and down and x is not None and y is not None:
+                    xs.append(x)
+                    ys.append(y)
+
+
+class Calibration:
+    """Raw ADC coordinates -> screen pixels, from the [touch] section."""
+
+    def __init__(self, sec):
+        self.x0 = sec.getfloat("x_min", 200)
+        self.x1 = sec.getfloat("x_max", 3900)
+        self.y0 = sec.getfloat("y_min", 200)
+        self.y1 = sec.getfloat("y_max", 3900)
+        self.swap = sec.getboolean("swap_xy", False)
+
+    def map(self, rx, ry):
+        if self.swap:
+            rx, ry = ry, rx
+        x = (rx - self.x0) * (W - 1) / (self.x1 - self.x0)
+        y = (ry - self.y0) * (H - 1) / (self.y1 - self.y0)
+        return int(min(max(x, 0), W - 1)), int(min(max(y, 0), H - 1))
+
+
+# ------------------------------------------------------------- sources ---
+
+def http_json(url, body=None, timeout=4):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+class AirPlayMeta(threading.Thread):
+    """shairport-sync's metadata pipe: items of
+      <item><type>hex</type><code>hex</code><length>n</length>
+      <data encoding="base64">...</data></item>"""
+    ITEM = re.compile(rb"<item><type>([0-9a-f]{8})</type><code>([0-9a-f]{8})</code>"
+                      rb"<length>(\d+)</length>\s*(?:<data encoding=\"base64\">\s*"
+                      rb"([A-Za-z0-9+/=\s]*?)</data>)?\s*</item>")
+
+    def __init__(self, path):
+        super().__init__(daemon=True)
+        self.path = path
+        self.lock = threading.Lock()
+        self.title = self.artist = self.album = ""
+        self.picture = None             # bytes (JPEG/PNG) or None
+        self.progress = None            # (elapsed, duration, monotonic at)
+        self.playing = False
+        self.version = 0                # bumps on every change
+
+    def snapshot(self):
+        with self.lock:
+            return {"title": self.title, "artist": self.artist, "album": self.album,
+                    "picture": self.picture, "progress": self.progress,
+                    "playing": self.playing, "version": self.version}
+
+    def run(self):
+        while True:
+            try:
+                with open(self.path, "rb") as f:   # blocks until shairport writes
+                    buf = b""
+                    while True:
+                        chunk = f.read1(65536) if hasattr(f, "read1") else f.read(4096)
+                        if not chunk:
+                            break
+                        buf += chunk
+                        buf = self.parse(buf)
+            except OSError as e:
+                log.debug("metadata pipe: %s", e)
+            time.sleep(1)
+
+    def parse(self, buf):
+        while True:
+            m = self.ITEM.search(buf)
+            if not m:
+                # keep at most one unfinished item (a cover is ~100 KB)
+                i = buf.rfind(b"<item>")
+                return buf[i:] if i >= 0 else b""
+            typ = bytes.fromhex(m.group(1).decode())
+            code = bytes.fromhex(m.group(2).decode())
+            data = base64.b64decode(re.sub(rb"\s", b"", m.group(4))) if m.group(4) else b""
+            self.item(typ, code, data)
+            buf = buf[m.end():]
+
+    def item(self, typ, code, data):
+        text = lambda: data.decode("utf-8", "replace")
+        with self.lock:
+            if typ == b"core" and code == b"minm":
+                self.title = text()
+            elif typ == b"core" and code == b"asar":
+                self.artist = text()
+            elif typ == b"core" and code == b"asal":
+                self.album = text()
+            elif typ == b"ssnc" and code == b"PICT":
+                self.picture = data or None
+            elif typ == b"ssnc" and code == b"mdst":
+                # a new track's metadata bundle: forget the old one
+                self.title = self.artist = self.album = ""
+            elif typ == b"ssnc" and code == b"prgr":
+                # RTP frames start/current/end, 44100 per second
+                try:
+                    a, c, e = (int(v) for v in text().split("/"))
+                    self.progress = ((c - a) % 2**32 / 44100,
+                                     (e - a) % 2**32 / 44100, time.monotonic())
+                except ValueError:
+                    pass
+            elif typ == b"ssnc" and code in (b"pbeg", b"prsm"):
+                self.playing = True
+            elif typ == b"ssnc" and code in (b"pend", b"pfls"):
+                self.playing = False
+                if code == b"pend":
+                    self.title = self.artist = self.album = ""
+                    self.picture, self.progress = None, None
+            else:
+                return
+            self.version += 1
+
+
+class Art(threading.Thread):
+    """Album art fetched in the background, scaled to the art square."""
+
+    def __init__(self, size):
+        super().__init__(daemon=True)
+        self.size = size
+        self.cache = {}                 # key -> Image
+        self.want = None
+        self.cv = threading.Condition()
+
+    def get(self, key, src):
+        """key: a URL or ('bytes', id); src: URL or bytes. None until ready."""
+        if not key:
+            return None
+        if key in self.cache:
+            return self.cache[key]
+        with self.cv:
+            self.want = (key, src)
+            self.cv.notify()
+        return None
+
+    def run(self):
+        while True:
+            with self.cv:
+                while not self.want:
+                    self.cv.wait()
+                key, src = self.want
+                self.want = None
+            if key in self.cache:
+                continue
+            try:
+                if isinstance(src, bytes):
+                    data = src
+                else:
+                    req = urllib.request.Request(src, headers={"User-Agent": "AudioOne"})
+                    with urllib.request.urlopen(req, timeout=8) as r:
+                        data = r.read(4 << 20)
+                img = Image.open(io.BytesIO(data))
+                img.draft("RGB", (self.size * 2, self.size * 2))   # fast JPEG downscale
+                img = ImageOps.fit(img.convert("RGB"), (self.size, self.size),
+                                   Image.LANCZOS)
+            except Exception as e:      # bad URL, network, or image data
+                log.info("art %s: %s", str(key)[:80], e)
+                img = False             # don't retry this key
+            if len(self.cache) > 12:
+                self.cache.pop(next(iter(self.cache)))
+            self.cache[key] = img
+
+
+class Model:
+    """What the screen shows, built from audiolib's status, the AirPlay
+    metadata and audiohub's state."""
+
+    def __init__(self, api, status_file=None):
+        self.api, self.status_file = api.rstrip("/"), status_file
+        self.status, self.fetched = {}, 0.0
+        self.hub = {}
+        self.radios = []
+        self.radios_at = 0.0
+        self.lock = threading.Lock()
+        self.kick = threading.Event()
+
+    def poll_forever(self, period=1.0):
+        while True:
+            self.poll()
+            self.kick.wait(period)
+            self.kick.clear()
+
+    def poll(self):
+        try:
+            if self.status_file:
+                st = json.load(open(self.status_file))
+            else:
+                st = http_json(self.api + "/api/status")
+        except (OSError, ValueError) as e:
+            log.debug("status: %s", e)
+            st = {"error": str(e)}
+        hub = {}
+        try:
+            hub = json.load(open("/run/audiohub.json"))
+        except (OSError, ValueError):
+            pass
+        if not self.status_file and time.monotonic() - self.radios_at > 600:
+            try:
+                self.radios = http_json(self.api + "/api/radios")
+                self.radios_at = time.monotonic()
+            except (OSError, ValueError):
+                pass
+        with self.lock:
+            self.status, self.hub, self.fetched = st, hub, time.monotonic()
+
+    def control(self, action):
+        """A tap on a control: returns True if it did something."""
+        with self.lock:
+            st = dict(self.status)
+        radio = st.get("radio")
+        try:
+            if action == "play":
+                state = st.get("state")
+                if state == "PLAYING":
+                    http_json(self.api + "/api/control", {"action": "pause"})
+                elif state in ("PAUSED_PLAYBACK", "STOPPED") and (st.get("track") or radio):
+                    if radio and state == "STOPPED":
+                        http_json(self.api + "/api/play", {"radio": radio["id"]})
+                    else:
+                        http_json(self.api + "/api/control", {"action": "resume"})
+                else:
+                    return False
+            elif radio and self.radios:
+                ids = [r["id"] for r in self.radios]
+                i = ids.index(radio["id"]) if radio["id"] in ids else 0
+                step = 1 if action == "next" else -1
+                http_json(self.api + "/api/play", {"radio": ids[(i + step) % len(ids)]})
+            elif st.get("queue", {}).get("length", 0) > 0:
+                http_json(self.api + "/api/control", {"action": action})
+            else:
+                return False
+        except (OSError, ValueError) as e:
+            log.warning("control %s: %s", action, e)
+            return False
+        self.kick.set()
+        return True
+
+
+def view(model, air):
+    """Reduce the state to a dict that fully describes one frame."""
+    with model.lock:
+        st, hub, fetched = model.status, model.hub, model.fetched
+    out = st.get("output") or {}
+    src = out.get("source") or hub.get("current")
+    state = st.get("state")
+    now = time.monotonic()
+    v = {"mode": "idle", "clock": time.strftime("%H:%M"),
+         "date": time.strftime("%A %d %B")}
+
+    if src == "airplay" or (src is None and air and air["playing"]):
+        a = air or {}
+        v.update(mode="airplay", chip="AIRPLAY", title=a.get("title") or "AirPlay",
+                 artist=a.get("artist", ""), album=a.get("album", ""),
+                 art=("air", a.get("version")) if a.get("picture") else None,
+                 art_src=a.get("picture"), playing=a.get("playing", True),
+                 quality="44.1 kHz · 16-bit", controls=False)
+        if a.get("progress"):
+            el, du, at = a["progress"]
+            if a.get("playing"):
+                el += now - at
+            v.update(elapsed=min(el, du), duration=du)
+        return v
+
+    if src in ("spdif", "h1"):
+        s = (hub.get("sources") or {}).get(src) or {}
+        rate = s.get("rate") or hub.get("rate")
+        v.update(mode="input", chip="USB", title="USB audio",
+                 artist="Computer", album="", playing=True, controls=False,
+                 quality=(khz(rate) + " · " if rate else "") +
+                 ("bit-perfect bypass" if out.get("bypass") or hub.get("bypass") else "S/PDIF"),
+                 glyph="usb")
+        return v
+
+    if src == "bt":
+        v.update(mode="input", chip="BLUETOOTH", title="Bluetooth",
+                 artist="", album="", playing=True, controls=False,
+                 quality="48 kHz · SBC/AAC", glyph="bt")
+        return v
+
+    active = state in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING")
+    if src == "upnp" or active:
+        playing = state in ("PLAYING", "TRANSITIONING")
+        el = hms(st.get("time")) or 0
+        if playing:
+            el += now - fetched
+        radio = st.get("radio")
+        if radio:
+            n = radio.get("now") or {}
+            codec = radio.get("codec", "")
+            q = "FLAC lossless" if codec == "FLAC" else f"{codec} {radio.get('kbps')}k"
+            v.update(mode="radio", chip="RADIO · " + radio.get("name", ""),
+                     title=n.get("title") or radio.get("name", ""),
+                     artist=n.get("artist", ""), album=n.get("album", ""),
+                     art=n.get("art") or None, art_src=n.get("art"),
+                     playing=playing, controls=True, live=True, elapsed=el,
+                     quality=f"{q} · {khz(radio.get('rate'))}")
+            return v
+        t = st.get("track") or {}
+        du = hms(st.get("duration"))
+        rate, bits = t.get("rate"), t.get("bits")
+        upin = out.get("upnp_in") or {}
+        rate = rate or upin.get("rate")
+        # MiniDLNA leaves bitsPerSample out for FLAC: the loopback's format
+        # is what gmrender actually plays (S16/S24; F32 for lossy codecs).
+        fmt = upin.get("format") or ""
+        bits = bits or {"S16": 16, "S24": 24, "S32": 32}.get(fmt[:3])
+        q = khz(rate) + (f" · {bits}-bit" if bits else "")
+        v.update(mode="upnp", chip="LIBRARY" if st.get("queue", {}).get("length") else "UPNP",
+                 title=t.get("title") or "UPnP", artist=t.get("artist", ""),
+                 album=t.get("album", ""), art=t.get("art") or None,
+                 art_src=t.get("art"), playing=playing, controls=True,
+                 elapsed=min(el, du) if du else el, duration=du or None, quality=q)
+        return v
+    return v
+
+
+# -------------------------------------------------------------- render ---
+
+class Renderer:
+    def __init__(self):
+        self.f = Fonts()
+        self.placeholder = {}
+
+    def frame(self, v, art_img, pressed=None):
+        img = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(img)
+        if v["mode"] == "idle":
+            self.idle(d, v)
+            return img
+        self.header(d, v)
+        x, y, s = ART
+        if art_img:
+            img.paste(art_img, (x, y))
+        else:
+            img.paste(self.glyph(v.get("glyph") or v["mode"], s), (x, y))
+        self.texts(d, v)
+        self.progress(d, v)
+        self.controls(d, v, pressed)
+        return img
+
+    def header(self, d, v):
+        chip = v.get("chip", "")
+        tw = d.textlength(chip, font=self.f.chip)
+        d.rounded_rectangle((8, 6, 8 + tw + 12, 21), 7, fill=PANEL)
+        d.text((14, 8), chip, font=self.f.chip, fill=ACCENT)
+        q = v.get("quality", "")
+        d.text((W - 8 - d.textlength(q, font=self.f.small), 8), q,
+               font=self.f.small, fill=DIM)
+
+    def texts(self, d, v):
+        width = W - TEXT_X - 8
+        y = ART[1] - 2
+        for line in wrap(d, v.get("title"), self.f.title, width, 3):
+            d.text((TEXT_X, y), line, font=self.f.title, fill=TEXT)
+            y += 22
+        y += 4
+        for line in wrap(d, v.get("artist"), self.f.artist, width, 2):
+            d.text((TEXT_X, y), line, font=self.f.artist, fill=TEXT)
+            y += 19
+        y += 2
+        for line in wrap(d, v.get("album"), self.f.album, width, 2):
+            if y > BAR_Y - 30:
+                break
+            d.text((TEXT_X, y), line, font=self.f.album, fill=DIM)
+            y += 17
+
+    def progress(self, d, v):
+        x0, x1, y = 8, W - 8, BAR_Y
+        el, du = v.get("elapsed"), v.get("duration")
+        if v.get("live"):
+            d.ellipse((x0, y - 4, x0 + 8, y + 4), fill=(220, 60, 60) if v.get("playing") else FAINT)
+            d.text((x0 + 13, y - 7), "LIVE", font=self.f.chip, fill=TEXT)
+            if el:
+                t = fmt_time(el)
+                d.text((x1 - d.textlength(t, font=self.f.small), y - 7), t,
+                       font=self.f.small, fill=DIM)
+            return
+        if el is None:
+            return
+        a, b = fmt_time(el), fmt_time(du) if du else ""
+        tw = 40
+        bx0, bx1 = x0 + tw, x1 - tw
+        d.text((x0, y - 7), a, font=self.f.small, fill=DIM)
+        if b:
+            d.text((x1 - d.textlength(b, font=self.f.small), y - 7), b,
+                   font=self.f.small, fill=DIM)
+        d.rounded_rectangle((bx0, y - 2, bx1, y + 2), 2, fill=FAINT)
+        if du:
+            px = bx0 + int((bx1 - bx0) * min(el / du, 1))
+            d.rounded_rectangle((bx0, y - 2, max(px, bx0 + 4), y + 2), 2, fill=ACCENT)
+            d.ellipse((px - 5, y - 5, px + 5, y + 5), fill=TEXT)
+
+    def controls(self, d, v, pressed):
+        on = v.get("controls")
+        col = TEXT if on else FAINT
+        cy = CTRL_Y + 22
+        for i, (zx, name) in enumerate(ZONES):
+            cx = zx + W // 6
+            if pressed == name and on:
+                d.rounded_rectangle((cx - 34, CTRL_Y + 2, cx + 34, H - 4), 10, fill=PANEL)
+            if name == "prev":
+                d.rectangle((cx - 13, cy - 10, cx - 10, cy + 10), fill=col)
+                d.polygon([(cx + 10, cy - 10), (cx + 10, cy + 10), (cx - 8, cy)], fill=col)
+            elif name == "next":
+                d.rectangle((cx + 10, cy - 10, cx + 13, cy + 10), fill=col)
+                d.polygon([(cx - 10, cy - 10), (cx - 10, cy + 10), (cx + 8, cy)], fill=col)
+            else:
+                r = 19
+                d.ellipse((cx - r, cy - r, cx + r, cy + r),
+                          fill=ACCENT if on else PANEL)
+                c = BG if on else FAINT
+                if v.get("playing"):
+                    d.rectangle((cx - 7, cy - 8, cx - 3, cy + 8), fill=c)
+                    d.rectangle((cx + 3, cy - 8, cx + 7, cy + 8), fill=c)
+                else:
+                    d.polygon([(cx - 5, cy - 9), (cx - 5, cy + 9), (cx + 9, cy)], fill=c)
+
+    def glyph(self, kind, s):
+        """Art placeholder: a panel with a symbol for the source."""
+        if kind in self.placeholder:
+            return self.placeholder[kind]
+        img = Image.new("RGB", (s, s), PANEL)
+        d = ImageDraw.Draw(img)
+        c = s // 2
+        if kind == "usb":
+            d.rectangle((c - 4, c - 36, c + 4, c + 30), fill=DIM)
+            d.polygon([(c - 14, c - 30), (c + 14, c - 30), (c, c - 50)], fill=DIM)
+            d.line((c, c + 4, c - 24, c - 14), fill=DIM, width=7)
+            d.line((c, c + 14, c + 24, c - 4), fill=DIM, width=7)
+            d.ellipse((c - 30, c - 22, c - 18, c - 10), fill=DIM)
+            d.rectangle((c + 18, c - 12, c + 30, c), fill=DIM)
+            d.ellipse((c - 11, c + 24, c + 11, c + 46), fill=DIM)
+        elif kind == "bt":
+            pts = [(c - 18, c - 20), (c + 16, c + 14), (c, c + 34), (c, c - 34),
+                   (c + 16, c - 14), (c - 18, c + 20)]
+            d.line(pts, fill=DIM, width=7, joint="curve")
+        elif kind == "radio":
+            for r in (14, 30, 46):
+                d.arc((c - r, c - r - 6, c + r, c + r - 6), 210, 330, fill=DIM, width=6)
+            d.ellipse((c - 7, c - 13, c + 7, c + 1), fill=DIM)
+            d.polygon([(c - 3, c - 4), (c + 3, c - 4), (c + 14, c + 42), (c - 14, c + 42)], fill=DIM)
+        else:                           # a note
+            d.ellipse((c - 34, c + 10, c - 6, c + 34), fill=DIM)
+            d.ellipse((c + 6, c + 2, c + 34, c + 26), fill=DIM)
+            d.rectangle((c - 12, c - 40, c - 6, c + 22), fill=DIM)
+            d.rectangle((c + 28, c - 48, c + 34, c + 14), fill=DIM)
+            d.polygon([(c - 12, c - 40), (c + 34, c - 48), (c + 34, c - 34), (c - 12, c - 26)], fill=DIM)
+        self.placeholder[kind] = img
+        return img
+
+    def idle(self, d, v):
+        t = v["clock"]
+        d.text(((W - d.textlength(t, font=self.f.clock)) / 2, 52), t,
+               font=self.f.clock, fill=TEXT)
+        s = v["date"]
+        d.text(((W - d.textlength(s, font=self.f.artist)) / 2, 132), s,
+               font=self.f.artist, fill=DIM)
+        s = "AudioOne.local"
+        d.text(((W - d.textlength(s, font=self.f.small)) / 2, 206), s,
+               font=self.f.small, fill=FAINT)
+
+
+# ---------------------------------------------------------------- main ---
+
+class App:
+    def __init__(self, conf, out, model, air):
+        self.conf, self.out, self.model, self.air = conf, out, model, air
+        self.r = Renderer()
+        self.art = Art(ART[2])
+        self.art.start()
+        self.cal = Calibration(conf["touch"])
+        self.pressed, self.pressed_until = None, 0.0
+        self.wake = threading.Event()
+
+    def tap(self, rx, ry):
+        x, y = self.cal.map(rx, ry)
+        log.debug("tap raw %d,%d -> %d,%d", rx, ry, x, y)
+        if y < CTRL_Y - 8:
+            return
+        name = [n for zx, n in ZONES if x >= zx][-1]
+        self.pressed, self.pressed_until = name, time.monotonic() + 0.25
+        self.wake.set()
+        threading.Thread(target=self.model.control, args=(name,), daemon=True).start()
+
+    def loop(self, once=False):
+        last = None
+        art_wait = 3 if once else 0
+        while True:
+            a = self.air.snapshot() if self.air else None
+            v = view(self.model, a)
+            if time.monotonic() > self.pressed_until:
+                self.pressed = None
+            art = self.art.get(v.get("art"), v.get("art_src")) if v.get("art") else None
+            key = (json.dumps({k: (round(x) if isinstance(x, float) else x)
+                               for k, x in v.items() if k != "art_src"},
+                              sort_keys=True, default=str),
+                   id(art) if art else None, self.pressed)
+            if key != last:
+                self.out.show(self.r.frame(v, art or None, self.pressed))
+                last = key
+            if once:
+                # give the art fetch a few seconds, then draw again
+                if v.get("art") and art is None and art_wait > 0:
+                    art_wait -= 1
+                    time.sleep(1)
+                    continue
+                return
+            self.wake.wait(0.25)
+            self.wake.clear()
+
+
+def fit_calibration(got, inset=24):
+    """Raw readings at the four targets (top-left, top-right, bottom-right,
+    bottom-left, `inset` px from the edges) -> [touch] settings. A raw axis
+    may run either way (x_min > x_max inverts it)."""
+    (ax, ay), (bx, by), (cx, cy), (dx, dy) = got
+    # Which raw axis follows the screen's x? Compare the left->right spans.
+    swap = abs((bx + cx) - (ax + dx)) < abs((by + cy) - (ay + dy))
+    if swap:
+        (ax, ay), (bx, by), (cx, cy), (dx, dy) = [(y, x) for x, y in got]
+    left, right = (ax + dx) / 2, (bx + cx) / 2
+    top, bottom = (ay + by) / 2, (cy + dy) / 2
+    # extend from the targets to the screen edges
+    sx = (right - left) / (W - 1 - 2 * inset)
+    sy = (bottom - top) / (H - 1 - 2 * inset)
+    return {"swap_xy": "yes" if swap else "no",
+            "x_min": str(round(left - inset * sx)),
+            "x_max": str(round(right + inset * sx)),
+            "y_min": str(round(top - inset * sy)),
+            "y_max": str(round(bottom + inset * sy))}
+
+
+def calibrate(conf, path, fb):
+    """Tap four targets; fit raw -> screen per axis and save to the conf."""
+    r = Renderer()
+    pts = [(24, 24), (W - 25, 24), (W - 25, H - 25), (24, H - 25)]
+    got = []
+    ev = threading.Event()
+
+    def on_tap(rx, ry):
+        got.append((rx, ry))
+        ev.set()
+
+    Touch(conf["touch"], on_tap).start()
+    for px, py in pts:
+        img = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(img)
+        s = "Tap the cross"
+        d.text(((W - d.textlength(s, font=r.f.artist)) / 2, H / 2 - 10), s,
+               font=r.f.artist, fill=TEXT)
+        d.line((px - 12, py, px + 12, py), fill=ACCENT, width=2)
+        d.line((px, py - 12, px, py + 12), fill=ACCENT, width=2)
+        fb.show(img)
+        ev.clear()
+        n = len(got)
+        while len(got) == n:
+            ev.wait()
+        time.sleep(0.3)
+    values = fit_calibration(got)
+    save_section(path, "touch", values)
+    log.info("calibration saved to %s: %s", path, values)
+    print("saved to", path, values)
+
+
+def save_section(path, section, values):
+    """Set keys in one section of an ini file, keeping its comments."""
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        lines = []
+    todo, cur, end = dict(values), None, None
+    for i, line in enumerate(lines):
+        t = line.strip()
+        if t.startswith("[") and t.endswith("]"):
+            if cur == section:
+                end = i
+            cur = t[1:-1].strip()
+            continue
+        k = t.split("=", 1)[0].strip()
+        if cur == section and "=" in t and not t.startswith(("#", ";")) and k in todo:
+            lines[i] = f"{k} = {todo.pop(k)}"
+    if cur == section and end is None:
+        end = len(lines)
+    if end is None:
+        lines += ["", f"[{section}]"]
+        end = len(lines)
+    lines[end:end] = [f"{k} = {v}" for k, v in todo.items()]
+    with open(path + ".new", "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(path + ".new", path)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--conf", default=CONF)
+    ap.add_argument("--png", help="render to this PNG instead of the framebuffer")
+    ap.add_argument("--api", help="audiolib base URL (default from the conf)")
+    ap.add_argument("--status", help="read the status from this JSON file")
+    ap.add_argument("--once", action="store_true", help="draw one frame and exit")
+    ap.add_argument("--calibrate", action="store_true")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    a = ap.parse_args()
+
+    conf = configparser.ConfigParser()
+    conf.read_dict({"display": {"fb": "/dev/fb0"},
+                    "api": {"url": "http://127.0.0.1:80"},
+                    "airplay": {"pipe": "/tmp/shairport-sync-metadata"},
+                    "touch": {"device": "auto", "name": "ADS7846"}})
+    conf.read(a.conf)
+    tz = conf["display"].get("timezone")
+    if tz:
+        os.environ["TZ"] = tz       # POSIX TZ: the board has no zoneinfo
+        time.tzset()
+
+    log.setLevel(logging.DEBUG if a.verbose else logging.INFO)
+    if os.path.exists("/dev/log") and not sys.stderr.isatty() and not a.png:
+        h = logging.handlers.SysLogHandler("/dev/log")
+        h.setFormatter(logging.Formatter("nowplaying: %(message)s"))
+    else:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    log.addHandler(h)
+
+    if a.calibrate:
+        calibrate(conf, a.conf, Framebuffer(conf["display"]["fb"]))
+        return
+
+    if a.png:
+        out = PngOut(a.png)
+    else:
+        while True:
+            try:
+                out = Framebuffer(conf["display"]["fb"])
+                break
+            except OSError as e:
+                log.info("%s: %s; retrying in 10 s", conf["display"]["fb"], e)
+                time.sleep(10)
+
+    model = Model(a.api or conf["api"]["url"], a.status)
+    model.poll()
+    if not a.once:
+        threading.Thread(target=model.poll_forever, daemon=True).start()
+    air = None
+    if os.path.exists(conf["airplay"]["pipe"]) and not a.once:
+        air = AirPlayMeta(conf["airplay"]["pipe"])
+        air.start()
+    app = App(conf, out, model, air)
+    if not a.png:
+        Touch(conf["touch"], app.tap).start()
+    app.loop(once=a.once)
+
+
+if __name__ == "__main__":
+    main()

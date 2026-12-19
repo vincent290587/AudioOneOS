@@ -1,0 +1,33 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          nowplaying
+# Required-Start:    $local_fs $network $syslog
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Now-playing screen on the SPI TFT
+### END INIT INFO
+
+PIDFILE=/run/nowplaying.pid
+
+case "$1" in
+start)
+	echo "Starting nowplaying"
+	# nice 10: drawing must never compete with audiohub's alsaloop
+	start-stop-daemon -S -b -m -N 10 -p $PIDFILE -x /usr/bin/python3 -- /usr/bin/nowplaying
+	;;
+stop)
+	echo "Stopping nowplaying"
+	start-stop-daemon -K -p $PIDFILE -s TERM --retry 5
+	rm -f $PIDFILE
+	;;
+restart)
+	$0 stop
+	$0 start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0

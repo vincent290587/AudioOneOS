@@ -20,10 +20,10 @@ LCD version is on branch `fpga-overlay`. Plan and status:
 | `design_1_wrapper.xsa` | Hardware description, a copy of `audio_fpga/design_1_wrapper.xsa` (`HARDWARE_PATH`) |
 | `project-spec/configs/config`, `rootfs_config` | PetaLinux system and rootfs configuration |
 | `project-spec/meta-user/recipes-bsp/device-tree/files/system-user.dtsi` | Base device tree: board and PS peripherals only (no PL nodes) |
-| `project-spec/meta-user/recipes-bsp/device-tree/files/pl-custom.dtsi` | Additions to the PL overlay (formatter ↔ S/PDIF/I2S links for the sound cards, GPIO line names, nRF UART, AFI) |
+| `project-spec/meta-user/recipes-bsp/device-tree/files/pl-custom.dtsi` | Additions to the PL overlay (formatter ↔ S/PDIF/I2S links for the sound cards, GPIO line names, nRF UART, AFI, SPI0 with the TFT and touch) |
 | `project-spec/meta-user/recipes-firmware/audio-fpga` | Firmware app: bitstream + overlay installed in `/lib/firmware/xilinx/audio-fpga/` |
-| `project-spec/meta-user/recipes-kernel/linux` | Kernel config fragments and the three Xilinx audio driver patches |
-| `project-spec/meta-user/recipes-user` | Audio apps: `audiohub` (source selector), gmrender-resurrect, librespot, spotifyd, mdac |
+| `project-spec/meta-user/recipes-kernel/linux` | Kernel config fragments (`tft.cfg`: ILI9341 + touch) and the audio driver patches |
+| `project-spec/meta-user/recipes-user` | Audio apps: `audiohub` (source selector), `audiolib` (library page), `nowplaying` (TFT screen), gmrender-resurrect, librespot, spotifyd, mdac |
 | `project-spec/meta-user/recipes-multimedia/shairport-sync` | AirPlay receiver (classic AirPlay) |
 | `project-spec/meta-user/recipes-multimedia/librespot` | Spotify Connect, prebuilt; not in the image (see below) |
 | `tools/noboard-dtbo.sh` | Makes the overlay variant for a board without the audio board |
@@ -227,6 +227,66 @@ each at the best quality the station streams:
   Paradise S16_LE 44100, TX S24_LE 44100.
 - Not added: Mother Earth Radio (FLAC up to 24/192) refuses connections
   from this network (HTTP 403); KEXP (AAC 160 kbit/s) is below the others.
+
+## Now-playing screen
+
+A 2.8" ILI9341 320x240 SPI TFT with an XPT2046 resistive touch controller,
+on the IO cape's J6 (audio_fpga `docs/cape-pins.md`). `nowplaying` (recipe
+`recipes-user/nowplaying`) shows the source, album art, title, artist,
+album, a progress bar (or LIVE for radio) and three touch controls:
+previous, play/pause, next. With nothing playing it shows a clock.
+
+Wiring (J6 pin → module pin):
+
+| J6 | Signal | Module |
+|---|---|---|
+| 1 | SCK | SCK and T_CLK |
+| 5 | MOSI | SDI (MOSI) and T_DIN |
+| 2 | MISO | T_DO only (the panel's SDO isn't tri-stated on most modules; the driver never reads it) |
+| 3 | TFT CS | CS |
+| 4 | touch CS | T_CS |
+| 6 | D/C | DC |
+| 7 | RESET | RESET |
+| 8 | touch IRQ | T_IRQ |
+| 3.3 V / GND | power | VCC, LED / GND (at 3.3 V; on modules with a regulator, check its jumper) |
+
+- PL: PS SPI0 and three EMIO GPIOs (54 touch IRQ, 55 D/C, 56 RESET),
+  audio_fpga `bitperfect` ee687f8.
+- Kernel: tinydrm `ili9341` with fbdev emulation (`/dev/fb0`, RGB565,
+  landscape via `rotation = <90>`), `ads7846` for the touch
+  (`/dev/input/event*`), no framebuffer console (`tft.cfg`).
+- Device tree: the SPI0 node and its two devices are in the PL overlay
+  (`pl-custom.dtsi`), because the pins only exist once the bitstream is
+  loaded. The base DT and FSBL come from an XSA without SPI0, so the
+  overlay also sets SPI0's reference clock to 166.7 MHz
+  (`assigned-clock-rates`); the panel then runs at 20.8 MHz.
+- What it shows:
+  - **Library/UPnP**: audiolib's `/api/status` (track, art, position, the
+    loopback's rate and depth). Prev/next step through audiolib's queue.
+  - **Radio**: the station's now-playing and art, LIVE. Prev/next change
+    station, in the Radio tab's order.
+  - **AirPlay**: shairport-sync's metadata pipe
+    (`/tmp/shairport-sync-metadata`, now with `include_cover_art`): title,
+    artist, album, cover, progress. No controls (classic AirPlay can't be
+    remote-controlled without DACP).
+  - **USB**: the S/PDIF bypass, no metadata.
+- Only the rows that change are written to the framebuffer, so the
+  once-a-second progress update sends about 20 rows over SPI. The service
+  runs at nice 10.
+- Touch calibration: `/etc/init.d/nowplaying stop; nowplaying --calibrate`,
+  then tap the four crosses; it saves `[touch]` in `/etc/nowplaying.conf`.
+  The clock's timezone is a POSIX TZ string in the same file (the image has
+  no zoneinfo).
+- Preview on a PC (Pillow installed): `nowplaying --png out.png --api
+  http://AudioOne.local --once`.
+- Status (2026-12-19, no panel connected yet): the new bitstream and
+  overlay are installed and tested on the board. SPI0 probes from the
+  overlay (`spi1.0` panel, `spi1.1` touch; the QSPI flash is bus 0),
+  SPI_CLK_CTRL reads divisor 6 (166.7 MHz), and the S/PDIF TX plays at
+  44.1-192 kHz. The kernel, Pillow and nowplaying are staged in
+  `~/bringup/staged/tft/install-tft.sh` (needs root). With the rpms unpacked
+  by hand, `nowplaying` renders on the board in about 36 ms, plus about
+  30 ms to pack RGB565 and write the changed rows.
 
 ## Bit-perfect playback
 

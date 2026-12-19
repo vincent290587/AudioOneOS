@@ -151,3 +151,46 @@
 &afi0 {
   compatible = "xlnx,zynq-afi-fpga";
 };
+
+/*
+ * ILI9341 320x240 SPI TFT with XPT2046 touch on the IO cape's J6, on PS
+ * SPI0 routed through EMIO (audio_fpga docs/cape-pins.md):
+ *   SS0 TFT CS, SS1 touch CS, EMIO GPIO 54 touch IRQ, 55 D/C, 56 RESET.
+ * SPI0 is enabled here, not in the base DT: its pins only exist once the
+ * bitstream is loaded, and the panel driver sends its init sequence at
+ * probe. The base DT (and the FSBL) come from an XSA without SPI0, so the
+ * SPI reference clock is still at its reset divider (IO PLL / 63, 16 MHz);
+ * assigned-clock-rates sets it to 1000 / 6 = 166.7 MHz. The controller
+ * divides that by 8 for the panel: 20.8 MHz (EMIO SPI is specified up to
+ * 25 MHz).
+ */
+&spi0 {
+  status = "okay";
+  assigned-clocks = <&clkc 25>;
+  assigned-clock-rates = <166666667>;
+  #address-cells = <1>;
+  #size-cells = <0>;
+
+  display@0 {
+    compatible = "adafruit,yx240qv29";
+    reg = <0>;
+    spi-max-frequency = <25000000>;
+    dc-gpios = <&gpio0 55 0>;     /* GPIO_ACTIVE_HIGH */
+    reset-gpios = <&gpio0 56 0>;  /* mipi_dbi: 0 = in reset, 1 = running */
+    /* landscape, 320x240; 270 if the panel ends up upside down */
+    rotation = <90>;
+  };
+
+  touchscreen@1 {
+    compatible = "ti,tsc2046";
+    reg = <1>;
+    spi-max-frequency = <2000000>;
+    interrupt-parent = <&gpio0>;
+    interrupts = <54 2>;          /* IRQ_TYPE_EDGE_FALLING */
+    pendown-gpio = <&gpio0 54 1>; /* GPIO_ACTIVE_LOW: PENIRQ is low while touched */
+    ti,penirq-recheck-delay-usecs = /bits/ 16 <100>;
+    ti,debounce-max = /bits/ 16 <10>;
+    ti,debounce-tol = /bits/ 16 <30>;
+    ti,debounce-rep = /bits/ 16 <1>;
+  };
+};

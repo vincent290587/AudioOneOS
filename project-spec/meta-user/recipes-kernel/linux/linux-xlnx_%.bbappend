@@ -15,3 +15,6 @@ SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch \
 
 # Audio board: 8250 UART for the nRF52
 SRC_URI += "file://audio-board.cfg"
+
+# ILI9341 SPI TFT + XPT2046 touch on cape J6
+SRC_URI += "file://tft.cfg"
