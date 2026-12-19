@@ -491,11 +491,18 @@ class Hub:
         self.gpio.output("out_bypass", on)
         self.bypass = on
 
+    def idle_bypass(self):
+        """With nothing playing, keep the bypass on while an S/PDIF input has
+        a carrier: the DAC stays locked to it and catches the first samples
+        when it starts to play (else they are lost while audiohub notices)."""
+        return any(s.type == "spdif" and s.carrier for s in self.sources)
+
     def route(self, src):
         self.stop_loop()
         if src is None:
-            self.set_bypass(False)
-            log.info("output idle")
+            on = self.idle_bypass()
+            self.set_bypass(on)
+            log.info("output idle%s", " (bypass: S/PDIF carrier)" if on else "")
             return
         if src.type == "spdif":
             self.set_bypass(True)
@@ -547,6 +554,8 @@ class Hub:
                 want and want.type != "spdif" and want.rate != self.loop_rate):
             self.current = want
             self.route(want)
+        elif want is None and self.bypass != self.idle_bypass():
+            self.route(None)        # carrier seen or lost while idle
         self.write_status()
 
     def run(self):
