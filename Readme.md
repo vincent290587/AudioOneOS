@@ -173,6 +173,27 @@ card numbers change between boots.
   discovery listen on IPv4: this kernel has no IPv6. Settings are in
   `/etc/default/librespot` (24-bit, no dither, full start volume, Avahi).
 
+## Music library page
+
+`audiolib` (recipe `recipes-user/audiolib`) serves a web page on port 80,
+http://AudioOne.local/, that lists the music library of one UPnP media
+server and plays it on the board. The server is named in
+`/etc/audiolib.conf` (default: the ZyXEL router's MiniDLNA, "ZyXEL Digital
+Media Server") and found by SSDP, with a fallback URL.
+
+- Browse by album (with art where the server has it), artist, genre,
+  folder, playlist or all tracks; search by title, artist or album. Each
+  track shows its sample rate (MiniDLNA doesn't report bit depth).
+- A click plays the track through gmrender (the board's UPnP renderer), and
+  then the rest of its album or listing: audiolib advances its queue when
+  gmrender stops at the end of a track, and drops it when another
+  controller takes over.
+- The bottom bar shows the track, and its rate next to the rate the S/PDIF
+  TX actually runs at ("native rate" or "resampled"), or "USB S/PDIF
+  bypass".
+- Python standard library only; `/api/browse`, `/api/search`,
+  `/api/status` (GET) and `/api/play`, `/api/control` (POST, JSON).
+
 ## Bit-perfect playback
 
 The amplifier recognises its verification files (`*_PerfectTest.wav`,

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AudioOne library</title>
+<style>
+:root {
+  --bg: #121417; --panel: #1b1e23; --line: #2a2e35; --text: #e8e6e3;
+  --dim: #9aa0a8; --accent: #e0a44c; --ok: #6cc28a; --warn: #e5675a;
+  --hires: #6aa8e8; --ultra: #b48ae8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; padding-bottom: 110px; }
+header { position: sticky; top: 0; z-index: 2; background: var(--bg);
+  border-bottom: 1px solid var(--line); padding: 12px 20px 0; }
+.top { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .02em; }
+h1 small { color: var(--dim); font-weight: 400; font-size: 13px; margin-left: 6px; }
+#q { flex: 1; min-width: 180px; max-width: 420px; margin-left: auto; padding: 8px 12px;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
+nav { display: flex; gap: 4px; margin-top: 10px; overflow-x: auto; }
+nav button { background: none; border: none; color: var(--dim); font: inherit;
+  padding: 8px 12px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+main { padding: 16px 20px; }
+.crumbs { color: var(--dim); font-size: 13px; margin-bottom: 12px; }
+.crumbs a { color: var(--dim); cursor: pointer; text-decoration: none; }
+.crumbs a:hover { color: var(--text); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+.card { cursor: pointer; }
+.card .art, .np .art { aspect-ratio: 1; width: 100%; border-radius: 6px; background: var(--panel)
+  center/cover no-repeat; display: flex; align-items: center; justify-content: center;
+  color: var(--dim); font-size: 28px; }
+.card:hover .art { outline: 2px solid var(--accent); }
+.card .t { margin-top: 6px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .s { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows .row { display: flex; gap: 12px; align-items: center; padding: 9px 10px;
+  border-bottom: 1px solid var(--line); cursor: pointer; }
+.rows .row:hover { background: var(--panel); }
+.row .n { width: 28px; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+.row .main { flex: 1; min-width: 0; }
+.row .main div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .sub { color: var(--dim); font-size: 13px; }
+.row .d { color: var(--dim); font-variant-numeric: tabular-nums; }
+.row.playing { background: #2a2418; }
+.row.playing .main div:first-child { color: var(--accent); }
+.badge { font-size: 12px; padding: 2px 7px; border-radius: 10px; border: 1px solid var(--line);
+  color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.badge.hires { color: var(--hires); border-color: var(--hires); }
+.badge.ultra { color: var(--ultra); border-color: var(--ultra); }
+.more { margin: 16px auto; display: block; }
+button.btn { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+button.btn:hover { border-color: var(--accent); }
+.msg { color: var(--dim); padding: 30px 0; text-align: center; }
+.np { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel);
+  border-top: 1px solid var(--line); padding: 10px 20px; display: flex; gap: 14px; align-items: center; }
+.np .art { width: 64px; height: 64px; flex: none; font-size: 22px; }
+.np .info { flex: 1; min-width: 0; }
+.np .info .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np .info .s { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { height: 3px; background: var(--line); border-radius: 2px; margin-top: 6px; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; width: 0; }
+.ctl { display: flex; gap: 6px; }
+.ctl button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
+  background: none; color: var(--text); font-size: 15px; cursor: pointer; }
+.ctl button:hover { border-color: var(--accent); }
+.chain { font-size: 13px; text-align: right; min-width: 210px; }
+.chain .k { color: var(--dim); }
+.chain .ok { color: var(--ok); }
+.chain .bad { color: var(--warn); }
+@media (max-width: 700px) { .chain { display: none; } .np { padding: 8px 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>AudioOne <small id="srv">library</small></h1>
+    <input id="q" type="search" placeholder="Search title, artist, album" autocomplete="off">
+  </div>
+  <nav id="tabs"></nav>
+</header>
+<main>
+  <div class="crumbs" id="crumbs"></div>
+  <div id="view"><div class="msg">Loading…</div></div>
+</main>
+<div class="np" id="np">
+  <div class="art" id="npArt">♪</div>
+  <div class="info">
+    <div class="t" id="npT">Nothing playing</div>
+    <div class="s" id="npS"></div>
+    <div class="bar"><i id="npBar"></i></div>
+  </div>
+  <div class="ctl">
+    <button title="Previous" data-a="prev">⏮</button>
+    <button title="Play/Pause" id="pp" data-a="pause">⏸</button>
+    <button title="Stop" data-a="stop">⏹</button>
+    <button title="Next" data-a="next">⏭</button>
+  </div>
+  <div class="chain" id="chain"></div>
+</div>
+<script>
+const TABS = [["Albums", "1$7"], ["Artists", "1$6"], ["Genres", "1$5"],
+              ["Folders", "1$14"], ["Playlists", "1$F"], ["All tracks", "1$4"]];
+let stack = [];          // [{id, title}] or [{search}]
+let cur = null;          // current listing
+let playingTitle = null;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const khz = r => r ? (r % 1000 ? (r / 1000).toFixed(1) : r / 1000) + " kHz" : "";
+function badge(rate, bits) {
+  if (!rate) return "";
+  const cls = rate >= 176400 ? "ultra" : rate > 48000 ? "hires" : "";
+  return `<span class="badge ${cls}">${khz(rate)}${bits ? " / " + bits + "-bit" : ""}</span>`;
+}
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"},
+                                      body: JSON.stringify(body)} : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+
+function tabs() {
+  $("#tabs").innerHTML = TABS.map(([t, id]) =>
+    `<button data-id="${id}" class="${stack[0] && stack[0].id === id ? "on" : ""}">${t}</button>`).join("");
+}
+$("#tabs").onclick = e => { const id = e.target.dataset.id;
+  if (id) { stack = [{id, title: e.target.textContent}]; load(); } };
+
+function crumbs() {
+  $("#crumbs").innerHTML = stack.map((c, i) =>
+    i < stack.length - 1 ? `<a data-i="${i}">${esc(c.title)}</a> › ` : esc(c.title)).join("");
+}
+$("#crumbs").onclick = e => { const i = e.target.dataset.i;
+  if (i !== undefined) { stack = stack.slice(0, +i + 1); load(); } };
+
+async function load(more) {
+  const top = stack[stack.length - 1];
+  tabs(); crumbs();
+  if (!more) $("#view").innerHTML = '<div class="msg">Loading…</div>';
+  const start = more ? cur.containers.length + cur.items.length : 0;
+  try {
+    const r = top.search !== undefined
+      ? await api(`/api/search?q=${encodeURIComponent(top.search)}&start=${start}`)
+      : await api(`/api/browse?id=${encodeURIComponent(top.id)}&start=${start}`);
+    if (more) { cur.containers.push(...r.containers); cur.items.push(...r.items); }
+    else cur = r;
+    render();
+  } catch (e) { $("#view").innerHTML = `<div class="msg">Library unavailable: ${esc(e.message)}</div>`; }
+}
+
+function render() {
+  const c = cur.containers, it = cur.items;
+  let h = "";
+  if (c.length) {
+    const albums = c.some(x => x.art || x.kind === "musicAlbum");
+    h += albums
+      ? '<div class="grid">' + c.map((x, i) => `<div class="card" data-c="${i}">
+          <div class="art" ${x.art ? `style="background-image:url('${esc(x.art)}')"` : ""}>${x.art ? "" : "♪"}</div>
+          <div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist || x.count + " items")}</div></div>`).join("") + "</div>"
+      : '<div class="rows">' + c.map((x, i) => `<div class="row" data-c="${i}">
+          <div class="main"><div>${esc(x.title)}</div></div><div class="d">${x.count}</div></div>`).join("") + "</div>";
+  }
+  if (it.length) {
+    h += '<div class="rows">' + it.map((x, i) => `<div class="row ${x.title === playingTitle ? "playing" : ""}" data-t="${i}">
+        <div class="n">${esc(x.track) || i + 1}</div>
+        <div class="main"><div>${esc(x.title)}</div><div class="sub">${esc([x.artist, x.album].filter(Boolean).join(" · "))}</div></div>
+        ${badge(x.rate, x.bits)}<div class="d">${esc((x.duration || "").replace(/^0:/, ""))}</div></div>`).join("") + "</div>";
+  }
+  if (!c.length && !it.length) h = '<div class="msg">Nothing here</div>';
+  if (c.length + it.length < cur.total) h += `<button class="btn more" id="more">Load more (${cur.total - c.length - it.length})</button>`;
+  $("#view").innerHTML = h;
+  const m = $("#more"); if (m) m.onclick = () => load(true);
+}
+
+$("#view").onclick = async e => {
+  const el = e.target.closest("[data-c],[data-t]"); if (!el) return;
+  if (el.dataset.c !== undefined) {
+    const x = cur.containers[+el.dataset.c];
+    stack.push({id: x.id, title: x.title}); load(); return;
+  }
+  const x = cur.items[+el.dataset.t], top = stack[stack.length - 1];
+  el.classList.add("playing");
+  try {
+    await api("/api/play", top.search !== undefined ? {search: top.search, item: x.id}
+                                                   : {container: top.id, item: x.id});
+    setTimeout(status, 800);
+  } catch (err) { alert("Could not play: " + err.message); }
+};
+
+let qt;
+$("#q").oninput = e => { clearTimeout(qt); const q = e.target.value.trim();
+  qt = setTimeout(() => { if (q.length >= 2) { stack = [{search: q, title: `Search: ${q}`}]; load(); } }, 350); };
+
+document.querySelector(".ctl").onclick = async e => {
+  const a = e.target.closest("button")?.dataset.a; if (!a) return;
+  try { await api("/api/control", {action: a}); } catch (err) {}
+  setTimeout(status, 500);
+};
+
+const secs = t => (t || "0:0:0").split(":").reduce((a, b) => a * 60 + (+b || 0), 0);
+async function status() {
+  let s; try { s = await api("/api/status"); } catch (e) { return; }
+  $("#srv").textContent = s.server || "library";
+  const t = s.track, playing = s.state === "PLAYING" || s.state === "PAUSED_PLAYBACK";
+  $("#npT").textContent = t && playing ? t.title : "Nothing playing";
+  $("#npS").textContent = t && playing ? [t.artist, t.album].filter(Boolean).join(" · ") : "";
+  const art = $("#npArt");
+  art.style.backgroundImage = t && t.art && playing ? `url('${t.art}')` : "";
+  art.textContent = t && t.art && playing ? "" : "♪";
+  $("#npBar").style.width = playing && secs(s.duration) ? (100 * secs(s.time) / secs(s.duration)) + "%" : "0";
+  const pp = $("#pp");
+  pp.dataset.a = s.state === "PLAYING" ? "pause" : "resume"; pp.textContent = s.state === "PLAYING" ? "⏸" : "▶";
+  const o = s.output || {}, tx = o.tx;
+  let chain = "";
+  if (o.bypass) chain = '<span class="k">Output</span> USB S/PDIF bypass <span class="ok">bit-perfect</span>';
+  else if (t && playing && o.source === "upnp" && tx) {
+    const same = tx.rate === t.rate;
+    chain = `<span class="k">Track</span> ${khz(t.rate)} → <span class="k">Out</span> ${khz(tx.rate)} ` +
+      (same ? '<span class="ok">✓ native rate</span>' : '<span class="bad">resampled</span>');
+  } else if (o.source && tx) chain = `<span class="k">Output</span> ${esc(o.source)} · ${khz(tx.rate)}`;
+  $("#chain").innerHTML = chain;
+  const nt = t && playing ? t.title : null;
+  if (nt !== playingTitle) { playingTitle = nt; if (cur) render(); }
+}
+
+stack = [{id: TABS[0][1], title: TABS[0][0]}];
+load(); status(); setInterval(status, 2000);
+</script>
+</body>
+</html>

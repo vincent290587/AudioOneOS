@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""audiolib: a web page to browse one UPnP media server and play on AudioOne.
+
+Lists the library of the media server named in /etc/audiolib.conf (found by
+SSDP, so a new IP address doesn't matter) and plays tracks through the
+board's own UPnP renderer (gmrender), which audiohub routes to the S/PDIF
+output at the track's own rate. A small queue plays an album on from the
+chosen track. The status shows the track's rate next to the rate actually
+going out, read from the hardware.
+
+Standard library only. Serves on [http] port (default 8080).
+"""
+
+import configparser
+import html
+import json
+import logging
+import logging.handlers
+import os
+import re
+import socket
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CONF = "/etc/audiolib.conf"
+PAGE = os.environ.get("AUDIOLIB_PAGE", "/usr/share/audiolib/index.html")
+CD = "urn:schemas-upnp-org:service:ContentDirectory:1"
+AVT = "urn:schemas-upnp-org:service:AVTransport:1"
+NS = {"d": "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/",
+      "dc": "http://purl.org/dc/elements/1.1/",
+      "upnp": "urn:schemas-upnp-org:metadata-1-0/upnp/"}
+
+log = logging.getLogger("audiolib")
+
+
+# ---------------------------------------------------------------- UPnP ---
+
+def soap(url, svc, action, args, timeout=10):
+    body = ('<?xml version="1.0"?><s:Envelope '
+            'xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+            f'<s:Body><u:{action} xmlns:u="{svc}">'
+            + "".join(f"<{k}>{html.escape(str(v), quote=False)}</{k}>"
+                      for k, v in args)
+            + f"</u:{action}></s:Body></s:Envelope>").encode()
+    req = urllib.request.Request(url, data=body, headers={
+        "Content-Type": 'text/xml; charset="utf-8"',
+        "SOAPACTION": f'"{svc}#{action}"'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def field(xml, name):
+    m = re.search(rf"<{name}>(.*?)</{name}>", xml, re.S)
+    return html.unescape(m.group(1)) if m else ""
+
+
+def lan_ip():
+    # gmrender listens on the LAN address only, not on 127.0.0.1; a UDP
+    # connect picks the outgoing address without sending anything
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("192.0.2.1", 9))
+        return s.getsockname()[0]
+
+
+def ssdp_find(name, timeout=3.0):
+    """(base URL, ContentDirectory control URL) of the media server whose
+    friendlyName is name, or None."""
+    msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n"
+           'MAN: "ssdp:discover"\r\nMX: 2\r\n'
+           "ST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n").encode()
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+    s.settimeout(timeout)
+    s.sendto(msg, ("239.255.255.250", 1900))
+    locs, end = set(), time.monotonic() + timeout
+    try:
+        while time.monotonic() < end:
+            try:
+                data, _ = s.recvfrom(65535)
+            except socket.timeout:
+                break
+            m = re.search(rb"(?i)\r\nlocation:\s*(\S+)", data)
+            if m:
+                locs.add(m.group(1).decode())
+    finally:
+        s.close()
+    for loc in locs:
+        try:
+            with urllib.request.urlopen(loc, timeout=3) as r:
+                desc = r.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        if field(desc, "friendlyName") != name:
+            continue
+        m = re.search(r"ContentDirectory:1</serviceType>.*?<controlURL>"
+                      r"([^<]*)<", desc, re.S)
+        if not m:
+            continue
+        base = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(loc))
+        return base, urllib.parse.urljoin(base, m.group(1))
+    return None
+
+
+def parse_didl(didl):
+    """Containers and items of a DIDL-Lite document as dicts."""
+    root = ET.fromstring(didl)
+    out = {"containers": [], "items": []}
+
+    def text(e, tag):
+        x = e.find(tag, NS)
+        return x.text if x is not None and x.text else ""
+
+    for c in root.findall("d:container", NS):
+        out["containers"].append({
+            "id": c.get("id"), "title": text(c, "dc:title"),
+            "count": int(c.get("childCount") or 0),
+            "artist": text(c, "upnp:artist") or text(c, "dc:creator"),
+            "art": text(c, "upnp:albumArtURI"),
+            "kind": text(c, "upnp:class").rsplit(".", 1)[-1]})
+    for i in root.findall("d:item", NS):
+        res = i.find("d:res", NS)
+        if res is None or not (res.text or "").strip():
+            continue
+        proto = (res.get("protocolInfo") or "").split(":")
+        if len(proto) < 3 or not proto[2].startswith("audio/"):
+            continue
+        out["items"].append({
+            "id": i.get("id"), "title": text(i, "dc:title"),
+            "artist": text(i, "upnp:artist") or text(i, "dc:creator"),
+            "album": text(i, "upnp:album"),
+            "track": text(i, "upnp:originalTrackNumber"),
+            "art": text(i, "upnp:albumArtURI"),
+            "duration": (res.get("duration") or "").split(".")[0],
+            "rate": int(res.get("sampleFrequency") or 0),
+            "bits": int(res.get("bitsPerSample") or 0),
+            "channels": int(res.get("nrAudioChannels") or 0),
+            "mime": proto[2], "url": res.text.strip(),
+            "didl": ET.tostring(i, encoding="unicode")})
+    return out
+
+
+# ------------------------------------------------------------- library ---
+
+class Library:
+    def __init__(self, name, fallback):
+        self.name, self.fallback = name, fallback
+        self.base = self.ctl = None
+        self.lock = threading.Lock()
+
+    def control(self):
+        with self.lock:
+            if not self.ctl:
+                found = ssdp_find(self.name)
+                if found:
+                    self.base, self.ctl = found
+                    log.info("media server %r at %s", self.name, self.base)
+                elif self.fallback:
+                    self.base = self.fallback.rstrip("/")
+                    self.ctl = self.base + "/ctl/ContentDir"
+                    log.warning("%r not found by SSDP, using %s", self.name,
+                                self.base)
+                else:
+                    raise OSError(f"media server {self.name!r} not found")
+            return self.ctl
+
+    def call(self, action, args):
+        try:
+            return soap(self.control(), CD, action, args)
+        except OSError:
+            with self.lock:
+                self.ctl = None         # rediscover next time
+            return soap(self.control(), CD, action, args)
+
+    def _result(self, r):
+        out = parse_didl(field(r, "Result"))
+        out["total"] = int(field(r, "TotalMatches") or 0)
+        return out
+
+    def browse(self, oid, start=0, count=200):
+        out = self._result(self.call("Browse", [
+            ("ObjectID", oid), ("BrowseFlag", "BrowseDirectChildren"),
+            ("Filter", "*"), ("StartingIndex", start),
+            ("RequestedCount", count), ("SortCriteria", "")]))
+        meta = self.call("Browse", [
+            ("ObjectID", oid), ("BrowseFlag", "BrowseMetadata"),
+            ("Filter", "*"), ("StartingIndex", 0), ("RequestedCount", 1),
+            ("SortCriteria", "")])
+        m = re.search(r'parentID="([^"]*)"', html.unescape(field(meta, "Result")))
+        t = re.search(r"<dc:title>([^<]*)<", html.unescape(field(meta, "Result")))
+        out.update(id=oid, start=start, parent=m.group(1) if m else None,
+                   title=html.unescape(t.group(1)) if t else self.name)
+        return out
+
+    def search(self, q, start=0, count=200):
+        q = q.replace("\\", "\\\\").replace('"', '\\"')
+        crit = (f'(dc:title contains "{q}" or upnp:artist contains "{q}" or '
+                f'upnp:album contains "{q}") and '
+                'upnp:class derivedfrom "object.item.audioItem"')
+        out = self._result(self.call("Search", [
+            ("ContainerID", "1"), ("SearchCriteria", crit), ("Filter", "*"),
+            ("StartingIndex", start), ("RequestedCount", count),
+            ("SortCriteria", "")]))
+        out.update(id=None, start=start, parent=None, title=f"Search: {q}")
+        return out
+
+    def all_items(self, oid):
+        items, start = [], 0
+        while True:
+            r = self.browse(oid, start, 500)
+            items += r["items"]
+            start += 500
+            if start >= r["total"]:
+                return items
+
+
+# -------------------------------------------------------------- player ---
+
+class Player:
+    """Plays through the local gmrender; advances a queue at track end."""
+
+    def __init__(self, port):
+        self.port = port
+        self.queue, self.pos = [], -1
+        self.current = None             # the item we asked gmrender to play
+        self.lock = threading.Lock()
+        self.last_state = None
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def ctl(self):
+        return f"http://{lan_ip()}:{self.port}/upnp/control/rendertransport1"
+
+    def avt(self, action, args=()):
+        return soap(self.ctl(), AVT, action, [("InstanceID", 0)] + list(args),
+                    timeout=5)
+
+    def _start(self, item):
+        meta = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/'
+                'DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
+                'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+                + item["didl"] + "</DIDL-Lite>")
+        self.avt("SetAVTransportURI", [("CurrentURI", item["url"]),
+                                       ("CurrentURIMetaData", meta)])
+        self.avt("Play", [("Speed", 1)])
+        self.current = item
+        self.last_state = "PLAYING"
+        log.info("play %s - %s (%s Hz)", item["artist"], item["title"],
+                 item["rate"])
+
+    def play(self, items, index):
+        with self.lock:
+            self.queue, self.pos = items, index
+            self._start(items[index])
+
+    def step(self, delta):
+        with self.lock:
+            if 0 <= self.pos + delta < len(self.queue):
+                self.pos += delta
+                self._start(self.queue[self.pos])
+
+    def stop(self):
+        with self.lock:
+            self.queue, self.pos, self.current = [], -1, None
+            self.avt("Stop")
+
+    def _watch(self):
+        """At the end of a track gmrender goes to STOPPED: play the next
+        one. If another controller changed the URI, drop the queue."""
+        while True:
+            time.sleep(1)
+            try:
+                with self.lock:
+                    if not self.queue:
+                        continue
+                    st = field(self.avt("GetTransportInfo"),
+                               "CurrentTransportState")
+                    uri = field(self.avt("GetMediaInfo"), "CurrentURI")
+                    if self.current and uri and uri != self.current["url"]:
+                        log.info("another controller took over: queue dropped")
+                        self.queue, self.pos, self.current = [], -1, None
+                        continue
+                    if st == "STOPPED" and self.last_state == "PLAYING":
+                        if self.pos + 1 < len(self.queue):
+                            self.pos += 1
+                            self._start(self.queue[self.pos])
+                            continue
+                        self.queue, self.pos = [], -1
+                    self.last_state = st
+            except OSError as e:
+                log.debug("watch: %s", e)
+
+    def status(self):
+        out = {}
+        try:
+            out["state"] = field(self.avt("GetTransportInfo"),
+                                 "CurrentTransportState")
+            pos = self.avt("GetPositionInfo")
+            out["time"] = field(pos, "RelTime")
+            out["duration"] = field(pos, "TrackDuration")
+            meta = field(pos, "TrackMetaData")
+            if meta.startswith("<"):
+                try:
+                    items = parse_didl(meta)["items"]
+                except ET.ParseError:
+                    items = []
+                if items:
+                    it = items[0]
+                    out["track"] = {k: it[k] for k in (
+                        "title", "artist", "album", "art", "rate", "bits")}
+        except OSError as e:
+            out["error"] = str(e)
+        out["queue"] = {"pos": self.pos, "length": len(self.queue)}
+        return out
+
+
+# ------------------------------------------------------------ hardware ---
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def hw_params(path):
+    t = read(path)
+    m, f = re.search(r"rate:\s*(\d+)", t), re.search(r"format:\s*(\S+)", t)
+    return {"rate": int(m.group(1)), "format": f.group(1)} if m else None
+
+
+def card_by_id(card_id):
+    for d in os.listdir("/proc/asound"):
+        if d.startswith("card") and read(f"/proc/asound/{d}/id").strip() == card_id:
+            return d
+    return None
+
+
+def output_status():
+    hub = {}
+    try:
+        hub = json.loads(read("/run/audiohub.json") or "{}")
+    except ValueError:
+        pass
+    card = card_by_id("xlnxspdifsndcar")
+    tx = hw_params(f"/proc/asound/{card}/pcm0p/sub0/hw_params") if card else None
+    loop = hw_params("/proc/asound/Loopback/pcm0p/sub1/hw_params")
+    return {"source": hub.get("current"), "bypass": hub.get("bypass"),
+            "tx": tx, "upnp_in": loop}
+
+
+# ---------------------------------------------------------------- HTTP ---
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "audiolib"
+
+    def log_message(self, fmt, *args):
+        log.debug("%s " + fmt, self.client_address[0], *args)
+
+    def send(self, code, body, ctype="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        u = urllib.parse.urlsplit(self.path)
+        q = dict(urllib.parse.parse_qsl(u.query))
+        lib, player = self.server.lib, self.server.player
+        try:
+            if u.path in ("/", "/index.html"):
+                with open(self.server.page, "rb") as f:
+                    return self.send(200, f.read(), "text/html; charset=utf-8")
+            if u.path == "/api/browse":
+                r = lib.browse(q.get("id", "1"), int(q.get("start", 0)))
+                return self.send(200, strip(r))
+            if u.path == "/api/search":
+                return self.send(200, strip(lib.search(q.get("q", ""),
+                                                       int(q.get("start", 0)))))
+            if u.path == "/api/status":
+                st = player.status()
+                st["output"] = output_status()
+                st["server"] = lib.name
+                return self.send(200, st)
+        except (OSError, ET.ParseError, ValueError) as e:
+            log.warning("%s: %s", u.path, e)
+            return self.send(502, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        u = urllib.parse.urlsplit(self.path)
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return self.send(400, {"error": "bad json"})
+        lib, player = self.server.lib, self.server.player
+        try:
+            if u.path == "/api/play":
+                if "search" in body:
+                    items = lib.search(body["search"])["items"]
+                else:
+                    items = lib.all_items(body["container"])
+                idx = next((i for i, it in enumerate(items)
+                            if it["id"] == body.get("item")), 0)
+                if not items:
+                    return self.send(404, {"error": "nothing to play"})
+                player.play(items, idx)
+                return self.send(200, {"ok": True})
+            if u.path == "/api/control":
+                a = body.get("action")
+                if a == "pause":
+                    player.avt("Pause")
+                elif a == "resume":
+                    player.avt("Play", [("Speed", 1)])
+                elif a == "stop":
+                    player.stop()
+                elif a in ("next", "prev"):
+                    player.step(1 if a == "next" else -1)
+                else:
+                    return self.send(400, {"error": "unknown action"})
+                return self.send(200, {"ok": True})
+        except (OSError, ET.ParseError) as e:
+            log.warning("%s: %s", u.path, e)
+            return self.send(502, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+
+def strip(r):
+    """Browse result for the page: no stream URLs or DIDL."""
+    r = dict(r)
+    r["items"] = [{k: v for k, v in it.items() if k not in ("url", "didl")}
+                  for it in r["items"]]
+    return r
+
+
+def main():
+    conf = configparser.ConfigParser()
+    conf.read_dict({"library": {"server": "ZyXEL Digital Media Server",
+                                "fallback": ""},
+                    "renderer": {"port": "49494"},
+                    "http": {"port": "8080", "debug": "no"}})
+    conf.read(sys.argv[1] if len(sys.argv) > 1 else CONF)
+    log.setLevel(logging.DEBUG if conf["http"].getboolean("debug")
+                 else logging.INFO)
+    if os.path.exists("/dev/log") and not sys.stderr.isatty():
+        h = logging.handlers.SysLogHandler("/dev/log")
+        h.setFormatter(logging.Formatter("audiolib: %(message)s"))
+    else:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    log.addHandler(h)
+    srv = ThreadingHTTPServer(("", conf["http"].getint("port")), Handler)
+    srv.daemon_threads = True
+    srv.lib = Library(conf["library"]["server"], conf["library"]["fallback"])
+    srv.player = Player(conf["renderer"].getint("port"))
+    srv.page = PAGE
+    log.info("serving on port %d, library %r", srv.server_port, srv.lib.name)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
