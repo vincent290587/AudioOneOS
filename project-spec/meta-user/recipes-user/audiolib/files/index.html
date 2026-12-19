@@ -51,6 +51,22 @@ main { padding: 16px 20px; }
 .badge.hires { color: var(--hires); border-color: var(--hires); }
 .badge.ultra { color: var(--ultra); border-color: var(--ultra); }
 .more { margin: 16px auto; display: block; }
+.rgroup { color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin: 22px 0 10px; }
+.rgroup:first-child { margin-top: 4px; }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.rgrid.big { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.radio { display: flex; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px; cursor: pointer; transition: border-color .15s; }
+.radio:hover, .radio.on { border-color: var(--accent); }
+.radio .art { width: 64px; height: 64px; flex: none; border-radius: 6px; background: #2a2e35 center/cover no-repeat;
+  display: grid; place-items: center; font-weight: 700; font-size: 13px; color: var(--accent); text-align: center; line-height: 1.1; }
+.rgrid.big .radio .art { width: 84px; height: 84px; font-size: 16px; }
+.radio .txt { min-width: 0; flex: 1; }
+.radio .n { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.radio .w { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radio .q { font-size: 11px; color: var(--dim); margin-top: 3px; }
+.live { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: #17130c; background: var(--accent);
+  border-radius: 4px; padding: 1px 5px; }
 button.btn { background: var(--panel); color: var(--text); border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
 button.btn:hover { border-color: var(--accent); }
@@ -121,7 +137,7 @@ button.btn:hover { border-color: var(--accent); }
   <div class="chain" id="chain"></div>
 </div>
 <script>
-const TABS = [["Albums", "1$7"], ["Artists", "1$6"], ["Genres", "1$5"],
+const TABS = [["Radio", "radio"], ["Albums", "1$7"], ["Artists", "1$6"], ["Genres", "1$5"],
               ["Folders", "1$14"], ["Playlists", "1$F"], ["All tracks", "1$4"]];
 let stack = [];          // [{id, title}] or [{search}]
 let cur = null;          // current listing
@@ -164,6 +180,7 @@ async function load(more) {
   const top = stack[stack.length - 1];
   tabs(); crumbs();
   if (!more) $("#view").innerHTML = '<div class="msg">Loading…</div>';
+  if (top.id === "radio") { radioView(); return; }
   const start = more ? cur.containers.length + cur.items.length : 0;
   try {
     const r = top.search !== undefined
@@ -174,6 +191,28 @@ async function load(more) {
     render();
   } catch (e) { $("#view").innerHTML = `<div class="msg">Library unavailable: ${esc(e.message)}</div>`; }
 }
+
+let radios = null, playingRadio = null;
+async function radioView() {
+  try { radios = await api("/api/radios"); } catch (e) {
+    $("#view").innerHTML = `<div class="msg">Radio unavailable: ${esc(e.message)}</div>`; return; }
+  renderRadio();
+}
+function renderRadio() {
+  if (!radios) return;
+  const card = r => {
+    const n = r.now || {}, what = n.title ? [n.artist, n.title].filter(Boolean).join(" – ") : "";
+    return `<div class="radio ${r.id === playingRadio ? "on" : ""}" data-r="${r.id}">
+      <div class="art" ${n.art ? `style="background-image:url('${esc(n.art)}')"` : ""}>${n.art ? "" : esc(r.name)}</div>
+      <div class="txt"><div class="n">${esc(r.name)}${r.id === playingRadio ? '<span class="live">ON AIR</span>' : ""}</div>
+      <div class="w">${esc(what) || "&nbsp;"}</div>
+      <div class="q">${r.codec} ${r.kbps} kbit/s · ${khz(r.rate)}</div></div></div>`; };
+  const main = radios.filter(r => ["fip", "nts1", "nts2"].includes(r.id));
+  const web = radios.filter(r => !["fip", "nts1", "nts2"].includes(r.id));
+  $("#view").innerHTML = `<div class="rgroup">Live</div><div class="rgrid big">${main.map(card).join("")}</div>
+    <div class="rgroup">FIP webradios</div><div class="rgrid">${web.map(card).join("")}</div>`;
+}
+setInterval(() => { const top = stack[stack.length - 1]; if (top && top.id === "radio") radioView(); }, 20000);
 
 function render() {
   const c = cur.containers, it = cur.items;
@@ -200,6 +239,10 @@ function render() {
 }
 
 $("#view").onclick = async e => {
+  const rr = e.target.closest("[data-r]");
+  if (rr) { playingRadio = rr.dataset.r; renderRadio();
+    try { await api("/api/play", {radio: rr.dataset.r}); setTimeout(status, 1500); }
+    catch (err) { alert("Could not play: " + err.message); } return; }
   const el = e.target.closest("[data-c],[data-t]"); if (!el) return;
   if (el.dataset.c !== undefined) {
     const x = cur.containers[+el.dataset.c];
@@ -228,22 +271,31 @@ const secs = t => (t || "0:0:0").split(":").reduce((a, b) => a * 60 + (+b || 0),
 async function status() {
   let s; try { s = await api("/api/status"); } catch (e) { return; }
   $("#srv").textContent = s.server || "library";
-  const t = s.track, playing = s.state === "PLAYING" || s.state === "PAUSED_PLAYBACK";
+  let t = s.track; const playing = s.state === "PLAYING" || s.state === "PAUSED_PLAYBACK";
+  const rd = s.radio && playing ? s.radio : null;
+  if (rd) { const n = rd.now || {};
+    t = {title: n.title || rd.name, artist: n.title ? n.artist : "", album: rd.name, art: n.art || ""}; }
+  const pr = rd ? rd.id : null;
+  if (pr !== playingRadio) { playingRadio = pr; if (stack[stack.length - 1]?.id === "radio") renderRadio(); }
   $("#npT").textContent = t && playing ? t.title : "Nothing playing";
   $("#npS").textContent = t && playing ? [t.artist, t.album].filter(Boolean).join(" · ") : "";
   const art = $("#npArt");
   art.style.backgroundImage = t && t.art && playing ? `url('${t.art}')` : "";
   art.textContent = t && t.art && playing ? "" : "♪";
-  $("#npBar").style.width = playing && secs(s.duration) ? (100 * secs(s.time) / secs(s.duration)) + "%" : "0";
+  $("#npBar").style.width = rd ? "100%" : playing && secs(s.duration) ? (100 * secs(s.time) / secs(s.duration)) + "%" : "0";
   const pp = $("#pp");
   const isPlay = s.state === "PLAYING";
   if (pp.dataset.a !== (isPlay ? "pause" : "resume") || !pp.innerHTML) {
     pp.dataset.a = isPlay ? "pause" : "resume"; pp.innerHTML = isPlay ? ICON_PAUSE : ICON_PLAY; }
-  $("#npTime").textContent = playing ? clock(s.time) : "";
-  $("#npDur").textContent = playing ? clock(s.duration) : "";
+  $("#npTime").innerHTML = rd ? '<span class="live">LIVE</span>' : playing ? clock(s.time) : "";
+  $("#npDur").textContent = rd ? `${rd.codec} ${rd.kbps} kbit/s` : playing ? clock(s.duration) : "";
   const o = s.output || {}, tx = o.tx;
   let chain = "";
-  if (o.bypass) chain = '<span class="k">Output</span> USB S/PDIF bypass <span class="ok">bit-perfect</span>';
+  if (rd && tx) {
+    const same = tx.rate === rd.rate;
+    chain = `<span class="k">Stream</span> ${rd.codec} ${khz(rd.rate)} → <span class="k">Out</span> ${khz(tx.rate)} ` +
+      (same ? '<span class="ok">✓ native rate</span>' : '<span class="bad">resampled</span>');
+  } else if (o.bypass) chain = '<span class="k">Output</span> USB S/PDIF bypass <span class="ok">bit-perfect</span>';
   else if (t && playing && o.source === "upnp" && tx) {
     const same = tx.rate === t.rate;
     chain = `<span class="k">Track</span> ${khz(t.rate)} → <span class="k">Out</span> ${khz(tx.rate)} ` +

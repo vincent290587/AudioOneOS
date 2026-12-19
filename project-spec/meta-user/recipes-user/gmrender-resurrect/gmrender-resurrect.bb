@@ -37,6 +37,15 @@ do_install() {
            -e 's|^BINARY_PATH=.*|BINARY_PATH=${bindir}/gmediarender|' \
            -e 's|^INITIAL_VOLUME_DB=.*|INITIAL_VOLUME_DB=0|' \
            ${D}${sysconfdir}/init.d/gmediarenderer
+    # Lossy streams (internet radio, MP3/AAC files): prefer FFmpeg's
+    # decoders, which output 32-bit float, so the decoded signal reaches the
+    # S/PDIF output at 24 bits instead of being rounded to 16 (mpg123 picks
+    # S16 first). Lossless decoders (FLAC) keep their native integer format,
+    # so those stay bit-perfect. And add "restart", which upstream lacks.
+    sed -i -e 's|^export USER HOME$|export USER HOME\nGST_PLUGIN_FEATURE_RANK="avdec_mp3float:MAX,avdec_aac:MAX,mpg123audiodec:NONE"\nexport GST_PLUGIN_FEATURE_RANK|' \
+           -e 's|^\tstop)$|\trestart)\n\t\t$0 stop\n\t\tsleep 1\n\t\t$0 start\n\t\t;;\n\n\tstop)|' \
+           -e 's|{start\|stop}|{start\|stop\|restart}|' \
+           ${D}${sysconfdir}/init.d/gmediarenderer
 }
 
 # Register SysV init service
@@ -48,5 +57,6 @@ FILES:${PN} += " \
 	${datadir}/gmediarender \
 "
 
-RDEPENDS:${PN} += "gstreamer1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good libupnp"
+RDEPENDS:${PN} += "gstreamer1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good libupnp \
+                   gstreamer1.0-libav"
 
