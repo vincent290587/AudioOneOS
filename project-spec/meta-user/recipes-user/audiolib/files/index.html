@@ -193,6 +193,7 @@ async function load(more) {
 }
 
 let radios = null, playingRadio = null;
+const quality = r => r.codec === "FLAC" ? "FLAC lossless" : `${r.codec} ${r.kbps} kbit/s`;
 async function radioView() {
   try { radios = await api("/api/radios"); } catch (e) {
     $("#view").innerHTML = `<div class="msg">Radio unavailable: ${esc(e.message)}</div>`; return; }
@@ -206,11 +207,10 @@ function renderRadio() {
       <div class="art" ${n.art ? `style="background-image:url('${esc(n.art)}')"` : ""}>${n.art ? "" : esc(r.name)}</div>
       <div class="txt"><div class="n">${esc(r.name)}${r.id === playingRadio ? '<span class="live">ON AIR</span>' : ""}</div>
       <div class="w">${esc(what) || "&nbsp;"}</div>
-      <div class="q">${r.codec} ${r.kbps} kbit/s · ${khz(r.rate)}</div></div></div>`; };
-  const main = radios.filter(r => ["fip", "nts1", "nts2"].includes(r.id));
-  const web = radios.filter(r => !["fip", "nts1", "nts2"].includes(r.id));
-  $("#view").innerHTML = `<div class="rgroup">Live</div><div class="rgrid big">${main.map(card).join("")}</div>
-    <div class="rgroup">FIP webradios</div><div class="rgrid">${web.map(card).join("")}</div>`;
+      <div class="q">${quality(r)} · ${khz(r.rate)}</div></div></div>`; };
+  const groups = [...new Set(radios.map(r => r.group))];
+  $("#view").innerHTML = groups.map((g, i) => `<div class="rgroup">${esc(g)}</div>
+    <div class="rgrid ${i ? "" : "big"}">${radios.filter(r => r.group === g).map(card).join("")}</div>`).join("");
 }
 setInterval(() => { const top = stack[stack.length - 1]; if (top && top.id === "radio") radioView(); }, 20000);
 
@@ -288,13 +288,14 @@ async function status() {
   if (pp.dataset.a !== (isPlay ? "pause" : "resume") || !pp.innerHTML) {
     pp.dataset.a = isPlay ? "pause" : "resume"; pp.innerHTML = isPlay ? ICON_PAUSE : ICON_PLAY; }
   $("#npTime").innerHTML = rd ? '<span class="live">LIVE</span>' : playing ? clock(s.time) : "";
-  $("#npDur").textContent = rd ? `${rd.codec} ${rd.kbps} kbit/s` : playing ? clock(s.duration) : "";
+  $("#npDur").textContent = rd ? quality(rd) : playing ? clock(s.duration) : "";
   const o = s.output || {}, tx = o.tx;
   let chain = "";
   if (rd && tx) {
     const same = tx.rate === rd.rate;
     chain = `<span class="k">Stream</span> ${rd.codec} ${khz(rd.rate)} → <span class="k">Out</span> ${khz(tx.rate)} ` +
-      (same ? '<span class="ok">✓ native rate</span>' : '<span class="bad">resampled</span>');
+      (same ? `<span class="ok">✓ native rate${rd.codec === "FLAC" ? ", lossless" : ""}</span>`
+            : '<span class="bad">resampled</span>');
   } else if (o.bypass) chain = '<span class="k">Output</span> USB S/PDIF bypass <span class="ok">bit-perfect</span>';
   else if (t && playing && o.source === "upnp" && tx) {
     const same = tx.rate === t.rate;

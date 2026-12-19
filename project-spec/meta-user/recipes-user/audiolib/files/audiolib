@@ -38,26 +38,35 @@ NS = {"d": "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/",
 
 log = logging.getLogger("audiolib")
 
-# Internet radio: the best stream each station offers (FIP: 192 kbit/s AAC,
-# 48 kHz, no lossless stream exists; NTS: 256 kbit/s MP3, its only stream).
+# Internet radio: the best stream each station offers. Radio Paradise:
+# FLAC 16/44.1, lossless. Radio France (FIP, France Musique): 192 kbit/s
+# AAC, 48 kHz, no lossless stream exists. NTS: 256 kbit/s MP3, its only
+# stream. group: the heading the page lists it under, in this order.
 # meta: where the live song/show comes from.
 RF = "https://icecast.radiofrance.fr/{}-hifi.aac?id=radiofrance"
 NTS = "https://stream-relay-geo.ntslive.net/{}"
+RP = "https://stream.radioparadise.com/{}"
+LIVE, FIP, PARADISE = "Live", "FIP webradios", "Radio Paradise · lossless"
 RADIOS = [
     # id, group, name, url, codec, kbit/s, rate, meta
-    ("fip", "FIP", "FIP", RF.format("fip"), "AAC", 192, 48000, ("fip", 7)),
-    ("nts1", "NTS", "NTS 1", NTS.format("stream"), "MP3", 256, 44100, ("nts", "1")),
-    ("nts2", "NTS", "NTS 2", NTS.format("stream2"), "MP3", 256, 44100, ("nts", "2")),
-    ("fiprock", "FIP", "FIP Rock", RF.format("fiprock"), "AAC", 192, 48000, ("fip", 64)),
-    ("fipjazz", "FIP", "FIP Jazz", RF.format("fipjazz"), "AAC", 192, 48000, ("fip", 65)),
-    ("fipgroove", "FIP", "FIP Groove", RF.format("fipgroove"), "AAC", 192, 48000, ("fip", 66)),
-    ("fipworld", "FIP", "FIP Monde", RF.format("fipworld"), "AAC", 192, 48000, ("fip", 69)),
-    ("fipnouveautes", "FIP", "FIP Nouveautés", RF.format("fipnouveautes"), "AAC", 192, 48000, ("fip", 70)),
-    ("fipreggae", "FIP", "FIP Reggae", RF.format("fipreggae"), "AAC", 192, 48000, ("fip", 71)),
-    ("fipelectro", "FIP", "FIP Electro", RF.format("fipelectro"), "AAC", 192, 48000, ("fip", 74)),
-    ("fipmetal", "FIP", "FIP Metal", RF.format("fipmetal"), "AAC", 192, 48000, ("fip", 77)),
-    ("fippop", "FIP", "FIP Pop", RF.format("fippop"), "AAC", 192, 48000, None),
-    ("fiphiphop", "FIP", "FIP Hip-Hop", RF.format("fiphiphop"), "AAC", 192, 48000, None),
+    ("fip", LIVE, "FIP", RF.format("fip"), "AAC", 192, 48000, ("fip", 7)),
+    ("nts1", LIVE, "NTS 1", NTS.format("stream"), "MP3", 256, 44100, ("nts", "1")),
+    ("nts2", LIVE, "NTS 2", NTS.format("stream2"), "MP3", 256, 44100, ("nts", "2")),
+    ("francemusique", LIVE, "France Musique", RF.format("francemusique"), "AAC", 192, 48000, ("fip", 4)),
+    ("rp", PARADISE, "Radio Paradise", RP.format("flac"), "FLAC", 0, 44100, ("rp", 0)),
+    ("rpmellow", PARADISE, "RP Mellow", RP.format("mellow-flac"), "FLAC", 0, 44100, ("rp", 1)),
+    ("rprock", PARADISE, "RP Rock", RP.format("rock-flac"), "FLAC", 0, 44100, ("rp", 2)),
+    ("rpglobal", PARADISE, "RP Global", RP.format("global-flac"), "FLAC", 0, 44100, ("rp", 3)),
+    ("fiprock", FIP, "FIP Rock", RF.format("fiprock"), "AAC", 192, 48000, ("fip", 64)),
+    ("fipjazz", FIP, "FIP Jazz", RF.format("fipjazz"), "AAC", 192, 48000, ("fip", 65)),
+    ("fipgroove", FIP, "FIP Groove", RF.format("fipgroove"), "AAC", 192, 48000, ("fip", 66)),
+    ("fipworld", FIP, "FIP Monde", RF.format("fipworld"), "AAC", 192, 48000, ("fip", 69)),
+    ("fipnouveautes", FIP, "FIP Nouveautés", RF.format("fipnouveautes"), "AAC", 192, 48000, ("fip", 70)),
+    ("fipreggae", FIP, "FIP Reggae", RF.format("fipreggae"), "AAC", 192, 48000, ("fip", 71)),
+    ("fipelectro", FIP, "FIP Electro", RF.format("fipelectro"), "AAC", 192, 48000, ("fip", 74)),
+    ("fipmetal", FIP, "FIP Metal", RF.format("fipmetal"), "AAC", 192, 48000, ("fip", 77)),
+    ("fippop", FIP, "FIP Pop", RF.format("fippop"), "AAC", 192, 48000, None),
+    ("fiphiphop", FIP, "FIP Hip-Hop", RF.format("fiphiphop"), "AAC", 192, 48000, None),
 ]
 UA = {"User-Agent": "AudioOne/1.0"}
 
@@ -188,7 +197,8 @@ class Radio:
 
     def item(self, sid):
         st = self.stations[sid]
-        mime = "audio/aac" if st["codec"] == "AAC" else "audio/mpeg"
+        mime = {"AAC": "audio/aac", "FLAC": "application/ogg"}.get(
+            st["codec"], "audio/mpeg")
         didl = ('<item id="radio/{0}" parentID="radio" restricted="1">'
                 '<dc:title>{1}</dc:title><upnp:artist>{1}</upnp:artist>'
                 '<upnp:class>object.item.audioItem.audioBroadcast</upnp:class>'
@@ -213,14 +223,25 @@ class Radio:
                 d = fetch_json(f"https://api.radiofrance.fr/livemeta/pull/{meta[1]}")
                 now = time.time()
                 for s in d.get("steps", {}).values():
-                    if s.get("start", 0) <= now < s.get("end", 0) and \
-                            s.get("embedType") == "song":
+                    if not s.get("start", 0) <= now < s.get("end", 0):
+                        continue
+                    if s.get("embedType") == "song":
                         v = {"title": s.get("title", ""),
                              "artist": s.get("authors") or s.get("performers", ""),
                              "album": s.get("titreAlbum", ""),
                              "year": s.get("anneeEditionMusique") or "",
                              "art": s.get("visual", "")}
                         break
+                    if not v:   # a show (France Musique), unless a song is on
+                        v = {"title": s.get("title", ""),
+                             "artist": s.get("titreEmission", ""),
+                             "album": "", "art": ""}  # visual: an id, no URL
+            elif meta[0] == "rp":
+                d = fetch_json("https://api.radioparadise.com/api/now_playing"
+                               f"?chan={meta[1]}")
+                v = {"title": d.get("title", ""), "artist": d.get("artist", ""),
+                     "album": d.get("album", ""), "year": d.get("year", ""),
+                     "art": d.get("cover_med") or d.get("cover", "")}
             else:
                 d = fetch_json("https://www.nts.live/api/v2/live")
                 for c in d.get("results", []):

@@ -197,13 +197,15 @@ Media Server") and found by SSDP, with a fallback URL.
 
 ### Internet radio
 
-The Radio tab (the page's first) plays FIP and NTS through gmrender, each
-at the best quality the station streams:
+The Radio tab (the page's first) plays these stations through gmrender,
+each at the best quality the station streams:
 
 | Station | Stream | Decoded to | Out |
 |---|---|---|---|
 | FIP, and its webradios Rock, Jazz, Groove, Monde, Nouveautés, Reggae, Electro, Metal, Pop, Hip-Hop | `icecast.radiofrance.fr/<name>-hifi.aac`: AAC 192 kbit/s, 48 kHz (no lossless exists) | 32-bit float | 48 kHz, S24 |
 | NTS 1, NTS 2 | `stream-relay-geo.ntslive.net/stream`, `/stream2`: MP3 256 kbit/s, 44.1 kHz (their only stream) | 32-bit float | 44.1 kHz, S24 |
+| France Musique | `icecast.radiofrance.fr/francemusique-hifi.aac`: AAC 192 kbit/s, 48 kHz | 32-bit float | 48 kHz, S24 |
+| Radio Paradise: Main, Mellow, Rock, Global | `stream.radioparadise.com/{flac,mellow-flac,rock-flac,global-flac}`: Ogg FLAC 16-bit 44.1 kHz, **lossless** | S16, unchanged | 44.1 kHz, S24 (the 16 bits padded, not altered) |
 
 - Decoding: gstreamer1.0-libav (FFmpeg). The gmrender recipe's init
   script sets `GST_PLUGIN_FEATURE_RANK` so `avdec_aac` and
@@ -213,12 +215,18 @@ at the best quality the station streams:
   the library keeps its own format (S16 or S24), bit-exact.
 - The plugin carries Yocto's `commercial` license flag (patented codecs);
   `petalinuxbsp.conf` accepts `commercial_gstreamer1.0-libav`.
-- Now playing: Radio France's livemeta API (`api.radiofrance.fr/livemeta/pull/<id>`)
-  and `www.nts.live/api/v2/live`, cached 15 s, with cover art. The ids of
+- Now playing: Radio France's livemeta API (`api.radiofrance.fr/livemeta/pull/<id>`;
+  France Musique, id 4, mostly gives the show rather than the piece),
+  `www.nts.live/api/v2/live` and
+  `api.radioparadise.com/api/now_playing?chan=<0-3>`, cached 15 s, with
+  cover art. The ids of
   FIP Pop and Hip-Hop are unknown, so those two show only the station name.
 - A dropped stream is restarted after 2 s.
 - Checked on the board: FIP reaches the loopback as FLOAT_LE 48000 and the
-  TX runs S24_LE 48000; NTS 1 FLOAT_LE 44100, TX S24_LE 44100.
+  TX runs S24_LE 48000; NTS 1 FLOAT_LE 44100, TX S24_LE 44100; Radio
+  Paradise S16_LE 44100, TX S24_LE 44100.
+- Not added: Mother Earth Radio (FLAC up to 24/192) refuses connections
+  from this network (HTTP 403); KEXP (AAC 160 kbit/s) is below the others.
 
 ## Bit-perfect playback
 
