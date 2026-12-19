@@ -514,9 +514,15 @@ class Hub:
         if out is None or cap is None or not src.rate:
             log.error("cannot route %s: card or rate missing", src.name)
             return
+        # -a 2: no stream-parameter slave mode. With a loopback capture,
+        # alsaloop would otherwise copy the player's format to the output
+        # unconverted (gmrender plays S24_3LE, which the S/PDIF TX rejects:
+        # alsaloop exits at once). The capture plug repacks into out_format
+        # without changing a sample.
         cmd = ["alsaloop", "-C", cap, "-P", f"plughw:{out},0",
                "-f", self.out_format, "-c", "2", "-r", str(src.rate),
-               "-t", str(self.latency), "-S", src.sync or self.sync]
+               "-t", str(self.latency), "-S", src.sync or self.sync,
+               "-a", "2"]
         log.info("output: %s at %d Hz: %s", src.name, src.rate, " ".join(cmd))
         self.loop = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         self.loop_rate = src.rate
