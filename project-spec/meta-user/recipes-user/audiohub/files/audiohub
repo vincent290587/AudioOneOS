@@ -564,7 +564,29 @@ class Hub:
             self.route(None)        # carrier seen or lost while idle
         self.write_status()
 
+    def loopback_notify(self):
+        """Let each player choose its own rate per track.
+
+        With PCM Notify off (snd-aloop's default), a player opening the
+        loopback while alsaloop holds the capture is restricted to the
+        capture's parameters: gmrender then resamples every later track to
+        the first one's rate, as GStreamer keeps the device open. With it
+        on, the player gets any rate, the driver stops the capture when the
+        rate changes, alsaloop exits and route() restarts it at the new
+        rate. Must be on before a player first opens the loopback (players
+        open it on their first playback, after boot)."""
+        for s in self.sources:
+            if s.type != "loopback":
+                continue
+            r = subprocess.run(
+                ["amixer", "-q", "-c", "Loopback", "cset",
+                 f"iface=PCM,name=PCM Notify,subdevice={s.subdevice}", "on"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            if r.returncode:
+                log.warning("%s: PCM Notify: %s", s.name, r.stderr.strip())
+
     def run(self):
+        self.loopback_notify()
         self.gpio.output("ox2_from_tx", True)    # OX2 mirrors O_SPDIF
         for src in self.sources:
             if src.master_gpio:
