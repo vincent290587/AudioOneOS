@@ -6,13 +6,13 @@
 #       the other slot (sudo in your terminal), reboot, and check that the
 #       board came back on the new slot and marked it good.
 #
-#   tools/ab-update.sh [--host H] --recover BUNDLE.raucb
+#   tools/ab-update.sh [--host H] --recover [--yes] BUNDLE.raucb
 #       The board runs the QSPI recovery system (K1 at power-on, both slots
 #       failed, or no card). Verifies the bundle here, then over SSH as root:
 #       partitions the card (slot A, slot B, data), writes the root image to
 #       both slots, creates /data with the saved SSH host keys and the
 #       authorized key, resets the boot counters and reboots into slot A.
-#       ERASES THE SD CARD.
+#       ERASES THE SD CARD (asks first, unless --yes).
 #
 # Board files kept on the PC: ~/.config/audioone/board/ (authorized_keys,
 # ssh/ssh_host_* to restore the board's host key).
@@ -20,10 +20,12 @@ set -eu
 
 HOST=192.168.1.47
 RECOVER=no
+YES=no
 while [ $# -gt 1 ]; do
 	case "$1" in
 	--host) HOST=$2; shift 2 ;;
 	--recover) RECOVER=yes; shift ;;
+	--yes) YES=yes; shift ;;
 	*) break ;;
 	esac
 done
@@ -91,8 +93,12 @@ $RSSH 'grep -q audioone.recovery /proc/cmdline' \
 echo "== the card in the board:"
 $RSSH 'cat /sys/block/mmcblk0/size >/dev/null && sfdisk -l /dev/mmcblk0' \
 	|| { echo "no SD card"; exit 1; }
-printf "ERASE this card and install? [yes/N] "
-read ans
+if [ $YES = yes ]; then
+	ans=yes
+else
+	printf "ERASE this card and install? [yes/N] "
+	read ans
+fi
 [ "$ans" = yes ] || { echo "nothing done"; exit 1; }
 
 echo "== partitioning: slot A 3 GB, slot B 3 GB, data the rest"
@@ -106,7 +112,7 @@ $RSSH 'sleep 1; ls /dev/mmcblk0p1 /dev/mmcblk0p2 /dev/mmcblk0p3 >/dev/null'
 
 for p in 1 2; do
 	echo "== writing the root image to mmcblk0p$p"
-	gzip -1 -c "$IMG" | $RSSH "gunzip -c | dd of=/dev/mmcblk0p$p bs=1M conv=fsync 2>/dev/null && e2fsck -fn /dev/mmcblk0p$p >/dev/null && echo '   checked'"
+	gzip -1 -c "$IMG" | $RSSH "gunzip -c | dd of=/dev/mmcblk0p$p bs=1M 2>/dev/null && sync && e2fsck -fn /dev/mmcblk0p$p >/dev/null && echo '   checked'"
 done
 
 echo "== creating /data"

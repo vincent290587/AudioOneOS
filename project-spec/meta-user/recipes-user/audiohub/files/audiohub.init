@@ -11,20 +11,36 @@
 DAEMON=/usr/bin/audiohub
 PIDFILE=/run/audiohub.pid
 FW=/lib/firmware/xilinx/audio-fpga
+# A design installed on /data (bring-up, tools/...) wins over the image's.
+[ -f /data/firmware/audio-fpga/audio-fpga.bin ] && FW=/data/firmware/audio-fpga
 BIN=$FW/audio-fpga.bin
 DTBO=$FW/audio-fpga.dtbo
-# /etc/default/audiohub may set DTBO, e.g. to an overlay with the oscillator
-# rates set to 0 when the audio board isn't fitted (see pl-custom.dtsi).
+# /etc/default/audiohub or /data/etc/audiohub may set DTBO, e.g. to an
+# overlay with the oscillator rates set to 0 when the audio board isn't
+# fitted (see pl-custom.dtsi).
 [ -r /etc/default/audiohub ] && . /etc/default/audiohub
+[ -r /data/etc/audiohub ] && . /data/etc/audiohub
 
 # Load the PL design and its overlay unless the S/PDIF card already exists.
+# Not fpgautil: it copies both files into /lib/firmware, read-only here.
+# The kernel loads them from /run/audio-fpga instead (firmware_class.path,
+# searched before /lib/firmware); the overlay's firmware-name is
+# audio-fpga.bin, so the bitstream must keep that name there.
 load_fpga() {
 	for d in /sys/class/sound/card*; do
 		case "$(readlink -f $d/device)" in *43c20000*) return 0 ;; esac
 	done
 	[ -f $BIN ] && [ -f $DTBO ] || return 0
 	echo "Loading audio FPGA design ($DTBO)"
-	fpgautil -b $BIN -o $DTBO >/dev/null
+	OV=/sys/kernel/config/device-tree/overlays/audio-fpga
+	[ -d /sys/kernel/config/device-tree ] || mount -t configfs configfs /sys/kernel/config
+	mkdir -p /run/audio-fpga
+	ln -sf $BIN /run/audio-fpga/audio-fpga.bin
+	ln -sf $DTBO /run/audio-fpga/audio-fpga.dtbo
+	echo -n /run/audio-fpga > /sys/module/firmware_class/parameters/path
+	echo 0 > /sys/class/fpga_manager/fpga0/flags
+	[ -d $OV ] && rmdir $OV
+	mkdir $OV && echo -n audio-fpga.dtbo > $OV/path
 	sleep 2
 }
 

@@ -44,7 +44,7 @@ start)
 	mkdir -p $DATA/ssh && chmod 700 $DATA/ssh
 	bind_dir $DATA/ssh /run/ssh
 	bind_dir $DATA/home /home seed
-	mkdir -p $DATA/etc $DATA/rauc $DATA/update
+	mkdir -p $DATA/etc $DATA/rauc $DATA/update $DATA/firmware/audio-fpga
 	;;
 stop)
 	sync
