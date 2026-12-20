@@ -22,8 +22,10 @@ inherit autotools pkgconfig update-rc.d useradd
 # details it uses for remote control). FFmpeg decodes ALAC (5.x's default
 # decoder; the built-in ones are deprecated). No upstream startup scripts,
 # config files or user creation: those hooks run useradd on the build host.
+# 5.x splits the metadata outputs: --with-metadata gives the pipe only, the
+# UDP feed audiohub listens to (127.0.0.1:5555) needs --with-metadata-multicast.
 EXTRA_OECONF = "--with-alsa --with-avahi --with-ssl=openssl --with-metadata \
-                --with-ffmpeg \
+                --with-metadata-multicast --with-ffmpeg \
                 --without-systemv-startup --without-systemd-startup \
                 --without-configfiles --without-create-user-group"
 
