@@ -48,10 +48,12 @@ if [ $RECOVER = no ]; then
 	SSH="ssh -o ConnectTimeout=10 petalinux@$HOST"
 	name=$(basename "$BUNDLE")
 	echo "== copying $name"
-	scp -q "$BUNDLE" "petalinux@$HOST:/data/update/$name"
+	# ~ is on /data (bind mount) and petalinux's own: room for the bundle
+	$SSH 'mkdir -p ~/update'
+	scp -q "$BUNDLE" "petalinux@$HOST:update/$name"
 	before=$($SSH "sed -n 's/.*rauc\.slot=\([AB]\).*/\1/p' /proc/cmdline")
 	echo "== installing (running slot: $before)"
-	ssh -t petalinux@$HOST "sudo rauc install /data/update/$name; rc=\$?; rm -f /data/update/$name; exit \$rc"
+	ssh -t petalinux@$HOST "sudo rauc install ~/update/$name; rc=\$?; rm -f ~/update/$name; exit \$rc"
 	echo "== rebooting"
 	$SSH "sudo -n reboot" || true
 	sleep 20

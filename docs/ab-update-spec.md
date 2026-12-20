@@ -222,8 +222,8 @@ can't be shadowed by a stale copy on `/data`.
 
 From the PC, `tools/ab-update.sh BUNDLE`:
 
-1. Copies the bundle to `/data/update/` (`scp`).
-2. Runs `sudo rauc install /data/update/<bundle>` in the user's terminal
+1. Copies the bundle to `~petalinux/update/` (`scp`; `/home` is on `/data`).
+2. Runs `sudo rauc install ~/update/<bundle>` in the user's terminal
    (`ssh -t`), or through a sudoers rule limited to that one command if the
    user wants it unattended.
 3. Reboots the board, waits for it, and prints `rauc status`. It succeeds
