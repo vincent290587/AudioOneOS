@@ -228,6 +228,7 @@ class Gpio:
 
     def __init__(self):
         self.req = {}
+        self.missing = set()        # names not found (older bitstream)
         try:
             import gpiod
             from gpiod.line import Direction, Value
@@ -262,11 +263,12 @@ class Gpio:
         req.set_value(off, self.Value.ACTIVE if value else self.Value.INACTIVE)
 
     def input(self, name):
-        if not self.gpiod:
+        if not self.gpiod or name in self.missing:
             return None
         if name not in self.req:
             path, off = self._find(name)
             if path is None:
+                self.missing.add(name)
                 return None
             settings = self.gpiod.LineSettings(direction=self.Direction.INPUT)
             self.req[name] = (self.gpiod.request_lines(
@@ -297,6 +299,10 @@ class Source:
         self.subdevice = sec.getint("subdevice", 0)
         self.format = sec.get("format", "S24_LE")
         self.flags = sec.get("dsd_flag", "")
+        # PL activity detector (audio_fpga audio_activity): a GPIO line high
+        # while the input's data line toggles. Idle: no capture probing.
+        self.activity = sec.get("activity", "")
+        self.was_idle = True
         self.upnp = sec.get("upnp_control", "")
         # alsaloop sync mode for this source (default: [general] sync), and
         # a GPIO line held high while audiohub runs (bt_master: the PL
@@ -409,6 +415,15 @@ class Source:
             self.last_ptr = ptr
             self.set_active(moving)
             return
+        if self.activity:
+            busy = self.hub.gpio.input(self.activity)
+            if busy is False:           # the line exists and says idle
+                self.was_idle = True
+                self.set_active(False)
+                return
+            if busy and self.was_idle:  # just started: probe now
+                self.was_idle = False
+                self.hub.next_probe.pop(self.name, None)
         if not self.hub.due(self):
             return
         got = probe(self.capture_device(), self.format, 48000,

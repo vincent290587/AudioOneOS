@@ -55,6 +55,15 @@
  * applied").
  */
 &amba {
+  /* TFT backlight (BLK on the ST7789, LED on the ILI9341): EMIO GPIO 3 =
+   * gpio 57 on J5 pin 4. The panel drivers switch it with the display
+   * (on when the pipeline runs, off when it is blanked). */
+  tft_backlight: tft-backlight {
+    compatible = "gpio-backlight";
+    gpios = <&gpio0 57 0>;        /* GPIO_ACTIVE_HIGH */
+    default-on;
+  };
+
   audio_osc_45m: audio-osc-45m {
     compatible = "fixed-clock";
     #clock-cells = <0>;
@@ -109,13 +118,15 @@
 };
 
 /*
- * Audio board inputs. Channel 1 (lines 0-6) are the flags of the USB
- * interface on H1, inputs with an interrupt; channel 2 (lines 7-8) are the
- * nRF52's SWD pins, for OpenOCD's linuxgpiod driver.
+ * Audio board inputs. Channel 1, inputs with an interrupt: lines 0-6 are
+ * the flags of the USB interface on H1, lines 7-8 the PL activity detectors
+ * (audio_fpga rtl/audio_activity.vhd: high while H1's / the BT module's
+ * SDATA toggles). Channel 2 (lines 9-10) are the nRF52's SWD pins.
  */
 &axi_gpio_audio {
   gpio-line-names = "h1_mute", "h1_dsd_on", "h1_dsd64_128",
                     "h1_f0", "h1_f1", "h1_f2", "h1_f3",
+                    "h1_active", "bt_active",
                     "nrf_swdio", "nrf_swdclk";
 };
 
@@ -188,6 +199,7 @@
     spi-max-frequency = <25000000>;
     dc-gpios = <&gpio0 55 0>;     /* GPIO_ACTIVE_HIGH */
     reset-gpios = <&gpio0 56 0>;  /* mipi_dbi: 0 = in reset, 1 = running */
+    backlight = <&tft_backlight>;
     /* landscape, 320x240; 270 if the panel ends up upside down */
     rotation = <90>;
   };
@@ -206,6 +218,7 @@
     dc-gpios = <&gpio0 55 0>;
     reset-gpios = <&gpio0 56 0>;
     write-only;                   /* no SDO on the module */
+    backlight = <&tft_backlight>;
     width-mm = <23>;
     height-mm = <23>;
     /* the controller's RAM is 240x320: the panel shows rows 0-239 with

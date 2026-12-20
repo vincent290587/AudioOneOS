@@ -179,6 +179,7 @@ def wrap(draw, text, fnt, width, lines):
 
 FBIOGET_VSCREENINFO, FBIOPUT_VSCREENINFO = 0x4600, 0x4601
 FB_ACTIVATE_FORCE = 0x80          # fb_var_screeninfo.activate (field 21)
+FBIOBLANK, FB_BLANK_UNBLANK, FB_BLANK_POWERDOWN = 0x4611, 0, 4
 
 
 class Framebuffer:
@@ -223,6 +224,16 @@ class Framebuffer:
         mode = "BGRX" if self.red_offset == 16 else "RGBX"
         return img.tobytes("raw", mode)
 
+    def blank(self, on):
+        """Blank (or wake) the panel: DRM stops the pipeline and the panel
+        driver turns the backlight off; unblanking restores both."""
+        try:
+            fcntl.ioctl(self.fd, FBIOBLANK, FB_BLANK_POWERDOWN if on else FB_BLANK_UNBLANK)
+        except OSError as e:
+            log.warning("blank %s: %s", on, e)
+        if not on:
+            self.prev = None            # repaint everything
+
     def show(self, img):
         img = img.crop((0, 0, self.w, self.h)) if img.size != (self.w, self.h) else img
         data = self.pack(img)
@@ -245,6 +256,9 @@ class Framebuffer:
 class PngOut:
     def __init__(self, path):
         self.path, self.last = path, None
+
+    def blank(self, on):
+        pass
 
     def show(self, img):
         data = img.tobytes()
@@ -987,6 +1001,9 @@ class App:
         self.cal = Calibration(conf["touch"])
         self.pressed, self.pressed_until = None, 0.0
         self.wake = threading.Event()
+        # idle screen off after blank_after seconds (0: never)
+        self.blank_after = conf["display"].getfloat("blank_after", 300)
+        self.busy_at, self.blanked = time.monotonic(), False
 
     def tap(self, rx, ry):
         x, y = self.cal.map(rx, ry)
@@ -999,6 +1016,7 @@ class App:
         """A control (touch zone or K1): "prev", "play" or "next", sent to
         the AirPlay sender (DACP) or audiolib, whichever is playing."""
         log.info("control: %s", name)
+        self.busy_at = time.monotonic()     # a press wakes the screen
         self.pressed, self.pressed_until = name, time.monotonic() + show
         self.wake.set()
         a = self.air.snapshot() if self.air else None
@@ -1021,7 +1039,15 @@ class App:
                                for k, x in v.items() if k != "art_src"},
                               sort_keys=True, default=str),
                    id(art) if art else None, self.pressed)
-            if key != last:
+            now = time.monotonic()
+            if v["mode"] != "idle":
+                self.busy_at = now
+            blank = 0 < self.blank_after < now - self.busy_at and not once
+            if blank != self.blanked:
+                log.info("screen %s", "off (idle)" if blank else "on")
+                self.out.blank(blank)
+                self.blanked, last = blank, None
+            if key != last and not self.blanked:
                 self.out.show(self.r.frame(v, art or None, self.pressed))
                 last = key
             if once:
