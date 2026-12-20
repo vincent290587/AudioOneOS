@@ -170,6 +170,7 @@ def wrap(draw, text, fnt, width, lines):
 # ------------------------------------------------------------- outputs ---
 
 FBIOGET_VSCREENINFO, FBIOPUT_VSCREENINFO = 0x4600, 0x4601
+FB_ACTIVATE_FORCE = 0x80          # fb_var_screeninfo.activate (field 21)
 
 
 class Framebuffer:
@@ -186,8 +187,12 @@ class Framebuffer:
         var = bytearray(160)
         fcntl.ioctl(self.fd, FBIOGET_VSCREENINFO, var)
         self.red_offset = struct.unpack_from("I", var, 8 * 4)[0]
-        # Without fbcon nothing sets a mode on the panel: putting the
-        # current mode back makes the fbdev helper commit it.
+        # Without fbcon nothing sets a mode on the panel (the pipeline stays
+        # off and the panel never gets its init sequence): putting the
+        # current mode back makes the fbdev helper commit it. FORCE, or the
+        # kernel skips a var that didn't change.
+        struct.pack_into("I", var, 21 * 4,
+                         struct.unpack_from("I", var, 21 * 4)[0] | FB_ACTIVATE_FORCE)
         fcntl.ioctl(self.fd, FBIOPUT_VSCREENINFO, var)
         self.prev = None
         log.info("framebuffer %dx%d, %d bpp, stride %d", self.w, self.h,

@@ -161,8 +161,9 @@
  * copy of the overlay before applying it:
  *   TFT=ili9341  ILI9341 320x240 + XPT2046 touch (display@0, touchscreen@1)
  *   TFT=st7789   ST7789V3 240x240 IPS, no touch (panel@0), J6 wiring:
- *                SCL = SCK (1), SDA = MOSI (5), CS (3), DC (6), RES (7),
- *                VCC 3.3 V, GND; BLK open (pulled up on the module)
+ *                SCL = SCK (1), SDA = MOSI (5), DC (6), RES (7), VCC
+ *                3.3 V, GND; BLK open (pulled up on the module). The
+ *                7-pin module has no CS: J6 pin 3 stays free.
  *   TFT=none     neither
  * SPI0 is enabled here, not in the base DT: its pins only exist once the
  * bitstream is loaded, and the panel driver sends its init sequence at
@@ -198,6 +199,10 @@
     compatible = "audioone,st7789-240x240", "panel-mipi-dbi-spi";
     reg = <0>;
     spi-max-frequency = <25000000>;
+    /* SPI mode 3: the 7-pin module has no CS pin (CS tied active on the
+     * module), so the controller only latches with SCL idling high */
+    spi-cpol;
+    spi-cpha;
     dc-gpios = <&gpio0 55 0>;
     reset-gpios = <&gpio0 56 0>;
     write-only;                   /* no SDO on the module */
