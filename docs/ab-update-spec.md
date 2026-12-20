@@ -124,7 +124,12 @@ Linux side:
   - gmrender answers on its UPnP port;
   - `/run/spdifmon.json` is fresh.
 
-  If any check fails, it logs which and does not mark the slot good.
+  If any check fails, it logs which and does not mark the slot good. On a
+  slot RAUC installed that has never passed (a trial boot: its install
+  timestamp and checksum differ from `/data/rauc/proven.<A|B>`) it then
+  reboots, so three failed trial boots fall back to the other slot. A slot
+  that passed before, or one the recovery wrote, stays up: the fault isn't
+  the update's, and rebooting would only loop.
 
 ## Boot firmware
 

@@ -11,12 +11,16 @@
 #   - audiohub runs and /run/audiohub.json is fresh
 #   - gmrender answers on its UPnP port
 #   - /run/spdifmon.json is fresh
-# If any check still fails after 120 s, the slot is not marked: after its
-# tries U-Boot boots the other slot. Runs in the background so the boot
-# doesn't wait for it.
+# If any check still fails after 120 s, the slot is not marked good. A slot
+# RAUC installed that has never passed (a trial boot of an update) is then
+# rebooted, so U-Boot burns its tries and falls back to the other slot. A
+# slot that passed before, or one the recovery wrote (no RAUC record), stays
+# up: the fault is then not the update's (hardware, cabling), and rebooting
+# would only loop. Runs in the background so the boot doesn't wait for it.
 
 TIMEOUT=120
 STATE=/run/audioone-mark-good
+PROVEN=/data/rauc/proven     # .A / .B: the install id that passed
 
 log() { echo "audioone-mark-good: $*"; logger -t audioone-mark-good "$*" 2>/dev/null; }
 
@@ -39,6 +43,17 @@ check() {
 	return 0
 }
 
+# install_id SLOT: RAUC's record of the slot's last install (empty if RAUC
+# never installed it)
+install_id() {
+	rauc status --detailed --output-format=shell 2>/dev/null | tr -d "'" | awk -F= -v s="$1" '
+		{ n = $1; sub(/.*_/, "", n) }
+		$1 ~ /^RAUC_SLOT_BOOTNAME_/ { name[n] = $2 }
+		$1 ~ /^RAUC_SLOT_STATUS_INSTALLED_TIMESTAMP_/ { ts[n] = $2 }
+		$1 ~ /^RAUC_SLOT_STATUS_CHECKSUM_SHA256_/ { sum[n] = $2 }
+		END { for (n in name) if (name[n] == s && ts[n] != "") print ts[n], sum[n] }'
+}
+
 run() {
 	slot=$(sed -n 's/.*rauc\.slot=\([A-Za-z0-9]*\).*/\1/p' /proc/cmdline)
 	if [ -z "$slot" ]; then
@@ -54,11 +69,20 @@ run() {
 	if [ $t -ge $TIMEOUT ]; then
 		log "slot $slot NOT marked good after ${TIMEOUT}s: $why"
 		echo "bad: $why" > $STATE
+		id=$(install_id $slot)
+		if [ -n "$id" ] && [ "$id" != "$(cat $PROVEN.$slot 2>/dev/null)" ]; then
+			log "slot $slot: untested update, rebooting (U-Boot falls back after its tries)"
+			echo "bad: $why; rebooting" > $STATE
+			sync
+			reboot
+		fi
 		return
 	fi
 	if rauc status mark-good >/dev/null 2>&1; then
 		log "slot $slot marked good"
 		echo "good" > $STATE
+		id=$(install_id $slot)
+		[ -n "$id" ] && mkdir -p ${PROVEN%/*} && echo "$id" > $PROVEN.$slot
 	else
 		log "rauc status mark-good failed"
 		echo "bad: rauc mark-good failed" > $STATE
