@@ -531,6 +531,10 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/status":
                 st = player.status()
                 st["output"] = output_status()
+                try:
+                    st["monitor"] = json.loads(read("/run/spdifmon.json") or "{}")
+                except ValueError:
+                    st["monitor"] = {}
                 st["server"] = lib.name
                 return self.send(200, st)
         except (OSError, ET.ParseError, ValueError) as e:

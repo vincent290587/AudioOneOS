@@ -13,8 +13,12 @@ Sources of information:
             audiohub source and output rates. Controls go to /api/control
             and /api/play (radio stations).
   shairport-sync's metadata pipe: AirPlay title, artist, album, cover art
-            and progress.
+            and progress, and the sender's DACP remote-control address,
+            which the AirPlay controls use.
   /run/audiohub.json: the active input and its rate (USB, BT).
+  spdifmon (/run/spdifmon.json, or "monitor" in audiolib's status): what
+            the S/PDIF output really carries (measured rate, bits, DoP) and
+            whether the track was verified bit-perfect against its file.
 
   nowplaying [--conf FILE]                    run on the screen
   nowplaying --calibrate                      touch calibration, saved to the conf
@@ -53,6 +57,7 @@ DIM = (150, 154, 166)
 FAINT = (70, 74, 86)
 ACCENT = (232, 163, 61)
 GOOD = (110, 200, 120)
+BAD = (230, 90, 80)
 FONT_DIRS = ["/usr/share/fonts/ttf", "/usr/share/fonts/truetype/liberation"]
 
 
@@ -324,12 +329,36 @@ class AirPlayMeta(threading.Thread):
         self.progress = None            # (elapsed, duration, monotonic at)
         self.playing = False
         self.version = 0                # bumps on every change
+        # DACP (the sender's remote-control service): client address, port,
+        # DACP-ID and Active-Remote token, from the session's ssnc items
+        self.dacp = {}
 
     def snapshot(self):
         with self.lock:
             return {"title": self.title, "artist": self.artist, "album": self.album,
                     "picture": self.picture, "progress": self.progress,
-                    "playing": self.playing, "version": self.version}
+                    "playing": self.playing, "version": self.version,
+                    "remote": all(k in self.dacp for k in ("clip", "dapo", "acre"))}
+
+    DACP_CMD = {"play": "playpause", "next": "nextitem", "prev": "previtem"}
+
+    def control(self, action):
+        """Send a DACP command to the AirPlay sender (classic AirPlay: the
+        sender runs a small HTTP server; shairport-sync passes its port and
+        token in the metadata). Returns True if the sender accepted it."""
+        with self.lock:
+            d = dict(self.dacp)
+        cmd = self.DACP_CMD.get(action)
+        if not cmd or not all(k in d for k in ("clip", "dapo", "acre")):
+            return False
+        url = f"http://{d['clip']}:{d['dapo']}/ctrl-int/1/{cmd}"
+        req = urllib.request.Request(url, headers={"Active-Remote": d["acre"]})
+        try:
+            with urllib.request.urlopen(req, timeout=3) as r:
+                return r.status in (200, 204)
+        except OSError as e:
+            log.warning("DACP %s: %s", cmd, e)
+            return False
 
     def run(self):
         while True:
@@ -381,6 +410,9 @@ class AirPlayMeta(threading.Thread):
                                      (e - a) % 2**32 / 44100, time.monotonic())
                 except ValueError:
                     pass
+            elif typ == b"ssnc" and code in (b"clip", b"dapo", b"acre", b"daid"):
+                self.dacp[code.decode()] = text().strip()
+                return
             elif typ == b"ssnc" and code in (b"pbeg", b"prsm"):
                 self.playing = True
             elif typ == b"ssnc" and code in (b"pend", b"pfls"):
@@ -388,6 +420,7 @@ class AirPlayMeta(threading.Thread):
                 if code == b"pend":
                     self.title = self.artist = self.album = ""
                     self.picture, self.progress = None, None
+                    self.dacp = {}
             else:
                 return
             self.version += 1
@@ -450,6 +483,7 @@ class Model:
         self.api, self.status_file = api.rstrip("/"), status_file
         self.status, self.fetched = {}, 0.0
         self.hub = {}
+        self.mon = {}
         self.radios = []
         self.radios_at = 0.0
         self.lock = threading.Lock()
@@ -470,11 +504,16 @@ class Model:
         except (OSError, ValueError) as e:
             log.debug("status: %s", e)
             st = {"error": str(e)}
-        hub = {}
+        hub, mon = {}, st.get("monitor")
         try:
             hub = json.load(open("/run/audiohub.json"))
         except (OSError, ValueError):
             pass
+        if mon is None:
+            try:
+                mon = json.load(open("/run/spdifmon.json"))
+            except (OSError, ValueError):
+                mon = {}
         if not self.status_file and time.monotonic() - self.radios_at > 600:
             try:
                 self.radios = http_json(self.api + "/api/radios")
@@ -483,6 +522,7 @@ class Model:
                 pass
         with self.lock:
             self.status, self.hub, self.fetched = st, hub, time.monotonic()
+            self.mon = mon or {}
 
     def control(self, action):
         """A tap on a control: returns True if it did something."""
@@ -519,6 +559,45 @@ class Model:
 
 def view(model, air):
     """Reduce the state to a dict that fully describes one frame."""
+    v = source_view(model, air)
+    with model.lock:
+        mon = model.mon
+    if v["mode"] != "idle" and mon.get("locked"):
+        wire(v, mon)
+    return v
+
+
+def wire(v, mon):
+    """What the S/PDIF monitor measured: the quality line shows the real
+    rate and bits on the wire, and a badge the bit-perfect verdict."""
+    nom, bits = mon.get("nominal"), mon.get("bits")
+    if mon.get("dop") and nom:
+        v["quality"] = "DSD%d · DoP" % (nom * 16 // 44100)
+        v["badge"] = ("DSD over PCM (DoP)", GOOD, "dot")
+        return
+    if nom and bits:
+        v["quality"] = f"{khz(nom)} · {bits}-bit"
+    elif nom:
+        v["quality"] = re.sub(r"^[\d.]+ kHz", khz(nom), v.get("quality") or khz(nom))
+    if v["mode"] == "upnp":
+        tr, last = mon.get("track") or {}, mon.get("last") or {}
+        if tr.get("title") and tr["title"] != v.get("title"):
+            tr = {}
+        state = tr.get("state")
+        if state == "verified":
+            v["badge"] = ("Bit-perfect, verified", GOOD, "tick")
+        elif state == "mismatch":
+            v["badge"] = ("Not bit-perfect", BAD, "cross")
+        elif state in ("waiting", "hashing", "playing"):
+            if last.get("state") == "verified":
+                v["badge"] = ("Last track bit-perfect", DIM, "tick")
+            else:
+                v["badge"] = ("Checking against the file", DIM, "dot")
+    elif v["mode"] == "input" and mon.get("rate"):
+        v["badge"] = ("%.1f Hz measured" % mon["rate"], DIM, "dot")
+
+
+def source_view(model, air):
     with model.lock:
         st, hub, fetched = model.status, model.hub, model.fetched
     out = st.get("output") or {}
@@ -534,7 +613,7 @@ def view(model, air):
                  artist=a.get("artist", ""), album=a.get("album", ""),
                  art=("air", a.get("version")) if a.get("picture") else None,
                  art_src=a.get("picture"), playing=a.get("playing", True),
-                 quality="44.1 kHz · 16-bit", controls=False)
+                 quality="44.1 kHz · 16-bit", controls=bool(a.get("remote")))
         if a.get("progress"):
             el, du, at = a["progress"]
             if a.get("playing"):
@@ -639,11 +718,24 @@ class Renderer:
             d.text((TEXT_X, y), line, font=self.f.artist, fill=TEXT)
             y += 19
         y += 2
+        badge = v.get("badge")
         for line in wrap(d, v.get("album"), self.f.album, width, 2):
-            if y > BAR_Y - 30:
+            if y > BAR_Y - (48 if badge else 30):
                 break
             d.text((TEXT_X, y), line, font=self.f.album, fill=DIM)
             y += 17
+        if badge:
+            text, col, icon = badge
+            by = BAR_Y - 24
+            cx, cy = TEXT_X + 5, by + 7
+            if icon == "tick":
+                d.line([(cx - 4, cy), (cx - 1, cy + 3), (cx + 5, cy - 4)], fill=col, width=2)
+            elif icon == "cross":
+                d.line([(cx - 4, cy - 4), (cx + 4, cy + 4)], fill=col, width=2)
+                d.line([(cx - 4, cy + 4), (cx + 4, cy - 4)], fill=col, width=2)
+            else:
+                d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=col)
+            d.text((TEXT_X + 14, by), text, font=self.f.small, fill=col)
 
     def progress(self, d, v):
         x0, x1, y = 8, W - 8, BAR_Y
@@ -761,7 +853,12 @@ class App:
         name = [n for zx, n in ZONES if x >= zx][-1]
         self.pressed, self.pressed_until = name, time.monotonic() + 0.25
         self.wake.set()
-        threading.Thread(target=self.model.control, args=(name,), daemon=True).start()
+        a = self.air.snapshot() if self.air else None
+        if view(self.model, a)["mode"] == "airplay":
+            target = self.air.control
+        else:
+            target = self.model.control
+        threading.Thread(target=target, args=(name,), daemon=True).start()
 
     def loop(self, once=False):
         last = None

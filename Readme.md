@@ -23,10 +23,11 @@ LCD version is on branch `fpga-overlay`. Plan and status:
 | `project-spec/meta-user/recipes-bsp/device-tree/files/pl-custom.dtsi` | Additions to the PL overlay (formatter ↔ S/PDIF/I2S links for the sound cards, GPIO line names, nRF UART, AFI, SPI0 with the TFT and touch) |
 | `project-spec/meta-user/recipes-firmware/audio-fpga` | Firmware app: bitstream + overlay installed in `/lib/firmware/xilinx/audio-fpga/` |
 | `project-spec/meta-user/recipes-kernel/linux` | Kernel config fragments (`tft.cfg`: ILI9341 + touch) and the audio driver patches |
-| `project-spec/meta-user/recipes-user` | Audio apps: `audiohub` (source selector), `audiolib` (library page), `nowplaying` (TFT screen), gmrender-resurrect, librespot, spotifyd, mdac |
+| `project-spec/meta-user/recipes-user` | Audio apps: `audiohub` (source selector), `audiolib` (library page), `nowplaying` (TFT screen), `spdifmon` (S/PDIF output monitor, bit-perfect check), gmrender-resurrect, librespot, spotifyd, mdac |
 | `project-spec/meta-user/recipes-multimedia/shairport-sync` | AirPlay receiver (classic AirPlay) |
 | `project-spec/meta-user/recipes-multimedia/librespot` | Spotify Connect, prebuilt; not in the image (see below) |
 | `tools/noboard-dtbo.sh` | Makes the overlay variant for a board without the audio board |
+| `tools/make-dop-test.c` | Writes a DSD64 test tone as a DoP WAV (DSD over PCM), to see whether the amplifier decodes DoP |
 | `tools/build-librespot.sh` | Cross-builds librespot with a rustup toolchain (`tools/librespot-patches`) |
 
 Board peripherals in the base tree: Ethernet (GEM0), USB host (ULPI), SD,
@@ -148,12 +149,17 @@ the rate of the I2S and S/PDIF inputs). For S/PDIF in it uses the hardware
 bypass instead. Sound cards are found by their formatter's address, since
 card numbers change between boots.
 
-- shairport-sync 4.3.7 (`recipes-multimedia/shairport-sync`): classic
-  AirPlay, advertised by Avahi as "AudioOne". Built `--with-metadata`: a
-  paused sender keeps its session, and shairport-sync can keep the loopback
-  running, so audiohub follows the metadata heartbeat instead of the ALSA
-  state alone. AirPlay 2 would also need
-  nqptp, libplist, libsodium and libgcrypt.
+- shairport-sync 5.8.2 (`recipes-multimedia/shairport-sync`): classic
+  AirPlay, advertised by Avahi as "AudioOne"; FFmpeg decodes the ALAC
+  stream (lossless). Built `--with-metadata`: a paused sender keeps its
+  session, and shairport-sync can keep the loopback running, so audiohub
+  follows the metadata heartbeat instead of the ALSA state alone.
+  `interpolation = "basic"`: to stay in sync it inserts or drops a whole
+  frame now and then and leaves every other sample alone (5.x's default
+  recodes whole packets). Classic, not AirPlay 2, by choice: shairport-sync
+  has no remote control for AirPlay 2 senders, and classic AirPlay's DACP
+  lets the screen's buttons control the iPhone or Mac. AirPlay 2 would
+  also need nqptp, libplist, libsodium and libgcrypt.
 - gmrender-resurrect: UPnP/DLNA renderer "AudioOne". The recipe fixes
   upstream's init script, which pointed at `/usr/local/bin` and a `pi` user,
   and starts it at 0 dB instead of -10 dB (volume is set on the amplifier).
@@ -267,9 +273,16 @@ Wiring (J6 pin → module pin):
     station, in the Radio tab's order.
   - **AirPlay**: shairport-sync's metadata pipe
     (`/tmp/shairport-sync-metadata`, now with `include_cover_art`): title,
-    artist, album, cover, progress. No controls (classic AirPlay can't be
-    remote-controlled without DACP).
-  - **USB**: the S/PDIF bypass, no metadata.
+    artist, album, cover, progress. The controls send DACP commands
+    (`playpause`, `nextitem`, `previtem`) to the sender, at the address,
+    port and Active-Remote token shairport-sync puts in the metadata
+    (`clip`, `dapo`, `acre`); they stay grey until the sender's DACP port
+    is known.
+  - **USB**: the S/PDIF bypass, no metadata; the rate the S/PDIF monitor
+    measures.
+  - With the S/PDIF monitor running (see below), the quality line shows
+    the rate and bit depth actually on the wire, and a line under the
+    album the bit-perfect verdict for library tracks.
 - Only the rows that change are written to the framebuffer, so the
   once-a-second progress update sends about 20 rows over SPI. The service
   runs at nice 10.
@@ -287,6 +300,81 @@ Wiring (J6 pin → module pin):
   `~/bringup/staged/tft/install-tft.sh` (needs root). With the rpms unpacked
   by hand, `nowplaying` renders on the board in about 36 ms, plus about
   30 ms to pack RGB565 and write the changed rows.
+
+## S/PDIF output monitor
+
+audio_fpga's `spdif_mon` block (`0x43C9_0000`) decodes the O_SPDIF line
+itself, after the transmitter and the bypass mux, so it sees exactly what
+the amplifier receives from any source. `spdifmon` (recipe
+`recipes-user/spdifmon`, S95, runs as root for `/dev/mem`) reads it ten
+times a second and writes `/run/spdifmon.json`; audiolib passes it on as
+`monitor` in `/api/status`, and the screen and the library page show it.
+
+- **Rate**: 200 MHz cycles (a PLL on the PS clock) per 16384 frames, from
+  preamble timestamps taken as the transitions arrive, so to well under
+  1 ppm of the PS crystal (whose own tolerance is the real limit), e.g.
+  `44100.48 Hz`.
+- **Bit depth**: the lowest sample bit that changes over 5 s. A 24-bit
+  stream whose low 8 bits never move is reported as 16-bit; digital
+  silence as none.
+- **Peaks** per channel (dBFS), **DoP** markers (0x05/0xFA alternating),
+  the **channel status** bytes, parity errors.
+- **Bit-perfect check** for UPnP tracks (the library page, or any UPnP
+  controller), FLAC and WAV: the PL keeps a 64-bit sum, over every non-zero
+  sample s of channel c, of MurmurHash3's `fmix32(s | c << 24)` (s as the
+  24-bit word on the wire, a 16-bit sample is s << 8), and a count of those
+  samples. When gmrender starts a track, spdifmon downloads the same file
+  from the media server and `pcmhash` decodes it (libFLAC, which also
+  checks the file's own MD5) and computes the same sum. The track is
+  **verified** when two snapshots, the first in the silence before the
+  track, differ by exactly that sum and count. Silence adds nothing, so
+  padding, gaps and underruns don't matter; one altered, lost or repeated
+  sample anywhere in the track does. Verdicts: `verified`, `mismatch`,
+  `incomplete` (skipped, seeked, or no silence before the track), `n/a`
+  (lossy formats, radio streams).
+- `spdifmon --status` prints the JSON, `spdifmon --watch` the live
+  registers, `spdifmon --hash FILE|URL` what pcmhash computes.
+- The decoder buffers 64 transitions, sets its thresholds from them, then
+  decodes them, so it loses nothing when the line starts; when the line
+  stops it completes the last subframe. Every non-zero sample of a stream
+  counts.
+
+Checked on the board (2026-12-20, audio_fpga with `spdif_mon`):
+
+- `mdac-play` of the six `*_PerfectTest.wav` (16/24-bit, 44.1-192 kHz):
+  the hash and the count of non-zero samples on the wire equal pcmhash's
+  for every file, with no parity errors; effective depth 16 or 24 as
+  expected; rates 44100.48, 48000.47, 96000.93, 192001.86 Hz (+10 ppm
+  against the PS crystal at every rate, so it is the reference that is
+  off, not one oscillator).
+- The DoP test file sets the DoP flag on the wire.
+- pcmhash on the board: a 5:16 16/44.1 FLAC from the media server over
+  HTTP in 7.7 s, FLAC MD5 ok.
+- **Found by the monitor, not fixed yet: the UPnP path drops the start of
+  tracks.** Every sample that reaches the wire is unchanged, but:
+  - the first track after idle loses its first 0.7-0.9 s: audiohub notices
+    gmrender within its 1 s poll and only then starts alsaloop, and
+    snd-aloop throws away what is played while nothing captures;
+  - alsaloop loses the first ~20 ms (882 frames at 44.1 kHz) of the first
+    stream after it starts (aplay into the loopback, then the same file a
+    second time: the second arrives complete);
+  - the next track in a queue loses its first frame.
+  The channel status the TX sends is all zero (consumer, 44.1 kHz) at
+  every rate: the TX is built without its channel-status registers.
+
+## DSD (DoP)
+
+`tools/make-dop-test.c` writes a 1 kHz DSD64 tone as DoP: 24-bit PCM at
+176.4 kHz whose top byte alternates 0x05/0xFA and whose low 16 bits carry
+the DSD bits. It goes through the normal bit-perfect path:
+
+    cc -O2 -o make-dop-test tools/make-dop-test.c -lm
+    ./make-dop-test dop64_1k.wav 20
+    sudo mdac-play dop64_1k.wav
+
+A DAC that decodes DoP shows DSD and plays the tone; one that doesn't plays
+the samples as PCM, a quiet hiss. The S/PDIF monitor flags the markers
+either way.
 
 ## Bit-perfect playback
 

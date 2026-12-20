@@ -302,6 +302,19 @@ async function status() {
     chain = `<span class="k">Track</span> ${khz(t.rate)} → <span class="k">Out</span> ${khz(tx.rate)} ` +
       (same ? '<span class="ok">✓ native rate</span>' : '<span class="bad">resampled</span>');
   } else if (o.source && tx) chain = `<span class="k">Output</span> ${esc(o.source)} · ${khz(tx.rate)}`;
+  // spdifmon: what the S/PDIF output really carries, and the verdict
+  const m = s.monitor || {};
+  if (m.locked && (playing || o.source)) {
+    chain += (chain ? " · " : "") + `<span class="k">Wire</span> ${m.rate ? m.rate.toFixed(2) + " Hz" : "?"}` +
+      (m.dop ? " · DoP" : m.bits ? ` · ${m.bits}-bit` : "");
+    const v = m.track || {}, last = m.last || {};
+    if (o.source === "upnp" && t && v.title === t.title) {
+      if (v.state === "verified") chain += ' <span class="ok">✓ bit-perfect, verified against the file</span>';
+      else if (v.state === "mismatch") chain += ' <span class="bad">✗ not bit-perfect</span>';
+      else if (["waiting", "hashing", "playing"].includes(v.state))
+        chain += ' <span class="k">checking…' + (last.state === "verified" ? " (last track ✓ bit-perfect)" : "") + '</span>';
+    }
+  }
   $("#chain").innerHTML = chain;
   const nt = t && playing ? t.title : null;
   if (nt !== playingTitle) { playingTitle = nt; if (cur) render(); }
