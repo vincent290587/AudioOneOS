@@ -122,7 +122,17 @@ $RSSH 'cat > /mnt/home/petalinux/.ssh/authorized_keys && chmod 700 /mnt/home/pet
 	umount /mnt' < "$BOARD/authorized_keys"
 
 echo "== boot counters: slot A first"
-$RSSH 'fw_setenv BOOT_ORDER "A B" && fw_setenv BOOT_A_LEFT 3 && fw_setenv BOOT_B_LEFT 3 && fw_printenv BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT'
+# Never create the env from Linux: the default env libubootenv would write
+# lacks what U-Boot sets at run time (scriptaddr, script_offset_f, QSPI-first
+# boot_targets) and the board would stop at the U-Boot prompt. A blank env is
+# fine (U-Boot's default + the script's "A B", 3 tries); a valid one (U-Boot
+# saved it) only gets the counters.
+$RSSH 'if fw_printenv BOOT_ORDER 2>&1 | grep -q "Cannot read environment"; then
+	echo "   env blank: U-Boot defaults apply"
+else
+	fw_setenv BOOT_ORDER "A B" && fw_setenv BOOT_A_LEFT 3 && fw_setenv BOOT_B_LEFT 3 &&
+	fw_printenv BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT
+fi'
 echo "== rebooting into slot A"
 $RSSH 'sync; reboot -f' || true
 echo "   then: ssh petalinux@$HOST 'rauc status; cat /run/audioone-mark-good'"

@@ -10,7 +10,7 @@ PACKAGE_INSTALL = " \
     base-files base-passwd \
     e2fsprogs-mke2fs e2fsprogs-e2fsck e2fsprogs-tune2fs \
     util-linux-sfdisk \
-    u-boot-fw-utils u-boot-xlnx-env \
+    u-boot-fw-utils \
 "
 IMAGE_FEATURES = ""
 IMAGE_LINGUAS = ""
@@ -28,6 +28,4 @@ inherit core-image
 ROOTFS_POSTPROCESS_COMMAND += "recovery_fw_env;"
 recovery_fw_env() {
     printf '/dev/mtd2\t0x0\t0x10000\t0x10000\n/dev/mtd3\t0x0\t0x10000\t0x10000\n' > ${IMAGE_ROOTFS}${sysconfdir}/fw_env.config
-    # libubootenv falls back on this when the env in flash is blank
-    ln -sf u-boot-xlnx-initial-env ${IMAGE_ROOTFS}${sysconfdir}/u-boot-initial-env
 }

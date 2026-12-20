@@ -30,8 +30,6 @@ do_install() {
     install -m 0755 ${S}/audioone-qspi ${D}${sbindir}/audioone-qspi
     install -m 0755 ${S}/audioone-dev ${D}${sbindir}/audioone-dev
     install -m 0644 ${S}/fw_env.config ${D}${sysconfdir}/fw_env.config
-    # libubootenv falls back on this when the env in flash is blank
-    ln -sf u-boot-xlnx-initial-env ${D}${sysconfdir}/u-boot-initial-env
     install -d -m 0750 ${D}${sysconfdir}/sudoers.d
     install -m 0440 ${S}/sudoers-bringup ${D}${sysconfdir}/sudoers.d/bringup
     # mark-good runs last in the multi-user runlevels
@@ -43,7 +41,7 @@ do_install() {
 
 FILES:${PN} = " \
     ${sysconfdir}/init.d ${sysconfdir}/rc*.d ${sbindir} \
-    ${sysconfdir}/fw_env.config ${sysconfdir}/u-boot-initial-env ${sysconfdir}/sudoers.d /data \
+    ${sysconfdir}/fw_env.config ${sysconfdir}/sudoers.d /data \
 "
 CONFFILES:${PN} = ""
-RDEPENDS:${PN} = "python3-core python3-io e2fsprogs-e2fsck mtd-utils rauc sudo u-boot-xlnx-env"
+RDEPENDS:${PN} = "python3-core python3-io e2fsprogs-e2fsck mtd-utils rauc sudo"
