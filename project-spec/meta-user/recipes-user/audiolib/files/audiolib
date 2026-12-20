@@ -489,9 +489,10 @@ def output_status():
         pass
     card = card_by_id("xlnxspdifsndcar")
     tx = hw_params(f"/proc/asound/{card}/pcm0p/sub0/hw_params") if card else None
-    loop = hw_params("/proc/asound/Loopback/pcm0p/sub1/hw_params")
+    # gmrender plays to the S/PDIF output itself: its format is the TX's
+    upnp = tx if hub.get("current") == "upnp" else None
     return {"source": hub.get("current"), "bypass": hub.get("bypass"),
-            "tx": tx, "upnp_in": loop}
+            "tx": tx, "upnp_in": upnp}
 
 
 # ---------------------------------------------------------------- HTTP ---

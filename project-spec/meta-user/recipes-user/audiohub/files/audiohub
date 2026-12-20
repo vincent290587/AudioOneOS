@@ -3,10 +3,17 @@
 """audiohub: route the active audio source to the S/PDIF output.
 
 Sources (see /etc/audiohub.conf):
-  loopback  a network player (shairport-sync, gmrender, ...) playing into
-            an ALSA loopback subdevice; active while that subdevice runs
-            and, where the player reports it (shairport-sync metadata,
-            UPnP transport state), while the player says it is playing.
+  loopback  a network player (shairport-sync, ...) playing into an ALSA
+            loopback subdevice; active while that subdevice runs and, where
+            the player reports it (shairport-sync metadata), while the
+            player says it is playing.
+  direct    a player that opens the S/PDIF output itself (gmrender): no
+            alsaloop, so nothing is lost when a track starts. Active while
+            its UPnP transport plays. It holds the output only while it
+            plays or is paused; another source taking over stops it first
+            (UPnP Stop). When it starts while alsaloop holds the output,
+            audiohub stops alsaloop and the player retries until it gets
+            the output (gmrender patch 0001).
   i2s       an I2S receiver in the PL (H1 USB interface, BT module); probed
             with a short capture: active when data flows and isn't silent.
   spdif     the S/PDIF receiver; probed the same way, played through the
@@ -17,9 +24,15 @@ Sources (see /etc/audiohub.conf):
             been seen, the companion is never routed itself.
 
 The newest source to become active wins. When it stops, the output falls
-back to the highest-priority source still active. Except for the bypass,
-alsaloop copies the source to the S/PDIF output at the source's own rate;
-the S/PDIF card switches the audio clock to the matching family.
+back to the highest-priority source still active. Except for the bypass and
+direct players, alsaloop copies the source to the S/PDIF output at the
+source's own rate; the S/PDIF card switches the audio clock to the matching
+family.
+
+The bypass line (out_bypass) only applies while the S/PDIF transmitter is
+quiet: the PL switches O_SPDIF to the transmitter on its first edge
+(audio_fpga audio_board_glue), so with an S/PDIF carrier seen it stays on
+whenever no bypass-only source plays.
 
 State is written to /run/audiohub.json.
 """
@@ -87,9 +100,31 @@ def substream_state(card, dev, direction, sub=0):
     return state, ptr, rate
 
 
+def substream_owner(card, dev, direction, sub=0):
+    """(state, owner pid, rate) of a substream; pid None when closed."""
+    base = f"/proc/asound/card{card}/pcm{dev}{direction}/sub{sub}"
+    st = read(base + "/status")
+    m = re.search(r"state:\s*(\w+)", st)
+    state = m.group(1) if m else "closed"
+    m = re.search(r"owner_pid\s*:\s*(\d+)", st)
+    pid = int(m.group(1)) if m else None
+    m = re.search(r"rate:\s*(\d+)", read(base + "/hw_params"))
+    rate = int(m.group(1)) if m else None
+    return state, pid, rate
+
+
 def upnp_transport_state(url):
     """CurrentTransportState of a UPnP AVTransport control URL, or None if
     the renderer doesn't answer."""
+    r = upnp_call(url, "GetTransportInfo")
+    if r is None:
+        return None
+    m = re.search(r"<CurrentTransportState>(\w+)<", r)
+    return m.group(1) if m else None
+
+
+def upnp_call(url, action, args=""):
+    """Call an AVTransport action; the response body, or None."""
     import socket
     import urllib.request
     if "//auto:" in url:
@@ -105,16 +140,15 @@ def upnp_transport_state(url):
     body = ('<?xml version="1.0"?><s:Envelope '
             'xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
             's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
-            f'<s:Body><u:GetTransportInfo xmlns:u="{svc}">'
-            '<InstanceID>0</InstanceID></u:GetTransportInfo></s:Body>'
+            f'<s:Body><u:{action} xmlns:u="{svc}">'
+            f'<InstanceID>0</InstanceID>{args}</u:{action}></s:Body>'
             '</s:Envelope>').encode()
     req = urllib.request.Request(url, data=body, headers={
         "Content-Type": 'text/xml; charset="utf-8"',
-        "SOAPACTION": f'"{svc}#GetTransportInfo"'})
+        "SOAPACTION": f'"{svc}#{action}"'})
     try:
         with urllib.request.urlopen(req, timeout=1) as r:
-            m = re.search(r"<CurrentTransportState>(\w+)<", r.read().decode())
-            return m.group(1) if m else None
+            return r.read().decode("utf-8", "replace")
     except OSError:
         return None
 
@@ -310,11 +344,13 @@ class Source:
     def card(self):
         if self.type == "loopback":
             return card_by_id("Loopback")
+        if self.type == "direct":
+            return card_by_formatter(self.hub.out_formatter)
         return card_by_formatter(self.formatter)
 
     def capture_device(self):
         c = self.card()
-        if c is None:
+        if c is None or self.type == "direct":
             return None
         if self.type == "loopback":
             return f"plughw:{c},1,{self.subdevice}"
@@ -341,6 +377,9 @@ class Source:
         c = self.card()
         if c is None:
             self.set_active(False)
+            return
+        if self.type == "direct":
+            self.check_direct(c)
             return
         if self.type == "loopback":
             state, _, rate = substream_state(c, 0, "p", self.subdevice)
@@ -375,6 +414,43 @@ class Source:
         got = probe(self.capture_device(), self.format, 48000,
                     self.hub.probe_time, self.hub.threshold)
         self.set_active(got is not None, got)
+
+    def holds_output(self):
+        """The output is open by a program other than our alsaloop."""
+        c = self.card()
+        if c is None:
+            return False
+        _, pid, _ = substream_owner(c, 0, "p")
+        return pid is not None and not (
+            self.hub.loop and self.hub.loop.pid == pid)
+
+    def check_direct(self, c):
+        state, pid, rate = substream_owner(c, 0, "p")
+        mine = pid is not None and not (
+            self.hub.loop and self.hub.loop.pid == pid)
+        if self.upnp:
+            # PLAYING also while it waits for the output (alsaloop held it,
+            # or the RX held the other clock family): that is when it wins
+            playing = upnp_transport_state(self.upnp) in (
+                "PLAYING", "TRANSITIONING")
+        else:
+            playing = mine and state == "RUNNING"
+        self.set_active(playing, rate if mine else None)
+
+    def release(self):
+        """Make the player give the output back (another source takes
+        over); waits until it has closed it."""
+        if not self.holds_output() and not self.active:
+            return
+        if self.upnp:
+            upnp_call(self.upnp, "Stop")
+            log.info("%s: stopped (another source takes over)", self.name)
+        self.active, self.misses = False, 0
+        deadline = time.monotonic() + 3
+        while self.holds_output() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if self.holds_output():
+            log.warning("%s still holds the output", self.name)
 
     def check_spdif(self):
         """The S/PDIF input, played through the bypass at any rate.
@@ -460,8 +536,15 @@ class Hub:
         return None
 
     def output_family(self):
-        if self.loop and self.loop_rate:
-            return 44100 if self.loop_rate % 11025 == 0 else 48000
+        """The clock family the output plays at (None: closed). The RX
+        shares the clock, so it is probed in this family only."""
+        rate = self.loop_rate
+        if not rate:
+            c = card_by_formatter(self.out_formatter)
+            if c is not None:
+                _, _, rate = substream_owner(c, 0, "p")
+        if rate:
+            return 44100 if rate % 11025 == 0 else 48000
         return None
 
     def shadowed(self, src):
@@ -497,8 +580,24 @@ class Hub:
         when it starts to play (else they are lost while audiohub notices)."""
         return any(s.type == "spdif" and s.carrier for s in self.sources)
 
+    def release_direct(self, keep=None):
+        for s in self.sources:
+            if s.type == "direct" and s is not keep:
+                s.release()
+
     def route(self, src):
         self.stop_loop()
+        if src is not None and src.type != "direct":
+            # alsaloop, and the bypass (which applies only while the
+            # transmitter is quiet), need the output back from a direct
+            # player. Idle doesn't: a paused player keeps it (quiet).
+            self.release_direct()
+        if src is not None and src.type == "direct":
+            # the transmitter overrides the bypass in the PL as soon as
+            # the player sends: keep the idle bypass as it is
+            self.set_bypass(self.idle_bypass())
+            log.info("output: %s (plays to the output itself)", src.name)
+            return
         if src is None:
             on = self.idle_bypass()
             self.set_bypass(on)
@@ -528,10 +627,19 @@ class Hub:
         self.loop_rate = src.rate
 
     def write_status(self):
+        rate = self.loop_rate
+        if self.current and self.current.type == "direct":
+            rate = self.current.rate
+        # bypass: the USB/S-PDIF input is what O_SPDIF carries (the line is
+        # on and the transmitter quiet); bypass_line: the GPIO itself
+        out = card_by_formatter(self.out_formatter)
+        tx_state = substream_owner(out, 0, "p")[0] if out is not None \
+            else "closed"
         st = {
             "current": self.current.name if self.current else None,
-            "bypass": self.bypass,
-            "rate": self.loop_rate,
+            "bypass": self.bypass and tx_state != "RUNNING",
+            "bypass_line": self.bypass,
+            "rate": rate,
             "sources": {s.name: dict(
                 {"active": s.active, "rate": s.rate},
                 **({"carrier": s.carrier} if s.type == "spdif" else {}),
@@ -557,7 +665,8 @@ class Hub:
             self.current = None   # re-route below if still active
         want = self.pick()
         if want is not self.current or (
-                want and want.type != "spdif" and want.rate != self.loop_rate):
+                want and want.type not in ("spdif", "direct")
+                and want.rate != self.loop_rate):
             self.current = want
             self.route(want)
         elif want is None and self.bypass != self.idle_bypass():

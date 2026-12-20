@@ -1,0 +1,112 @@
+From: AudioOne
+Subject: [PATCH] audiobasesink: keep every sample at stream starts and format changes
+
+Three ways the sink dropped samples of a bit-perfect stream:
+
+- A caps change (a gapless switch to a stream with another rate or sample
+  format) released the ringbuffer without playing out what it still held,
+  dropping the end of the previous stream. Drain first, as on EOS.
+- After that drain the clock restarts from the time the drain returned, a
+  little after the last sample played (wake-up latency, ~180 us here), so
+  the next stream's first buffer looked late and lost its first samples to
+  the start clipping. Play it whole; the following buffers align with it.
+- A buffer starting at time 0 whose duration is not a whole number of
+  nanoseconds (4608 samples at 44.1 kHz: FLAC) lost its first sample: the
+  start clipping truncated the stop time to samples (4607.99 -> 4607).
+  Round instead.
+
+Upstream-Status: Pending
+---
+--- a/gst-libs/gst/audio/gstaudiobasesink.c	2026-12-20 12:32:26.213527971 +0100
++++ b/gst-libs/gst/audio/gstaudiobasesink.c	2026-12-20 13:03:17.933265547 +0100
+@@ -56,6 +56,8 @@
+   gboolean sync_latency;
+ 
+   GstClockTime eos_time;
++  /* the format changed after a drain: see gst_audio_base_sink_render */
++  gboolean caps_drained;
+ 
+   /* number of microseconds we allow clock slaving to drift
+    * before resyncing */
+@@ -158,6 +160,7 @@
+     GstEvent * event);
+ static void gst_audio_base_sink_get_times (GstBaseSink * bsink,
+     GstBuffer * buffer, GstClockTime * start, GstClockTime * end);
++static GstFlowReturn gst_audio_base_sink_drain (GstAudioBaseSink * sink);
+ static gboolean gst_audio_base_sink_setcaps (GstBaseSink * bsink,
+     GstCaps * caps);
+ static GstCaps *gst_audio_base_sink_fixate (GstBaseSink * bsink,
+@@ -921,6 +924,15 @@
+     return TRUE;
+   }
+ 
++  /* Play out what the ringbuffer still holds in the old format before
++   * releasing it: a gapless switch to a stream with other caps (another
++   * rate or depth) would otherwise drop the end of the previous stream. */
++  if (gst_audio_ring_buffer_is_acquired (sink->ringbuffer)) {
++    GST_DEBUG_OBJECT (sink, "draining before the format change");
++    gst_audio_base_sink_drain (sink);
++    sink->priv->caps_drained = TRUE;
++  }
++
+   GST_DEBUG_OBJECT (sink, "release old ringbuffer");
+ 
+   /* get current time, updates the last_time. When the subclass has a clock that
+@@ -1799,7 +1811,7 @@
+ static GstFlowReturn
+ gst_audio_base_sink_render (GstBaseSink * bsink, GstBuffer * buf)
+ {
+-  GstClockTime time, stop, render_start, render_stop, sample_offset;
++  GstClockTime time, stop, render_start, render_stop, sample_offset, stop_time;
+   GstClockTimeDiff sync_offset, ts_offset;
+   GstAudioBaseSinkClass *bclass;
+   GstAudioBaseSink *sink;
+@@ -2043,6 +2055,24 @@
+   /* bring to position in the ringbuffer */
+   time_offset = GST_AUDIO_CLOCK_CAST (sink->provided_clock)->time_offset;
+ 
++  /* After a drained format change the clock restarts from the time the
++   * drain returned, a little after the last sample was played (the wake-up
++   * latency). The new stream follows the old one gaplessly, so its first
++   * buffer is not late: shift it to the new start instead of clipping it.
++   * The buffers after it align with it. */
++  if (G_UNLIKELY (sink->priv->caps_drained)) {
++    sink->priv->caps_drained = FALSE;
++    if (time_offset > 0 && render_start < (GstClockTime) time_offset
++        && (GstClockTime) time_offset - render_start < GST_SECOND / 10) {
++      GstClockTime shift = (GstClockTime) time_offset - render_start;
++      GST_DEBUG_OBJECT (sink, "first buffer after a drained format change "
++          "%" GST_TIME_FORMAT " before the clock's restart: played whole",
++          GST_TIME_ARGS (shift));
++      render_start += shift;
++      render_stop += shift;
++    }
++  }
++
+   if (G_UNLIKELY (time_offset != 0)) {
+     GST_DEBUG_OBJECT (sink,
+         "apply time offset %" GST_STIME_FORMAT, GST_STIME_ARGS (time_offset));
+@@ -2063,6 +2093,10 @@
+   if (G_UNLIKELY (render_start == 0 && render_stop == 0))
+     goto too_late;
+ 
++  /* the stop time before it is truncated to samples, for the clipping
++   * below */
++  stop_time = render_stop;
++
+   /* and bring the time to the rate corrected offset in the buffer */
+   render_start = gst_util_uint64_scale_int (render_start, rate, GST_SECOND);
+   render_stop = gst_util_uint64_scale_int (render_stop, rate, GST_SECOND);
+@@ -2072,7 +2106,11 @@
+      render_stop is set to contain all samples. If not, we need to
+      drop samples to match. */
+   if (render_start == 0) {
+-    guint nsamples = render_stop - render_start;
++    /* Round, don't truncate: a buffer starting at time 0 whose duration
++     * isn't a whole number of nanoseconds (4608 samples at 44.1 kHz) would
++     * otherwise lose its first sample to the truncation. */
++    guint nsamples = gst_util_uint64_scale_int_round (stop_time, rate,
++        GST_SECOND);
+     if (nsamples < samples) {
+       guint diff;
+ 

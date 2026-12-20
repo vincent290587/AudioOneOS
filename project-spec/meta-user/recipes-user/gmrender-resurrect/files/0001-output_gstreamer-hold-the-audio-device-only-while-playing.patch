@@ -1,0 +1,212 @@
+From 0eba8d1446de4a85edd753ad23bcd0164b579943 Mon Sep 17 00:00:00 2001
+From: AudioOne
+Date: Sun, 20 Dec 2026 11:27:32 +0100
+Subject: [PATCH] output_gstreamer: hold the audio device only while playing,
+ retry a busy sink
+
+The pipeline rests in NULL instead of READY (alsasink opens the device in
+READY), so another program can use the device between streams: at start,
+after Stop, at the end of the last stream and after an error. Every error now
+ends the stream as stopped instead of leaving the transport PLAYING.
+
+At the end of the last stream the device is closed 500 ms later, so what
+the device still holds is played out.
+
+When the sink can't get the device (busy, refused parameters, open failure),
+retry every 200 ms for up to 5 s, from the start of the stream, keeping the
+transport PLAYING: Play succeeds, so whoever owns the output can see that
+gmrender wants it. About-to-finish with nothing queued keeps the
+current URI (playbin emits it when a start attempt fails).
+---
+ src/output_gstreamer.c | 109 ++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 101 insertions(+), 8 deletions(-)
+
+diff --git a/src/output_gstreamer.c b/src/output_gstreamer.c
+index e144d5f..b89b4d1 100644
+--- a/src/output_gstreamer.c
++++ b/src/output_gstreamer.c
+@@ -136,6 +136,41 @@ struct track_time_info {
+ };
+ static struct track_time_info last_known_time_ = {0, 0};
+ 
++// The audio device is held only while a stream plays or is paused (the
++// pipeline is in NULL otherwise): another program can use it in between.
++// A sink that can't get the device (busy, or refused parameters, e.g. a
++// shared clock held at another rate) is retried for a few seconds, from the
++// start of the stream, instead of failing for good.
++#define SINK_RETRY_MS 200
++#define SINK_RETRIES 25
++static guint sink_retry_id_ = 0;
++static int sink_retries_ = 0;
++// After the last stream ends, the device is closed a little later: EOS comes
++// when the last sample has been handed to the device, and closing at once
++// would drop what the device still holds.
++#define EOS_CLOSE_MS 500
++static guint eos_close_id_ = 0;
++
++static void cancel_sink_retry(void) {
++	if (sink_retry_id_) {
++		g_source_remove(sink_retry_id_);
++		sink_retry_id_ = 0;
++	}
++	if (eos_close_id_) {
++		g_source_remove(eos_close_id_);
++		eos_close_id_ = 0;
++	}
++}
++
++static gboolean eos_close(gpointer data) {
++	(void)data;
++	eos_close_id_ = 0;
++	gst_element_set_state(player_, GST_STATE_NULL);
++	return FALSE;
++}
++
++static gboolean retry_sink(gpointer data);
++
+ static GstState get_current_player_state() {
+ 	GstState state = GST_STATE_PLAYING;
+ 	GstState pending = GST_STATE_NULL;
+@@ -145,8 +180,10 @@ static GstState get_current_player_state() {
+ 
+ static int output_gstreamer_play(output_transition_cb_t callback) {
+ 	play_trans_callback_ = callback;
++	cancel_sink_retry();
++	sink_retries_ = 0;
+ 	if (get_current_player_state() != GST_STATE_PAUSED) {
+-		if (gst_element_set_state(player_, GST_STATE_READY) ==
++		if (gst_element_set_state(player_, GST_STATE_NULL) ==
+ 		    GST_STATE_CHANGE_FAILURE) {
+ 			Log_error("gstreamer", "setting play state failed (1)");
+ 			// Error, but continue; can't get worse :)
+@@ -155,6 +192,19 @@ static int output_gstreamer_play(output_transition_cb_t callback) {
+ 	}
+ 	if (gst_element_set_state(player_, GST_STATE_PLAYING) ==
+ 	    GST_STATE_CHANGE_FAILURE) {
++		if (gsuri_ != NULL) {
++			// Most likely the sink can't get the device (busy, or
++			// its clock held at another rate). The error on the bus
++			// retries; meanwhile the transport says PLAYING, which
++			// is how the owner of the output learns that we want it.
++			Log_info("gstreamer", "can't start yet, will retry");
++			if (!sink_retry_id_) {
++				sink_retries_++;
++				sink_retry_id_ = g_timeout_add(
++					SINK_RETRY_MS, retry_sink, NULL);
++			}
++			return 0;
++		}
+ 		Log_error("gstreamer", "setting play state failed (2)");
+ 		return -1;
+ 	}
+@@ -162,7 +212,8 @@ static int output_gstreamer_play(output_transition_cb_t callback) {
+ }
+ 
+ static int output_gstreamer_stop(void) {
+-	if (gst_element_set_state(player_, GST_STATE_READY) ==
++	cancel_sink_retry();
++	if (gst_element_set_state(player_, GST_STATE_NULL) ==
+ 	    GST_STATE_CHANGE_FAILURE) {
+ 		return -1;
+ 	} else {
+@@ -263,6 +314,16 @@ static void MetaModify_add_tag(const GstTagList *list, const gchar *tag,
+ 	}
+ }
+ 
++static gboolean retry_sink(gpointer data) {
++	(void)data;
++	sink_retry_id_ = 0;
++	if (gsuri_ != NULL) {
++		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++		gst_element_set_state(player_, GST_STATE_PLAYING);
++	}
++	return FALSE;
++}
++
+ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 				gpointer data)
+ {
+@@ -292,8 +353,13 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 			if (play_trans_callback_) {
+ 				play_trans_callback_(PLAY_STARTED_NEXT_STREAM);
+ 			}
+-		} else if (play_trans_callback_) {
+-			play_trans_callback_(PLAY_STOPPED);
++		} else {
++			cancel_sink_retry();
++			eos_close_id_ = g_timeout_add(EOS_CLOSE_MS, eos_close,
++						      NULL);
++			if (play_trans_callback_) {
++				play_trans_callback_(PLAY_STOPPED);
++			}
+ 		}
+ 		break;
+ 
+@@ -305,15 +371,40 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 
+ 		Log_error("gstreamer", "%s: Error: %s (Debug: %s)",
+ 			  msgSrcName, err->message, debug);
++		const int sink_error = err->domain == GST_RESOURCE_ERROR &&
++			(err->code == GST_RESOURCE_ERROR_BUSY ||
++			 err->code == GST_RESOURCE_ERROR_SETTINGS ||
++			 err->code == GST_RESOURCE_ERROR_OPEN_WRITE);
+ 		g_error_free(err);
+ 		g_free(debug);
+ 
++		gst_element_set_state(player_, GST_STATE_NULL);
++		if (sink_error && gsuri_ != NULL &&
++		    sink_retries_ < SINK_RETRIES) {
++			if (!sink_retry_id_) {
++				sink_retries_++;
++				Log_info("gstreamer", "audio device unavailable, "
++					 "retry %d/%d", sink_retries_,
++					 SINK_RETRIES);
++				sink_retry_id_ = g_timeout_add(
++					SINK_RETRY_MS, retry_sink, NULL);
++			}
++		} else {
++			cancel_sink_retry();
++			if (play_trans_callback_) {
++				play_trans_callback_(PLAY_STOPPED);
++			}
++		}
+ 		break;
+ 	}
+ 	case GST_MESSAGE_STATE_CHANGED: {
+ 		GstState oldstate, newstate, pending;
+ 		gst_message_parse_state_changed(msg, &oldstate, &newstate,
+ 						&pending);
++		if (msgSrc == GST_OBJECT(player_) &&
++		    newstate == GST_STATE_PLAYING) {
++			sink_retries_ = 0;
++		}
+ 		/*
+ 		g_print("GStreamer: %s: State change: '%s' -> '%s', "
+ 			"PENDING: '%s'\n", msgSrcName,
+@@ -480,6 +571,11 @@ static void prepare_next_stream(GstElement *obj, gpointer userdata) {
+ 	(void)obj;
+ 	(void)userdata;
+ 
++	if (gs_next_uri_ == NULL) {
++		// Nothing queued. Keep the current URI: a sink retry needs it
++		// (playbin also emits this when a start attempt fails).
++		return;
++	}
+ 	Log_info("gstreamer", "about-to-finish cb: setting uri %s",
+ 		 gs_next_uri_);
+ 	free(gsuri_);
+@@ -589,10 +685,7 @@ static int output_gstreamer_init(void)
+ 		}
+ 	}
+ 
+-	if (gst_element_set_state(player_, GST_STATE_READY) ==
+-	    GST_STATE_CHANGE_FAILURE) {
+-		Log_error("gstreamer", "Error: pipeline doesn't become ready.");
+-	}
++	// Stay in NULL: the audio device is opened when a stream plays.
+ 
+ 	g_signal_connect(G_OBJECT(player_), "about-to-finish",
+ 			 G_CALLBACK(prepare_next_stream), NULL);
+-- 
+2.43.0
+

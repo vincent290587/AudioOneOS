@@ -139,7 +139,7 @@ in `/run/audiohub.json`; logs go to syslog.
 | `h1` | `i2s_rx_h1` → formatter_h1 | a probe gets non-silent data (and `h1_dsd_on` is low) |
 | `bt` | `i2s_rx_bt` → formatter_bt | a probe gets non-silent data |
 | `airplay` | shairport-sync → `hw:Loopback,0,0` | the loopback subdevice runs and shairport-sync's metadata heartbeat (`phbt`, UDP 127.0.0.1:5555) is under 2.5 s old |
-| `upnp` | gmrender-resurrect → `hw:Loopback,0,1` | it runs and gmrender reports PLAYING |
+| `upnp` | gmrender-resurrect → the S/PDIF output itself (ALSA `spdif_out`: the TX in S24_LE only; type `direct`) | gmrender reports PLAYING or TRANSITIONING |
 | `spotify` | librespot → `hw:Loopback,0,2` (not installed) | the loopback subdevice runs |
 
 The newest source to start wins; when it stops, the output falls back to
@@ -148,6 +148,36 @@ S/PDIF output with `alsaloop`, at the source's own rate (a probe measures
 the rate of the I2S and S/PDIF inputs). For S/PDIF in it uses the hardware
 bypass instead. Sound cards are found by their formatter's address, since
 card numbers change between boots.
+
+UPnP skips alsaloop: gmrender opens the S/PDIF output itself, so nothing is
+lost when a track starts (through the loopback, the first 0.7-0.9 s after
+idle were). That needs three things:
+
+- gmrender patch 0001: it holds the device only while it plays or is
+  paused (closing it 0.5 s after the last stream ends), ends the stream as
+  stopped on any error, and when the device is busy or refuses the rate (the
+  RX holds the shared clock in the other family) it retries for 5 s from
+  the start of the stream, with the transport PLAYING. Patch 0002 fixes its
+  logging, which crashed it on every error.
+- ALSA PCM `spdif_out` (`/etc/alsa/conf.d/60-spdif-out.conf`): the TX in
+  S24_LE only, and the sink `audioconvert dithering=none noise-shaping=none
+  ! alsasink`: 16-bit is padded, 24-bit passes, float is converted once.
+- GStreamer base plugins patch `0001-audiobasesink-keep-every-sample`
+  (`recipes-multimedia/gstreamer`): the sink keeps every sample at stream
+  starts and at gapless format changes.
+- audiohub: another source taking over sends gmrender a UPnP Stop and waits
+  for the device to close; UPnP taking over stops alsaloop, and gmrender's
+  retry gets the device. The RX is probed only in the family the output
+  plays in.
+- The PL (audio_fpga `audio_board_glue`): `out_bypass` applies only while
+  the transmitter is quiet; the transmitter takes O_SPDIF when it starts,
+  after a 2.8 us rest of the line (its output is delayed 128 clocks). So the
+  idle bypass stays on and needs no software to turn it off in time.
+  This audiohub needs that bitstream: with an older one, UPnP would play
+  under the bypass and not be heard.
+
+`/run/audiohub.json`'s `bypass` says whether O_SPDIF carries the input (line
+on and transmitter not running); `bypass_line` is the GPIO itself.
 
 - shairport-sync 5.8.2 (`recipes-multimedia/shairport-sync`): classic
   AirPlay, advertised by Avahi as "AudioOne"; FFmpeg decodes the ALAC
@@ -350,15 +380,34 @@ Checked on the board (2026-12-20, audio_fpga with `spdif_mon`):
 - The DoP test file sets the DoP flag on the wire.
 - pcmhash on the board: a 5:16 16/44.1 FLAC from the media server over
   HTTP in 7.7 s, FLAC MD5 ok.
-- **Found by the monitor, not fixed yet: the UPnP path drops the start of
-  tracks.** Every sample that reaches the wire is unchanged, but:
-  - the first track after idle loses its first 0.7-0.9 s: audiohub notices
-    gmrender within its 1 s poll and only then starts alsaloop, and
-    snd-aloop throws away what is played while nothing captures;
-  - alsaloop loses the first ~20 ms (882 frames at 44.1 kHz) of the first
-    stream after it starts (aplay into the loopback, then the same file a
-    second time: the second arrives complete);
-  - the next track in a queue loses its first frame.
+- **Found by the monitor, and fixed: the UPnP path dropped samples.** Every
+  sample that reached the wire was unchanged, but some never did. Through
+  the loopback, the first track after idle lost its first 0.7-0.9 s
+  (audiohub started alsaloop within its 1 s poll; snd-aloop discards what
+  nothing captures), and alsaloop lost ~20 ms when it started. gmrender now
+  plays to the output itself (see Audio routing). Making that bit-perfect
+  took more fixes, each found with the monitor:
+  - GStreamer chose S16 for 24-bit streams (playbin's volume element takes
+    no S24_32LE), dithering them to 16 bits: `spdif_out` offers S24_LE only
+    and the sink is `audioconvert ! alsasink`.
+  - The PL switched from the USB stream straight into the transmitter's,
+    a splice the monitor (and a DAC) can misread: the transmitter is
+    delayed 128 clocks, so the line rests ~2.8 us between the two.
+  - GStreamer's audio sink (patch `0001-audiobasesink-keep-every-sample`)
+    dropped the end of a track at a gapless format change, then the start
+    of the next (its clock restarted ~180 us late), and the first sample of
+    every FLAC stream (a rounding error in its start clipping).
+  - gmrender crashed on any error (`%ld` with a 64-bit `tv_usec`, patch
+    0002), dropped its URI when a start attempt failed, and answered Play
+    with an error while the output was busy.
+
+  Checked on the board with the patched gmrender and the bypass line on
+  (`~/bringup/gmr/gmrtest.py`): cold starts at 16/44.1 and 24/192, gapless
+  queues 16/44.1 -> 24/96 (clock family change) and 24/96 -> 24/192 (3
+  times each), the output held by another program for 2 s (gmrender
+  retries), the RX holding the other clock family, and a 2:53 16/44.1 FLAC
+  from the media server: every one bit-perfect, first sample to last.
+  Stop releases the device.
   The channel status the TX sends is all zero (consumer, 44.1 kHz) at
   every rate: the TX is built without its channel-status registers.
 
@@ -375,6 +424,10 @@ the DSD bits. It goes through the normal bit-perfect path:
 A DAC that decodes DoP shows DSD and plays the tone; one that doesn't plays
 the samples as PCM, a quiet hiss. The S/PDIF monitor flags the markers
 either way.
+
+Result with the Audiolab M-DAC (original model, coax, 2026-12-20): the file
+arrives intact (monitor: DoP flag) but the DAC shows no DSD and plays it as
+PCM. Its DSD support is on USB only, so DSD files aren't played over S/PDIF.
 
 ## Bit-perfect playback
 

@@ -1,6 +1,7 @@
 SUMMARY = "Audio source selector for the AudioOne audio board"
 DESCRIPTION = "Routes the active source (S/PDIF in, H1 and BT I2S, network \
 players on ALSA loopback) to the S/PDIF output."
+PR = "r1"
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 

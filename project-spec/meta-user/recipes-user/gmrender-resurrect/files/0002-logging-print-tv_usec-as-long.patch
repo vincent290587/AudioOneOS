@@ -1,0 +1,29 @@
+From 5fa0a157dce96698cd1e6877a4122dc9eaa9fd1f Mon Sep 17 00:00:00 2001
+From: AudioOne
+Date: Sun, 20 Dec 2026 11:48:45 +0100
+Subject: [PATCH] logging: print tv_usec as long
+
+With a 64-bit time_t on 32-bit ARM (Yocto's default), tv_usec is 64 bits wide
+but was printed with %ld: the arguments after it were read misaligned and the
+category string pointer was garbage. Every Log_error, and every log line with
+--logfile, crashed gmediarender.
+---
+ src/logging.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/logging.c b/src/logging.c
+index 692a7d7..87aaa99 100644
+--- a/src/logging.c
++++ b/src/logging.c
+@@ -92,7 +92,7 @@ static void Log_internal(int fd, const char *markup_start,
+ 	struct iovec parts[3];
+ 	parts[0].iov_len = asprintf((char**) &parts[0].iov_base,
+ 				    "%s[%s.%06ld | %s]%s ",
+-				    markup_start, fmt_buf, now.tv_usec,
++				    markup_start, fmt_buf, (long) now.tv_usec,
+ 				    category, markup_end_);
+ 	parts[1].iov_len = vasprintf((char**) &parts[1].iov_base, format, ap);
+ 	parts[2].iov_base = (void*) "\n";
+-- 
+2.43.0
+
