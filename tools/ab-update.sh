@@ -121,7 +121,7 @@ echo "== creating /data"
 $RSSH 'mke2fs -q -t ext4 -L data /dev/mmcblk0p3 && mkdir -p /mnt && mount /dev/mmcblk0p3 /mnt &&
 	mkdir -p /mnt/ssh /mnt/home/petalinux/.ssh /mnt/etc /mnt/rauc /mnt/update && chmod 700 /mnt/ssh'
 if ls "$BOARD"/ssh/ssh_host_*_key >/dev/null 2>&1; then
-	tar -C "$BOARD/ssh" -cf - . | $RSSH 'tar -C /mnt/ssh -xf - && chmod 600 /mnt/ssh/*_key'
+	tar -C "$BOARD/ssh" -cf - . | $RSSH 'tar -C /mnt/ssh -xf - && chown -R 0:0 /mnt/ssh && chmod 600 /mnt/ssh/*_key'
 	echo "   SSH host keys restored"
 fi
 # petalinux's uid/gid in the image: 1000 (PetaLinux default)

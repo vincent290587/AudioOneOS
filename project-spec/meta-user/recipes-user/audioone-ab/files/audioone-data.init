@@ -41,7 +41,8 @@ start)
 		bind_dir $DATA/var/lib/$d /var/lib/$d seed
 	done
 	# sshd's host keys (read-only root: HostKey /var/run/ssh/...)
-	mkdir -p $DATA/ssh && chmod 700 $DATA/ssh
+	mkdir -p $DATA/ssh && chown -R 0:0 $DATA/ssh && chmod 700 $DATA/ssh
+	chmod 600 $DATA/ssh/*_key 2>/dev/null
 	bind_dir $DATA/ssh /run/ssh
 	bind_dir $DATA/home /home seed
 	mkdir -p $DATA/etc $DATA/rauc $DATA/update $DATA/firmware/audio-fpga
