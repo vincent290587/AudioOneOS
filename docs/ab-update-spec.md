@@ -1,7 +1,8 @@
 # A/B updates and a read-only root (specification)
 
-Status: specification only, nothing implemented yet (decided 2026-12-20:
-A/B with RAUC, one-time reflash accepted, updates delivered over SSH).
+Status: specification only, nothing implemented yet. Decided 2026-12-20:
+A/B with RAUC, one-time reflash accepted, updates delivered over SSH, the
+signing key on the PC only, boot firmware and a recovery system in QSPI.
 
 ## Goals
 
@@ -14,9 +15,13 @@ A/B with RAUC, one-time reflash accepted, updates delivered over SSH).
   come from the same build, so they can't mismatch.
 - Settings and keys that must survive an update survive it.
 
-Not goals: updating BOOT.BIN (FSBL, U-Boot) in the field, delta updates,
-the board fetching updates itself, a web upload. Any of these can come
-later.
+- The SD card is replaceable: the board boots from QSPI, and a blank or
+  broken card is rebuilt over the network from a recovery system in QSPI,
+  without a card reader.
+
+Not goals: routine updates of the boot firmware (FSBL, U-Boot), delta
+updates, the board fetching updates itself, a web upload. Any of these can
+come later.
 
 ## The board today
 
@@ -25,7 +30,10 @@ later.
 | SD card | 64 GB: `p1` FAT 1.1 GB (BOOT.BIN, boot.scr, image.ub), `p2` ext4 57 GB root, 884 MB used |
 | Root | `ro` on the kernel command line, remounted read-write by `checkroot.sh` |
 | BOOT.BIN | FSBL + U-Boot + U-Boot's DT. The bitstream is not in it: the audio-fpga overlay in `/lib/firmware` loads it |
-| U-Boot environment | not persistent. QSPI has a 128 KB `qspi-bootenv` partition (`mtd2`), unused |
+| Boot mode | SD (boot-mode jumper) |
+| QSPI | W25Q128, 16 MB, unused. PetaLinux default partitions: `qspi-boot` 5 MB, `qspi-kernel` 10.5 MB, `qspi-bootenv` 128 KB |
+| U-Boot environment | not persistent |
+| K1 key | in the base device tree as a gpio-key |
 | Logs | already in RAM (`/var/log` → `/var/volatile`) |
 | Watchdog | Zynq SWDT `f8005000.watchdog`, `/usr/sbin/watchdog` runs |
 | Clock | no RTC: the clock starts at the image date (2018) until chrony syncs |
@@ -37,17 +45,33 @@ Written at runtime, outside `/var/volatile`, `/tmp` and `/home`:
 `/etc/ssh/ssh_host_*` (made at first boot), `/etc/passwd`, `/etc/shadow`,
 `/etc/group`, `/root/.cache/gstreamer-1.0`.
 
+## QSPI layout
+
+The board boots from QSPI (boot-mode jumper moved from SD to QSPI once).
+New partition table (`mtdparts`, replacing PetaLinux's default):
+
+| Offset | Size | Name | Contents | Written |
+|---|---|---|---|---|
+| 0x000000 | 1.5 MB | `boot` | BOOT.BIN, golden: FSBL + U-Boot + its DT (1.2 MB today) | at migration; afterwards only by hand, rarely |
+| 0x180000 | 1.5 MB | `boot-spare` | reserved for a second BOOT.BIN (see Boot firmware) | not used for now |
+| 0x300000 | 64 KB | `env` | U-Boot environment, copy 1 | U-Boot and `fw_setenv` |
+| 0x310000 | 64 KB | `env-redund` | U-Boot environment, copy 2 | the same |
+| 0x320000 | 64 KB | `bootscr` | boot script (slot choice, K1, recovery) | with the boot firmware |
+| 0x330000 | ~12.8 MB | `recovery` | recovery FIT image: kernel + DT + initramfs | rarely, from a running system |
+
+QSPI is written only in these cases, never during normal operation except
+for the environment (a few bytes per boot, spread over two erase blocks).
+
 ## Card layout
 
-MBR, four primary partitions, written once from the PC (`.wic` image,
-bmaptool):
+MBR, three primary partitions, written once (see Migration). No FAT
+partition: the boot firmware is in QSPI.
 
 | Part | Size | Type | Contents | Written by |
 |---|---|---|---|---|
-| `p1` boot | 256 MB | FAT | BOOT.BIN, boot.scr | reflash only |
-| `p2` rootfs.0 (slot A) | 3 GB | ext4 | a whole system: root, `/boot/image.ub`, `/lib/firmware/xilinx/audio-fpga` | RAUC |
-| `p3` rootfs.1 (slot B) | 3 GB | ext4 | the same | RAUC |
-| `p4` data | rest (~51 GB) | ext4 | persistent state, `/home` | the running system |
+| `p1` rootfs.0 (slot A) | 3 GB | ext4 | a whole system: root, `/boot/image.ub`, `/lib/firmware/xilinx/audio-fpga` | RAUC |
+| `p2` rootfs.1 (slot B) | 3 GB | ext4 | the same | RAUC |
+| `p3` data | rest (~51 GB) | ext4 | persistent state, `/home` | the running system |
 
 3 GB per slot leaves room to grow (the root uses 1.2 GB today). Slots are
 mounted read-only and are only ever written by `rauc install`, into the slot
@@ -60,29 +84,32 @@ tree) in `/boot` and the PL bitstream and overlay where they are now. A slot
 is therefore one consistent build: kernel patches 0001-0006, device tree,
 bitstream, overlay and every package.
 
-BOOT.BIN and boot.scr live on `p1` and are not part of a bundle. They rarely
-change; changing them is a manual step (see Risks).
+BOOT.BIN, the boot script and the recovery image live in QSPI and are not
+part of a bundle (see Boot firmware).
 
 ## Boot flow
 
-U-Boot's environment moves to QSPI `qspi-bootenv`, redundant (two 64 KB
-copies, one per erase block), so a power cut while it is being written can't
-lose it. Linux reads and writes it with `fw_printenv` / `fw_setenv`
-(libubootenv, `/etc/fw_env.config` → `/dev/mtd2`), which is what RAUC uses.
+The BootROM loads BOOT.BIN from QSPI; U-Boot runs the boot script from
+`bootscr`. U-Boot's environment is in QSPI, redundant (two 64 KB copies, one
+per erase block), so a power cut while it is being written can't lose it.
+Linux reads and writes it with `fw_printenv` / `fw_setenv` (libubootenv,
+`/etc/fw_env.config` → the `env` and `env-redund` mtd partitions), which is
+what RAUC uses.
 
 Variables, as in RAUC's U-Boot integration:
 
 - `BOOT_ORDER`: the slots to try, in order, e.g. `A B`.
 - `BOOT_A_LEFT`, `BOOT_B_LEFT`: tries left per slot, 3 when it is set.
 
-`boot.scr` (replacing the PetaLinux default):
+Boot script (replacing the PetaLinux default):
 
-1. For each slot in `BOOT_ORDER` with tries left: decrement its counter,
-   `saveenv`, `ext4load mmc 0:<2|3> 0x10000000 /boot/image.ub`, and boot it
-   with `root=/dev/mmcblk0p<2|3> ro rootwait rauc.slot=<A|B> panic=5`.
-2. If no slot has tries left, reset both counters to 3, then try again from
-   step 1 (better than a dead box). The slot that is marked good keeps
-   booting.
+1. K1 held at power-on: boot the recovery image from QSPI.
+2. For each slot in `BOOT_ORDER` with tries left: decrement its counter,
+   `saveenv`, `ext4load mmc 0:<1|2> 0x10000000 /boot/image.ub`, and boot it
+   with `root=/dev/mmcblk0p<1|2> ro rootwait rauc.slot=<A|B> panic=5`.
+3. No slot with tries left, no SD card, or no loadable `image.ub` on
+   either slot: reset both counters to 3 (so the next power-on tries the
+   slots again) and boot the recovery image.
 
 Linux side:
 
@@ -98,6 +125,52 @@ Linux side:
   - `/run/spdifmon.json` is fresh.
 
   If any check fails, it logs which and does not mark the slot good.
+
+## Boot firmware
+
+BOOT.BIN at QSPI offset 0 is the golden copy: written at migration, after
+that only by hand, which a U-Boot change needs perhaps once a year:
+`tools/qspi-boot.sh BOOT.BIN` from the PC, which checks the image, writes
+it with `flashcp` and reads it back.
+
+The Zynq BootROM, when the image header at offset 0 is invalid, searches
+forward in 32 KB steps for the next valid header. `boot-spare` keeps room
+for a second copy, either as a fallback for an interrupted write or, with
+the FSBL choosing through the MULTIBOOT register, as an A/B pair. Neither is
+worth the work for such rare changes. The room is reserved so that the
+layout needn't change if that ever becomes worth it.
+
+The final recovery, if QSPI is ever unbootable: move the boot-mode jumper
+back to SD and boot from a card that has BOOT.BIN on a FAT partition, as
+today.
+
+## Recovery system
+
+A small Linux in QSPI `recovery`, which needs neither the SD card nor the
+PL:
+
+- FIT image: the same kernel as the slots, the board's device tree, and an
+  initramfs (busybox, dropbear SSH with the user's authorized key, RAUC,
+  `sfdisk`, `mke2fs`, `fw_setenv`, `flashcp`). The kernel FIT is 5.4 MB today,
+  which leaves ~7 MB for the xz-compressed initramfs; measure when building.
+- Starts DHCP and SSH, lights the RGB LED (a colour of its own), and shows
+  `RECOVERY` on the TFT if a framebuffer driver fits.
+- Never touches the SD card by itself.
+
+From the PC, `tools/ab-update.sh --recover BUNDLE`:
+
+1. Partitions the card as in Card layout, after confirming the target
+   (`mmcblk0`, its size and current partitions).
+2. Installs the bundle into slot A and into slot B.
+3. Creates `/data`, restores the SSH host keys and `authorized_keys` that
+   the PC keeps from the last migration or recovery
+   (`~/.config/audioone/board/`).
+4. Sets `BOOT_ORDER=A B` with fresh counters and reboots into slot A.
+
+Entry: K1 held at power-on, both slots out of tries, or no usable card. The
+recovery image itself is updated with `tools/qspi-recovery.sh IMAGE`, from a
+running slot: written, read back and checked. While it is being written
+there is no recovery (see Risks), but the slots boot as usual.
 
 ## Read-only root and persistent data
 
@@ -164,19 +237,23 @@ audiolib and `rauc status` show that the system is modified. Such changes
 live only in that slot: the next bundle doesn't carry them, by design.
 `audioone-dev ro` remounts read-only again.
 
-## Migration (one-time reflash)
+## Migration (one-time)
 
-1. Copy off the board:
+1. Copy off the board to `~/.config/audioone/board/` on the PC:
    - `/etc/ssh/ssh_host_*`, so the host key doesn't change;
    - `~petalinux/.ssh/authorized_keys`;
    - `~petalinux/bringup` (the test scripts) and anything else in `/home`
      worth keeping (86 MB).
-2. Build the `.wic` image (slot A filled, slot B empty, `/data` with the
-   saved keys and home), and write it to the card on the PC (bmaptool). The
-   user moves the card.
-3. First boot from slot A; check boot, audio, mark-good.
-4. Install the first bundle: it fills slot B and proves the update path.
-   Then the tests below.
+2. Still booted from SD as today: write the new BOOT.BIN, the boot script
+   and the recovery image to QSPI, and read them back. Nothing changes yet,
+   because the jumper still selects SD.
+3. Power off, move the boot-mode jumper to QSPI, hold K1 at power-on: the
+   board comes up in recovery from QSPI. This is the test of QSPI boot and
+   of recovery; if it fails, the jumper goes back to SD and the board is as
+   before.
+4. `tools/ab-update.sh --recover BUNDLE` repartitions the card, fills both
+   slots and `/data`, and reboots into slot A. No card reader needed.
+5. Check boot, audio and mark-good, then run the tests below.
 
 ## Acceptance tests
 
@@ -194,16 +271,29 @@ live only in that slot: the next bundle doesn't carry them, by design.
 7. `/data` survives an update: SSH host key unchanged, ALSA state and home
    kept.
 8. Install before time sync (clock still in 2018): accepted.
+9. Board powered on with no SD card: boots into recovery.
+10. K1 held at power-on: recovery; a blank card is rebuilt with `--recover`
+    and boots.
+11. Both slots broken: after 3 tries each, recovery.
+12. Power cut while the environment is written (a boot counter): the next
+    boot reads the other copy.
 
 ## Risks and open points
 
-- **BOOT.BIN and boot.scr are single copies.** A bad one means taking the
-  card out. They change rarely; update them by hand from the PC, never from
-  a bundle.
-- **QSPI environment:** confirm `mtd2`'s offset and size in U-Boot's
-  config, and that nothing else uses that area.
-- **U-Boot env redundancy:** needs `CONFIG_SYS_REDUNDAND_ENVIRONMENT` and
-  matching offsets in `fw_env.config`.
+- **BOOT.BIN in QSPI is a single copy.** A bad write means the SD jumper
+  fallback. It changes rarely and is written by hand and read back, never
+  from a bundle.
+- **The recovery image is a single copy too.** An interrupted write leaves
+  no recovery until it is rewritten from a running slot; the slots still
+  boot. (A fallback copy doesn't fit in 16 MB.)
+- **Boot-mode jumper:** confirm which jumper selects QSPI on this Z-turn
+  revision, and that QSPI boot works with the IO cape fitted.
+- **U-Boot for QSPI boot:** `CONFIG_ENV_IS_IN_SPI_FLASH`,
+  `CONFIG_SYS_REDUNDAND_ENVIRONMENT`, the offsets above in U-Boot and in
+  `fw_env.config`, and the boot script's offset (`CONFIG_BOOT_SCRIPT_OFFSET`,
+  0x9C0000 today).
+- **QSPI wear:** only the environment is written regularly, a few times
+  per boot, alternating between two blocks (NOR flash, 100k erase cycles).
 - **SD card wear:** with the root read-only, only `/data` and the rare
   install write to the card.
 - **Bundle install time:** about 3 GB written to the SD per update (the

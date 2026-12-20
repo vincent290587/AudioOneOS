@@ -29,7 +29,7 @@ LCD version is on branch `fpga-overlay`. Plan and status:
 | `tools/noboard-dtbo.sh` | Makes the overlay variant for a board without the audio board |
 | `tools/make-dop-test.c` | Writes a DSD64 test tone as a DoP WAV (DSD over PCM), to see whether the amplifier decodes DoP |
 | `tools/build-librespot.sh` | Cross-builds librespot with a rustup toolchain (`tools/librespot-patches`) |
-| `docs/ab-update-spec.md` | Specification (not implemented yet) of A/B updates with RAUC and a read-only root |
+| `docs/ab-update-spec.md` | Specification (not implemented yet) of A/B updates with RAUC, a read-only root, QSPI boot and a QSPI recovery system |
 
 Board peripherals in the base tree: Ethernet (GEM0), USB host (ULPI), SD,
 QSPI flash (W25Q128), PS I2C0 (LM75 temperature, ADXL345 accelerometer), user
@@ -622,5 +622,6 @@ Updating a card from `images/linux/`: copy `BOOT.BIN`, `boot.scr` and
 `rootfs.tar.gz` into it. The rootfs is what carries the overlay firmware and
 `fpgautil`, so both partitions have to come from the same build.
 
-Planned: a read-only root with A/B slots and signed RAUC updates over SSH,
-which changes this layout (`docs/ab-update-spec.md`).
+Planned: boot firmware and a recovery system in QSPI, and on the card only
+two read-only A/B system slots and a data partition, with signed RAUC updates
+over SSH (`docs/ab-update-spec.md`).
