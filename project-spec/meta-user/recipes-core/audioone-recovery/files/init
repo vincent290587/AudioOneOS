@@ -1,7 +1,7 @@
 #!/bin/sh
 # AudioOne recovery system (docs/ab-update-spec.md): runs from QSPI with an
-# initramfs, needs neither the SD card nor the PL. Brings up the network and
-# SSH; the PC's tools/ab-update.sh --recover does the rest. Never touches
+# initramfs, needs neither the SD card nor the PL. Brings up SSH and the
+# network; the PC's tools/ab-update.sh --recover does the rest. Never touches
 # the SD card by itself.
 
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
@@ -9,12 +9,14 @@ export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
-mkdir -p /dev/pts /run /tmp /var/run
+mkdir -p /dev/pts /run /tmp /var/run /var/log
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /run
 mount -t tmpfs tmpfs /tmp
 
-echo "AudioOne recovery: $(sed -n 's/.*audioone.recovery=\([^ ]*\).*/\1/p' /proc/cmdline)" > /dev/kmsg
+say() { echo "audioone-recovery: $*" > /dev/kmsg; }
+why=$(sed -n 's/.*audioone\.recovery=\([^ ]*\).*/\1/p' /proc/cmdline)
+say "started (${why:-?})"
 
 # visible sign: usr-led1 blinks
 for l in /sys/class/leds/usr-led1; do
@@ -25,17 +27,23 @@ done
 
 hostname AudioOne-recovery
 ip link set lo up
-# every Ethernet interface; DHCP in the background, retrying
-for i in $(ls /sys/class/net); do
-	[ "$i" = lo ] && continue
-	ip link set "$i" up
-	udhcpc -b -i "$i" -S -s /usr/share/udhcpc/default.script >/dev/null 2>&1
-done
 
+# SSH first (host keys made on the first connection, in RAM)
 mkdir -p /etc/dropbear
-dropbear -R -E 2>/dev/null
+dropbear -R -E 2>/dev/null && say "dropbear started"
+
+# DHCP on the Ethernet interfaces only (type 1; not can0), in the background
+for d in /sys/class/net/*; do
+	i=${d##*/}
+	[ "$(cat $d/type 2>/dev/null)" = 1 ] || continue
+	ip link set "$i" up
+	udhcpc -b -i "$i" -t 10 -T 3 -s /usr/share/udhcpc/default.script \
+		>/dev/null 2>&1 </dev/null &
+	say "DHCP on $i"
+done
 
 # the console: a shell, again and again
 while true; do
-	setsid cttyhack sh -l
+	setsid sh -c 'exec sh -l </dev/ttyPS0 >/dev/ttyPS0 2>&1'
+	sleep 1
 done

@@ -11,8 +11,10 @@ setenv daddr 0x01f00000
 setenv faddr 0x10000000
 setenv cons "console=ttyPS0,115200 earlycon"
 
-# boot the recovery FIT from QSPI; ${why} says why
-setenv boot_recovery 'echo "AudioOne: recovery (${why})"; sf probe 0 0 0 && sf read ${faddr} ${recovery_off} 0x1000 && fdt addr ${faddr} && fdt header get fitsize totalsize && sf read ${faddr} ${recovery_off} ${fitsize} && setenv bootargs "${cons} audioone.recovery=${why}" && bootm ${faddr}; echo "AudioOne: no recovery image"'
+# boot the recovery FIT from QSPI; ${why} says why. Recovery runs no
+# watchdog daemon: stop the Zynq SWDT (key 0xABC, WDEN 0), which a reboot
+# from Linux can leave running.
+setenv boot_recovery 'echo "AudioOne: recovery (${why})"; mw.l 0xf8005000 0x00abc000; sf probe 0 0 0 && sf read ${faddr} ${recovery_off} 0x1000 && fdt addr ${faddr} && fdt header get fitsize totalsize && sf read ${faddr} ${recovery_off} ${fitsize} && setenv bootargs "${cons} audioone.recovery=${why}" && bootm ${faddr}; echo "AudioOne: no recovery image"'
 
 test -n "${BOOT_ORDER}" || setenv BOOT_ORDER "A B"
 test -n "${BOOT_A_LEFT}" || setenv BOOT_A_LEFT 3
@@ -60,5 +62,5 @@ done
 setenv BOOT_A_LEFT 3
 setenv BOOT_B_LEFT 3
 saveenv
-setenv why "no bootable slot"
+setenv why no-slot
 run boot_recovery
