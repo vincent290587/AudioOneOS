@@ -4,8 +4,11 @@
 # stays on the PC (docs/ab-update-spec.md); without it the build warns and
 # keeps PetaLinux's default.
 AUDIOONE_PASSWD_HASH_FILE ?= "${@os.path.expanduser('~/.config/audioone/board/petalinux.hash')}"
-do_rootfs[file-checksums] += "${AUDIOONE_PASSWD_HASH_FILE}:True"
-ROOTFS_POSTPROCESS_COMMAND += "audioone_petalinux_password"
+# After do_rootfs: PetaLinux's own user setup (extrausers' set_user_group,
+# "useradd -p '' petalinux; passwd-expire petalinux") runs late in do_rootfs
+# and would undo this.
+do_image[file-checksums] += "${AUDIOONE_PASSWD_HASH_FILE}:True"
+IMAGE_PREPROCESS_COMMAND:append = " audioone_petalinux_password"
 
 python audioone_petalinux_password () {
     import os, time
@@ -14,16 +17,20 @@ python audioone_petalinux_password () {
         bb.warn("%s missing: petalinux keeps PetaLinux's expired password, "
                 "which a read-only root can't change" % path)
         return
-    h = open(path).read().strip()
+    with open(path) as f:
+        h = f.read().strip()
     if not h.startswith('$') or ':' in h:
         bb.fatal("%s doesn't look like a crypt(3) hash" % path)
     shadow = os.path.join(d.getVar('IMAGE_ROOTFS'), 'etc/shadow')
     days = str(int(time.time() // 86400))
     out = []
-    for line in open(shadow).read().splitlines():
+    with open(shadow) as f:
+        lines = f.read().splitlines()
+    for line in lines:
         f = line.split(':')
         if f[0] == 'petalinux':
             f[1], f[2] = h, days
         out.append(':'.join(f))
-    open(shadow, 'w').write('\n'.join(out) + '\n')
+    with open(shadow, 'w') as f:
+        f.write('\n'.join(out) + '\n')
 }
