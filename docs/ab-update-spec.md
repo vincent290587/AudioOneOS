@@ -296,8 +296,16 @@ live only in that slot: the next bundle doesn't carry them, by design.
 - **The recovery image is a single copy too.** An interrupted write leaves
   no recovery until it is rewritten from a running slot; the slots still
   boot. (A fallback copy doesn't fit in 16 MB.)
-- **Boot-mode jumper:** confirm which jumper selects QSPI on this Z-turn
-  revision, and that QSPI boot works with the IO cape fitted.
+- **Boot-mode jumpers (checked 2026-12-20):** JP1 and JP2 both closed =
+  QSPI; the factory setting boots from SD. The Zynq samples the boot-mode
+  pins at power-on reset only: after moving a jumper, cut the power; the
+  reset button keeps the old mode. `devmem 0xF800025C` reads 1 for QSPI,
+  5 for SD. QSPI boot works with the IO cape fitted.
+- **U-Boot environment written from Linux:** never create it from a blank
+  flash with `fw_setenv` (libubootenv's default env lacks what U-Boot sets
+  at run time: `scriptaddr`, `script_offset_f`, QSPI-first `boot_targets`;
+  the board stops at the U-Boot prompt). Blank is fine: U-Boot starts on
+  its built-in default and the boot script's own defaults.
 - **U-Boot for QSPI boot:** `CONFIG_ENV_IS_IN_SPI_FLASH`,
   `CONFIG_SYS_REDUNDAND_ENVIRONMENT`, the offsets above in U-Boot and in
   `fw_env.config`, and the boot script's offset (`CONFIG_BOOT_SCRIPT_OFFSET`,
