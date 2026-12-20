@@ -20,6 +20,7 @@ import logging.handlers
 import os
 import re
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -30,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CONF = "/etc/audiolib.conf"
 PAGE = os.environ.get("AUDIOLIB_PAGE", "/usr/share/audiolib/index.html")
+STATUS_PAGE = os.path.join(os.path.dirname(PAGE), "status.html")
 CD = "urn:schemas-upnp-org:service:ContentDirectory:1"
 AVT = "urn:schemas-upnp-org:service:AVTransport:1"
 NS = {"d": "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/",
@@ -495,6 +497,94 @@ def output_status():
             "tx": tx, "upnp_in": upnp}
 
 
+# -------------------------------------------------------------- system ---
+
+SERVICES = [("audiohub", "/run/audiohub.pid"), ("spdifmon", "/run/spdifmon.pid"),
+            ("shairport-sync", "/run/shairport-sync.pid"),
+            ("nowplaying", "/run/nowplaying.pid"), ("gmediarender", None)]
+_rauc = {"at": 0.0, "slots": []}
+
+
+def pid_alive(pidfile, name):
+    if pidfile:
+        pid = read(pidfile).strip()
+        return bool(pid) and os.path.isdir(f"/proc/{pid}")
+    for d in os.listdir("/proc"):
+        if d.isdigit() and read(f"/proc/{d}/comm").strip() == name:
+            return True
+    return False
+
+
+def rauc_slots():
+    """The A/B slots from `rauc status` (cached for 15 s: it goes over D-Bus)."""
+    if time.monotonic() - _rauc["at"] < 15:
+        return _rauc["slots"]
+    try:
+        out = subprocess.run(["rauc", "status", "--detailed", "--output-format=shell"],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    v = {}
+    for line in out.splitlines():
+        k, _, val = line.partition("=")
+        v[k] = val.strip("'")
+    slots, i = [], 1
+    while f"RAUC_SLOT_BOOTNAME_{i}" in v:
+        g = lambda key: v.get(f"RAUC_SLOT_{key}_{i}", "")
+        slots.append({"bootname": g("BOOTNAME"), "device": g("DEVICE"),
+                      "state": g("STATE"), "boot_status": g("BOOT_STATUS"),
+                      "version": g("STATUS_BUNDLE_VERSION"),
+                      "installed": g("STATUS_INSTALLED_TIMESTAMP"),
+                      "installs": g("STATUS_INSTALLED_COUNT")})
+        i += 1
+    slots.sort(key=lambda x: x["bootname"])
+    _rauc.update(at=time.monotonic(), slots=slots)
+    return slots
+
+
+def system_status():
+    """Board health for the status page: system, A/B slots, services."""
+    up = float((read("/proc/uptime").split() or ["0"])[0])
+    mem = dict((l.split(":")[0], int(l.split()[1])) for l in read("/proc/meminfo").splitlines()
+               if l.split(":")[0] in ("MemTotal", "MemAvailable"))
+    temp = None
+    x = "/sys/bus/iio/devices/iio:device0/in_temp0_"
+    try:
+        temp = round((int(read(x + "raw")) + int(read(x + "offset"))) * float(read(x + "scale")) / 1000, 1)
+    except ValueError:
+        pass
+    data = None
+    try:
+        st = os.statvfs("/data")
+        data = {"total": st.f_blocks * st.f_frsize,
+                "used": (st.f_blocks - st.f_bfree) * st.f_frsize,
+                "free": st.f_bavail * st.f_frsize}
+    except OSError:
+        pass
+    cmd = read("/proc/cmdline")
+    m = re.search(r"rauc\.slot=(\w+)", cmd)
+    try:
+        hub = json.loads(read("/run/audiohub.json") or "{}")
+    except ValueError:
+        hub = {}
+    fb = read("/sys/class/graphics/fb0/name").strip()
+    return {
+        "hostname": socket.gethostname(), "kernel": os.uname().release,
+        "uptime": int(up), "load": read("/proc/loadavg").split()[:3],
+        "temp_c": temp, "mem": {"total": mem.get("MemTotal", 0) * 1024,
+                                "available": mem.get("MemAvailable", 0) * 1024},
+        "data": data,
+        "slot": m.group(1) if m else None,
+        "recovery": "audioone.recovery" in cmd,
+        "health": read("/run/audioone-mark-good").strip() or None,
+        "slots": rauc_slots(),
+        "services": {n: pid_alive(p, n) for n, p in SERVICES},
+        "sources": hub.get("sources", {}),
+        "display": {"driver": fb, "size": read("/sys/class/graphics/fb0/virtual_size").strip()}
+                   if fb else None,
+    }
+
+
 # ---------------------------------------------------------------- HTTP ---
 
 class Handler(BaseHTTPRequestHandler):
@@ -521,6 +611,11 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 with open(self.server.page, "rb") as f:
                     return self.send(200, f.read(), "text/html; charset=utf-8")
+            if u.path in ("/status", "/status.html"):
+                with open(STATUS_PAGE, "rb") as f:
+                    return self.send(200, f.read(), "text/html; charset=utf-8")
+            if u.path == "/api/system":
+                return self.send(200, system_status())
             if u.path == "/api/browse":
                 r = lib.browse(q.get("id", "1"), int(q.get("start", 0)))
                 return self.send(200, strip(r))

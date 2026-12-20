@@ -8,6 +8,7 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 
 SRC_URI = "file://audiolib \
            file://index.html \
+           file://status.html \
            file://audiolib.conf \
            file://audiolib.init \
           "
@@ -24,6 +25,7 @@ do_install() {
     install -d ${D}${bindir} ${D}${sysconfdir}/init.d ${D}${datadir}/audiolib
     install -m 0755 ${S}/audiolib ${D}${bindir}/audiolib
     install -m 0644 ${S}/index.html ${D}${datadir}/audiolib/index.html
+    install -m 0644 ${S}/status.html ${D}${datadir}/audiolib/status.html
     install -m 0644 ${S}/audiolib.conf ${D}${sysconfdir}/audiolib.conf
     install -m 0755 ${S}/audiolib.init ${D}${sysconfdir}/init.d/audiolib
 }
