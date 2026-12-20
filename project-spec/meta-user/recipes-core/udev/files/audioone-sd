@@ -1,0 +1,4 @@
+# AudioOne: the SD card is RAUC's (slots A/B) and /data's, mounted by
+# the kernel (root) and audioone-data; never auto-mount it: RAUC refuses
+# to write a mounted slot.
+/dev/mmcblk0p*
