@@ -408,8 +408,18 @@ Checked on the board (2026-12-20, audio_fpga with `spdif_mon`):
   retries), the RX holding the other clock family, and a 2:53 16/44.1 FLAC
   from the media server: every one bit-perfect, first sample to last.
   Stop releases the device.
-  The channel status the TX sends is all zero (consumer, 44.1 kHz) at
-  every rate: the TX is built without its channel-status registers.
+  The channel status the TX sent was all zero (consumer, 44.1 kHz, no word
+  length) at every rate. Fixed by kernel patch
+  `0006-xlnx_formatter_pcm-real-channel-status.patch`: the TX core has no
+  channel-status registers (CSTATUS_REG = 0), but the audio formatter
+  inserts the C bits when it builds AES3 from PCM, from its CH_STS
+  registers, which it latches when the DMA starts. The driver now writes
+  consumer status there in hw_params: PCM, copying permitted, general
+  category, the stream's rate, and word length 16 (S16_LE) or 24 (S24_LE;
+  gmrender always plays S24, so 16-bit tracks are announced as 24-bit words,
+  whose low 8 bits are zero). spdifmon decodes it (`announced`: rate,
+  bits, audio) and sets `announced_ok` when the announced rate is the
+  measured one; the web page flags a mismatch.
 
 ## DSD (DoP)
 
@@ -461,6 +471,7 @@ Other paths, for reference:
   `PCM Notify` on (audiohub sets it), the loopback's playback side may
   change rate and format while the capture side stays open; without it,
   every track was resampled to the first one's rate.
+  (Since then gmrender plays to the TX directly; see Audio routing.)
 - S/PDIF in: the PL bypass copies I_SPDIF to O_SPDIF.
 - USB: the USB interface's own S/PDIF output is I_SPDIF (H1 pin 1), so
   USB audio takes the PL bypass and is bit-perfect at every rate (checked

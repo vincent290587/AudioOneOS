@@ -2,7 +2,7 @@ SUMMARY = "Web page to browse a UPnP media server and play it on AudioOne"
 DESCRIPTION = "Lists the music library of one UPnP media server (MiniDLNA) \
 and plays tracks through the board's UPnP renderer, showing the track's \
 rate next to the S/PDIF output rate."
-PR = "r1"
+PR = "r2"
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 

@@ -306,7 +306,10 @@ async function status() {
   const m = s.monitor || {};
   if (m.locked && (playing || o.source)) {
     chain += (chain ? " · " : "") + `<span class="k">Wire</span> ${m.rate ? m.rate.toFixed(2) + " Hz" : "?"}` +
-      (m.dop ? " · DoP" : m.bits ? ` · ${m.bits}-bit` : "");
+      (m.dop ? " · DoP" : m.bits ? ` · ${m.bits}-bit` : "") +
+      // the channel status tells the DAC another rate than it gets
+      (m.announced_ok === false && m.announced && m.announced.rate
+        ? ` <span class="bad">announced as ${khz(m.announced.rate)}</span>` : "");
     const v = m.track || {}, last = m.last || {};
     if (o.source === "upnp" && t && v.title === t.title) {
       if (v.state === "verified") chain += ' <span class="ok">✓ bit-perfect, verified against the file</span>';

@@ -371,6 +371,23 @@ class Verifier:
 
 # ------------------------------------------------------------- daemon ---
 
+CS_FS = {0x0: 44100, 0x2: 48000, 0x3: 32000, 0x8: 88200, 0xA: 96000,
+         0xC: 176400, 0xE: 192000}
+CS_WORDLEN = {  # byte 4 bits 0-3: max-24 flag (bit 0) and length code
+    0x2: 16, 0x3: 20, 0xB: 24, 0x5: 18, 0x9: 17, 0x4: 19, 0xD: 21, 0x6: 22,
+    0xA: 23}
+
+
+def cs_decode(cs):
+    """What consumer channel status (IEC 60958-3) announces: rate, word
+    length, and whether the samples are audio. None for professional."""
+    if cs & 1:
+        return None
+    return {"rate": CS_FS.get(cs >> 24 & 0xF),
+            "bits": CS_WORDLEN.get(cs >> 32 & 0xF),
+            "audio": not cs & 2}
+
+
 def summary(mon, snaps):
     """snaps: the last few seconds of full snapshots."""
     s = snaps[-1]
@@ -394,6 +411,12 @@ def summary(mon, snaps):
     out["peak_dbfs"] = [dbfs(max(x["peak"][c] for x in last)) for c in (0, 1)]
     if s["cs_ok"]:
         out["channel_status"] = " ".join("%02x" % (s["cs"] >> 8 * i & 0xFF) for i in range(5))
+        a = cs_decode(s["cs"])
+        if a is not None:
+            out["announced"] = a
+            # the receiver is told the rate it gets
+            if out.get("nominal") and a["rate"]:
+                out["announced_ok"] = a["rate"] == out["nominal"]
     return out
 
 

@@ -1,0 +1,97 @@
+From 3e58121583fd54ca80a3586587cedb83d3991e81 Mon Sep 17 00:00:00 2001
+From: Vincent Golle
+Date: Sun, 20 Dec 2026 13:27:28 +0100
+Subject: [PATCH] ASoC: xlnx_formatter_pcm: send the real channel status on
+ S/PDIF playback
+
+The formatter builds the AES stream from PCM (MM2S, PCM to AES) with the
+channel status in its CH_STS registers, which nothing wrote: receivers were
+told consumer PCM at 44.1 kHz with no word length, whatever the rate.
+Write consumer channel status with the stream's rate and word length in
+hw_params; the formatter latches it when the DMA starts.
+---
+ sound/soc/xilinx/xlnx_formatter_pcm.c | 61 +++++++++++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/sound/soc/xilinx/xlnx_formatter_pcm.c b/sound/soc/xilinx/xlnx_formatter_pcm.c
+index d75716467673..722d44752852 100644
+--- a/sound/soc/xilinx/xlnx_formatter_pcm.c
++++ b/sound/soc/xilinx/xlnx_formatter_pcm.c
+@@ -472,6 +472,63 @@ xlnx_formatter_pcm_pointer(struct snd_soc_component *component,
+ 	return bytes_to_frames(runtime, pos);
+ }
+ 
++/*
++ * IEC 60958-3 consumer channel status for the AES stream the formatter
++ * builds from PCM (MM2S, PCM to AES): PCM audio, copying permitted, general
++ * category, the stream's sample rate and word length. The formatter latches
++ * these registers when the DMA starts; without them the receiver is told
++ * 44.1 kHz and no word length whatever is played.
++ */
++static void xlnx_formatter_set_ch_sts(void __iomem *mmio, unsigned int rate,
++				      unsigned int width)
++{
++	u32 fs, cs0, cs1;
++	int i;
++
++	switch (rate) {
++	case 32000:
++		fs = IEC958_AES3_CON_FS_32000;
++		break;
++	case 44100:
++		fs = IEC958_AES3_CON_FS_44100;
++		break;
++	case 48000:
++		fs = IEC958_AES3_CON_FS_48000;
++		break;
++	case 88200:
++		fs = IEC958_AES3_CON_FS_88200;
++		break;
++	case 96000:
++		fs = IEC958_AES3_CON_FS_96000;
++		break;
++	case 176400:
++		fs = IEC958_AES3_CON_FS_176400;
++		break;
++	case 192000:
++		fs = IEC958_AES3_CON_FS_192000;
++		break;
++	default:
++		fs = IEC958_AES3_CON_FS_NOTID;
++		break;
++	}
++
++	cs0 = IEC958_AES0_CON_NOT_COPYRIGHT |
++	      IEC958_AES1_CON_GENERAL << 8 |
++	      fs << 24;
++	if (width == 16)
++		cs1 = IEC958_AES4_CON_WORDLEN_20_16;
++	else if (width >= 24)
++		cs1 = IEC958_AES4_CON_MAX_WORDLEN_24 |
++		      IEC958_AES4_CON_WORDLEN_24_20;
++	else
++		cs1 = 0;
++
++	iowrite32(cs0, mmio + XLNX_AUD_CH_STS_START);
++	iowrite32(cs1, mmio + XLNX_AUD_CH_STS_START + 4);
++	for (i = 2; i < 6; i++)
++		iowrite32(0, mmio + XLNX_AUD_CH_STS_START + 4 * i);
++}
++
+ static int xlnx_formatter_pcm_hw_params(struct snd_soc_component *component,
+ 					struct snd_pcm_substream *substream,
+ 					struct snd_pcm_hw_params *params)
+@@ -576,6 +633,10 @@ static int xlnx_formatter_pcm_hw_params(struct snd_soc_component *component,
+ 		prv = snd_soc_card_get_drvdata(rtd->card);
+ 		iowrite32(prv->mclk_ratio,
+ 			  stream_data->mmio + XLNX_AUD_FS_MULTIPLIER);
++		if (stream_data->xfer_mode == PCM_TO_AES)
++			xlnx_formatter_set_ch_sts(stream_data->mmio,
++						  params_rate(params),
++						  bits_per_sample);
+ 	}
+ 
+ 	return 0;
+-- 
+2.43.0
+
