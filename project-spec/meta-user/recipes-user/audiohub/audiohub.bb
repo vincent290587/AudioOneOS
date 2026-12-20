@@ -28,4 +28,4 @@ do_install() {
 CONFFILES:${PN} = "${sysconfdir}/audiohub.conf"
 RDEPENDS:${PN} = "python3-core python3-json python3-logging python3-io \
                   python3-gpiod alsa-utils-alsaloop alsa-utils-aplay \
-                  fpga-manager-script"
+                  fpga-manager-script dtc"

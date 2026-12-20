@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Now-playing screen for AudioOne: an ILI9341 320x240 SPI TFT with an
-XPT2046 touch controller on the IO cape's J6.
-
-Shows the source, the album art, the title/artist/album, a progress bar and
-touch controls (previous, play/pause, next). The kernel drives the panel
-(tinydrm ili9341, /dev/fb0) and the touch controller (ads7846, an evdev
-input device); this program only draws into the framebuffer and reads
-touches.
+"""Now-playing screen for AudioOne: an SPI TFT on the IO cape's J6, either
+  - an ILI9341 320x240 with an XPT2046 touch controller: art, texts,
+    progress bar and touch controls (previous, play/pause, next), or
+  - an ST7789V3 240x240 without touch: a square layout, no controls.
+The layout follows the framebuffer's size. The kernel drives the panel
+(/dev/fb0) and the touch controller (ads7846, an evdev input device); this
+program only draws into the framebuffer and reads touches.
 
 Sources of information:
   audiolib  /api/status: transport state, position, track, radio, and the
@@ -25,6 +24,7 @@ Sources of information:
                                               local conf (/data/etc/nowplaying.conf)
   nowplaying --png out.png [--api URL] [--status FILE] [--once]
                                               render to a PNG instead (preview)
+  nowplaying --png out.png --size 240x240 ...  preview of the square layout
 """
 import argparse
 import base64
@@ -86,13 +86,33 @@ class Fonts:
         self.big = font("b", 30)
 
 
-# Layout. The art and text sit above the progress bar; the controls are a
-# 48 px row at the bottom, split in three equal touch zones.
+# Layout, set by geometry() from the panel's size.
+#   320x240 (ILI9341, touch): the art and texts sit above the progress bar;
+#     the controls are a 48 px row at the bottom, three equal touch zones.
+#   240x240 (ST7789, no touch): title and artist beside a smaller art, the
+#     album and the badge below it, the progress bar at the bottom.
 ART = (8, 28, 144)                 # x, y, size
 TEXT_X = ART[0] + ART[2] + 10
 BAR_Y = 182
-CTRL_Y = 196
+CTRL_Y = 196                       # None: no controls (no touch)
 ZONES = [(0, "prev"), (W // 3, "play"), (2 * W // 3, "next")]
+SQUARE = False
+
+
+def geometry(w, h):
+    global W, H, ART, TEXT_X, BAR_Y, CTRL_Y, ZONES, SQUARE
+    W, H = w, h
+    SQUARE = w < 300
+    if SQUARE:
+        ART = (8, 28, 96)
+        BAR_Y = H - 16
+        CTRL_Y = None
+    else:
+        ART = (8, 28, 144)
+        BAR_Y = 182
+        CTRL_Y = 196
+    TEXT_X = ART[0] + ART[2] + 10
+    ZONES = [(0, "prev"), (W // 3, "play"), (2 * W // 3, "next")]
 
 
 def hms(s):
@@ -172,8 +192,9 @@ class Framebuffer:
         self.prev = None
         log.info("framebuffer %dx%d, %d bpp, stride %d", self.w, self.h,
                  self.bpp, self.stride)
-        if (self.w, self.h) != (W, H):
-            log.warning("expected %dx%d: check the panel rotation in the DT", W, H)
+        if (self.w, self.h) not in ((320, 240), (240, 240)):
+            log.warning("unexpected %dx%d: check the panel rotation in the DT",
+                        self.w, self.h)
 
     def pack(self, img):
         if self.bpp == 16:
@@ -714,24 +735,30 @@ class Renderer:
     def texts(self, d, v):
         width = W - TEXT_X - 8
         y = ART[1] - 2
-        for line in wrap(d, v.get("title"), self.f.title, width, 3):
+        art_bottom = ART[1] + ART[2]
+        for line in wrap(d, v.get("title"), self.f.title, width, 2 if SQUARE else 3):
             d.text((TEXT_X, y), line, font=self.f.title, fill=TEXT)
             y += 22
         y += 4
         for line in wrap(d, v.get("artist"), self.f.artist, width, 2):
+            if SQUARE and y > art_bottom - 17:
+                break
             d.text((TEXT_X, y), line, font=self.f.artist, fill=TEXT)
             y += 19
         y += 2
         badge = v.get("badge")
+        x = TEXT_X
+        if SQUARE:              # the album goes below the art, full width
+            x, y, width = ART[0], art_bottom + 8, W - 2 * ART[0]
         for line in wrap(d, v.get("album"), self.f.album, width, 2):
             if y > BAR_Y - (48 if badge else 30):
                 break
-            d.text((TEXT_X, y), line, font=self.f.album, fill=DIM)
+            d.text((x, y), line, font=self.f.album, fill=DIM)
             y += 17
         if badge:
             text, col, icon = badge
             by = BAR_Y - 24
-            cx, cy = TEXT_X + 5, by + 7
+            cx, cy = x + 5, by + 7
             if icon == "tick":
                 d.line([(cx - 4, cy), (cx - 1, cy + 3), (cx + 5, cy - 4)], fill=col, width=2)
             elif icon == "cross":
@@ -739,7 +766,7 @@ class Renderer:
                 d.line([(cx - 4, cy + 4), (cx + 4, cy - 4)], fill=col, width=2)
             else:
                 d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=col)
-            d.text((TEXT_X + 14, by), text, font=self.f.small, fill=col)
+            d.text((x + 14, by), text, font=self.f.small, fill=col)
 
     def progress(self, d, v):
         x0, x1, y = 8, W - 8, BAR_Y
@@ -768,6 +795,8 @@ class Renderer:
             d.ellipse((px - 5, y - 5, px + 5, y + 5), fill=TEXT)
 
     def controls(self, d, v, pressed):
+        if CTRL_Y is None:
+            return
         on = v.get("controls")
         col = TEXT if on else FAINT
         cy = CTRL_Y + 22
@@ -852,7 +881,7 @@ class App:
     def tap(self, rx, ry):
         x, y = self.cal.map(rx, ry)
         log.debug("tap raw %d,%d -> %d,%d", rx, ry, x, y)
-        if y < CTRL_Y - 8:
+        if CTRL_Y is None or y < CTRL_Y - 8:
             return
         name = [n for zx, n in ZONES if x >= zx][-1]
         self.pressed, self.pressed_until = name, time.monotonic() + 0.25
@@ -976,6 +1005,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--conf", default=CONF)
     ap.add_argument("--png", help="render to this PNG instead of the framebuffer")
+    ap.add_argument("--size", default="320x240", help="panel size for --png (WxH)")
     ap.add_argument("--api", help="audiolib base URL (default from the conf)")
     ap.add_argument("--status", help="read the status from this JSON file")
     ap.add_argument("--once", action="store_true", help="draw one frame and exit")
@@ -1008,11 +1038,16 @@ def main():
         if a.conf == CONF and os.path.isdir("/data"):
             os.makedirs(os.path.dirname(LOCAL_CONF), exist_ok=True)
             local = LOCAL_CONF
-        calibrate(conf, local, Framebuffer(conf["display"]["fb"]))
+        fb = Framebuffer(conf["display"]["fb"])
+        geometry(fb.w, fb.h)
+        if CTRL_Y is None:
+            sys.exit("this panel has no touch controller: nothing to calibrate")
+        calibrate(conf, local, fb)
         return
 
     if a.png:
         out = PngOut(a.png)
+        geometry(*(int(n) for n in a.size.split("x")))
     else:
         while True:
             try:
@@ -1021,6 +1056,7 @@ def main():
             except OSError as e:
                 log.info("%s: %s; retrying in 10 s", conf["display"]["fb"], e)
                 time.sleep(10)
+        geometry(out.w, out.h)
 
     model = Model(a.api or conf["api"]["url"], a.status)
     model.poll()
@@ -1031,7 +1067,7 @@ def main():
         air = AirPlayMeta(conf["airplay"]["pipe"])
         air.start()
     app = App(conf, out, model, air)
-    if not a.png:
+    if not a.png and CTRL_Y is not None:
         Touch(conf["touch"], app.tap).start()
     app.loop(once=a.once)
 

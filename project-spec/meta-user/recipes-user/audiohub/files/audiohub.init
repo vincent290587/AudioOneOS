@@ -15,11 +15,33 @@ FW=/lib/firmware/xilinx/audio-fpga
 [ -f /data/firmware/audio-fpga/audio-fpga.bin ] && FW=/data/firmware/audio-fpga
 BIN=$FW/audio-fpga.bin
 DTBO=$FW/audio-fpga.dtbo
+# The TFT on J6 (pl-custom.dtsi): st7789 (240x240, no touch), ili9341
+# (320x240 + touch) or none.
+TFT=st7789
 # /etc/default/audiohub or /data/etc/audiohub may set DTBO, e.g. to an
 # overlay with the oscillator rates set to 0 when the audio board isn't
-# fitted (see pl-custom.dtsi).
+# fitted (see pl-custom.dtsi), and TFT.
 [ -r /etc/default/audiohub ] && . /etc/default/audiohub
 [ -r /data/etc/audiohub ] && . /data/etc/audiohub
+
+# enable_tft DTBO: set status "okay" on the nodes of the panel $TFT (both
+# panels are disabled in the overlay; their SPI fragment is found by name)
+enable_tft() {
+	case "$TFT" in
+	st7789) nodes="panel@0" ;;
+	ili9341) nodes="display@0 touchscreen@1" ;;
+	*) return 0 ;;
+	esac
+	for f in $(fdtget -l "$1" /); do
+		fdtget "$1" /$f/__overlay__/panel@0 compatible >/dev/null 2>&1 || continue
+		for n in $nodes; do
+			fdtput -t s "$1" /$f/__overlay__/$n status okay
+		done
+		echo "TFT: $TFT"
+		return 0
+	done
+	echo "TFT: no panel nodes in $1"
+}
 
 # Load the PL design and its overlay unless the S/PDIF card already exists.
 # Not fpgautil: it copies both files into /lib/firmware, read-only here.
@@ -36,7 +58,8 @@ load_fpga() {
 	[ -d /sys/kernel/config/device-tree ] || mount -t configfs configfs /sys/kernel/config
 	mkdir -p /run/audio-fpga
 	ln -sf $BIN /run/audio-fpga/audio-fpga.bin
-	ln -sf $DTBO /run/audio-fpga/audio-fpga.dtbo
+	cp $DTBO /run/audio-fpga/audio-fpga.dtbo
+	enable_tft /run/audio-fpga/audio-fpga.dtbo
 	echo -n /run/audio-fpga > /sys/module/firmware_class/parameters/path
 	echo 0 > /sys/class/fpga_manager/fpga0/flags
 	[ -d $OV ] && rmdir $OV

@@ -153,9 +153,17 @@
 };
 
 /*
- * ILI9341 320x240 SPI TFT with XPT2046 touch on the IO cape's J6, on PS
- * SPI0 routed through EMIO (audio_fpga docs/cape-pins.md):
+ * SPI TFT on the IO cape's J6, on PS SPI0 routed through EMIO (audio_fpga
+ * docs/cape-pins.md):
  *   SS0 TFT CS, SS1 touch CS, EMIO GPIO 54 touch IRQ, 55 D/C, 56 RESET.
+ * Two panels are described, both disabled here: audiohub's init enables
+ * the one set by TFT= (/etc/default/audiohub, /data/etc/audiohub) in its
+ * copy of the overlay before applying it:
+ *   TFT=ili9341  ILI9341 320x240 + XPT2046 touch (display@0, touchscreen@1)
+ *   TFT=st7789   ST7789V3 240x240 IPS, no touch (panel@0), J6 wiring:
+ *                SCL = SCK (1), SDA = MOSI (5), CS (3), DC (6), RES (7),
+ *                VCC 3.3 V, GND; BLK open (pulled up on the module)
+ *   TFT=none     neither
  * SPI0 is enabled here, not in the base DT: its pins only exist once the
  * bitstream is loaded, and the panel driver sends its init sequence at
  * probe. The base DT (and the FSBL) come from an XSA without SPI0, so the
@@ -171,7 +179,9 @@
   #address-cells = <1>;
   #size-cells = <0>;
 
+  /* ILI9341 (tinydrm ili9341) */
   display@0 {
+    status = "disabled";
     compatible = "adafruit,yx240qv29";
     reg = <0>;
     spi-max-frequency = <25000000>;
@@ -181,7 +191,36 @@
     rotation = <90>;
   };
 
+  /* ST7789V3 240x240 (panel-mipi-dbi: the init sequence is the firmware
+   * file "audioone,st7789-240x240.bin", from the nowplaying recipe) */
+  panel@0 {
+    status = "disabled";
+    compatible = "audioone,st7789-240x240", "panel-mipi-dbi-spi";
+    reg = <0>;
+    spi-max-frequency = <25000000>;
+    dc-gpios = <&gpio0 55 0>;
+    reset-gpios = <&gpio0 56 0>;
+    write-only;                   /* no SDO on the module */
+    width-mm = <23>;
+    height-mm = <23>;
+    /* the controller's RAM is 240x320: the panel shows rows 0-239 with
+     * MADCTL 0 (the back porches are the RAM offsets) */
+    panel-timing {
+      hactive = <240>;
+      vactive = <240>;
+      hback-porch = <0>;
+      vback-porch = <0>;
+      clock-frequency = <0>;
+      hfront-porch = <0>;
+      hsync-len = <0>;
+      vfront-porch = <0>;
+      vsync-len = <0>;
+    };
+  };
+
+  /* XPT2046 touch of the ILI9341 module */
   touchscreen@1 {
+    status = "disabled";
     compatible = "ti,tsc2046";
     reg = <1>;
     spi-max-frequency = <2000000>;
