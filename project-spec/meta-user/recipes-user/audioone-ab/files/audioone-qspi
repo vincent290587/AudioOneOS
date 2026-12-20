@@ -79,8 +79,7 @@ def write_block(addr, data):
     with open(dev, "r+b") as f:
         f.seek(rel)
         f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
+        f.flush()       # MTD writes are synchronous; fsync isn't supported
     with open(dev, "rb") as f:
         f.seek(rel)
         if f.read(BLOCK) != data:
@@ -154,8 +153,12 @@ def main():
         sys.exit("nothing written")
     bk = "/data/qspi-backup.bin" if os.path.isdir("/data") \
         else os.path.expanduser("~/qspi-backup.bin")
-    open(bk, "wb").write(img)
-    print(f"backup of the old contents: {bk}")
+    if os.path.exists(bk):
+        # keep the first backup: it has the contents before any write
+        print(f"backup kept: {bk}")
+    else:
+        open(bk, "wb").write(img)
+        print(f"backup of the old contents: {bk}")
     for n, i in enumerate(blocks):
         write_block(i * BLOCK, bytes(new[i * BLOCK:(i + 1) * BLOCK]))
         print(f"\r  {n + 1}/{len(blocks)}", end="", flush=True)
