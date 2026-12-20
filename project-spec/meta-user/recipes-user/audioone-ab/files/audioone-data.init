@@ -1,0 +1,53 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          audioone-data
+# Required-Start:    read-only-rootfs-hook
+# Default-Start:     S
+# Short-Description: mount /data and bind the persistent state over the read-only root
+### END INIT INFO
+# AudioOne A/B (docs/ab-update-spec.md). The root is read-only; what must
+# survive a reboot or an update lives on /data (mmcblk0p3) and is bound over
+# its place here, before anything uses it (rcS S30: after the read-only hook
+# made /var/lib writable in RAM, before urandom, alsa-state and sshd).
+
+DEV=/dev/mmcblk0p3
+DATA=/data
+
+# directories of /var/lib kept on /data; seeded from the image on first use
+VARLIB="alsa chrony urandom dbus"
+
+log() { echo "audioone-data: $*"; logger -t audioone-data "$*" 2>/dev/null; }
+
+bind_dir() {    # bind_dir SRC_ON_DATA TARGET [seed-from-target]
+	src=$1 dst=$2
+	if [ ! -d "$src" ]; then
+		mkdir -p "$src"
+		[ "$3" = seed ] && [ -d "$dst" ] && cp -a "$dst/." "$src/" 2>/dev/null
+	fi
+	mkdir -p "$dst" 2>/dev/null
+	mount --bind "$src" "$dst" || log "cannot bind $src on $dst"
+}
+
+case "$1" in
+start)
+	if ! grep -q " $DATA " /proc/mounts; then
+		[ -b $DEV ] || { log "no $DEV: running without persistent data"; exit 0; }
+		# unclean shutdowns are normal here: replay the journal, fix what's safe
+		e2fsck -p $DEV >/dev/null 2>&1
+		[ $? -ge 4 ] && log "e2fsck: $DEV needs attention"
+		mount -t ext4 -o noatime $DEV $DATA || { log "cannot mount $DEV"; exit 0; }
+	fi
+	for d in $VARLIB; do
+		bind_dir $DATA/var/lib/$d /var/lib/$d seed
+	done
+	# sshd's host keys (read-only root: HostKey /var/run/ssh/...)
+	mkdir -p $DATA/ssh && chmod 700 $DATA/ssh
+	bind_dir $DATA/ssh /run/ssh
+	bind_dir $DATA/home /home seed
+	mkdir -p $DATA/etc $DATA/rauc $DATA/update
+	;;
+stop)
+	sync
+	;;
+esac
+exit 0

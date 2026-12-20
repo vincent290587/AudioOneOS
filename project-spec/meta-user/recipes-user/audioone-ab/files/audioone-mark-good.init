@@ -1,0 +1,78 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          audioone-mark-good
+# Required-Start:    audiohub gmediarenderer spdifmon
+# Default-Start:     2 3 4 5
+# Short-Description: mark the booted A/B slot good once the audio system works
+### END INIT INFO
+# AudioOne A/B (docs/ab-update-spec.md). U-Boot counts down a slot's tries
+# at every boot; this resets them, but only when the audio system is up:
+#   - the S/PDIF sound card exists (the overlay loaded the bitstream)
+#   - audiohub runs and /run/audiohub.json is fresh
+#   - gmrender answers on its UPnP port
+#   - /run/spdifmon.json is fresh
+# If any check still fails after 120 s, the slot is not marked: after its
+# tries U-Boot boots the other slot. Runs in the background so the boot
+# doesn't wait for it.
+
+TIMEOUT=120
+STATE=/run/audioone-mark-good
+
+log() { echo "audioone-mark-good: $*"; logger -t audioone-mark-good "$*" 2>/dev/null; }
+
+fresh() {       # fresh FILE: modified within the last 10 s
+	[ -f "$1" ] && [ $(( $(date +%s) - $(stat -c %Y "$1") )) -le 10 ]
+}
+
+check() {
+	grep -q "xlnx-spdif-snd" /proc/asound/cards || { echo "no S/PDIF sound card"; return 1; }
+	# audiohub is a Python script: pidof can't name it, its pid file can
+	pid=$(cat /run/audiohub.pid 2>/dev/null)
+	[ -n "$pid" ] && [ -d /proc/$pid ] || { echo "audiohub not running"; return 1; }
+	fresh /run/audiohub.json || { echo "/run/audiohub.json not fresh"; return 1; }
+	pidof gmediarender >/dev/null || { echo "gmediarender not running"; return 1; }
+	# gmrender listens on the LAN address only
+	ip=$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+	wget -q -T 3 -O /dev/null "http://${ip:-127.0.0.1}:49494/description.xml" \
+		|| { echo "gmrender doesn't answer"; return 1; }
+	fresh /run/spdifmon.json || { echo "/run/spdifmon.json not fresh"; return 1; }
+	return 0
+}
+
+run() {
+	slot=$(sed -n 's/.*rauc\.slot=\([A-Za-z0-9]*\).*/\1/p' /proc/cmdline)
+	if [ -z "$slot" ]; then
+		log "not booted from an A/B slot: nothing to mark"
+		return
+	fi
+	t=0
+	while [ $t -lt $TIMEOUT ]; do
+		why=$(check) && break
+		sleep 5
+		t=$((t + 5))
+	done
+	if [ $t -ge $TIMEOUT ]; then
+		log "slot $slot NOT marked good after ${TIMEOUT}s: $why"
+		echo "bad: $why" > $STATE
+		return
+	fi
+	if rauc status mark-good >/dev/null 2>&1; then
+		log "slot $slot marked good"
+		echo "good" > $STATE
+	else
+		log "rauc status mark-good failed"
+		echo "bad: rauc mark-good failed" > $STATE
+	fi
+}
+
+case "$1" in
+start)
+	echo "checking" > $STATE
+	run </dev/null >/dev/null 2>&1 &
+	;;
+status)
+	cat $STATE 2>/dev/null || echo "not run"
+	;;
+stop) ;;
+esac
+exit 0

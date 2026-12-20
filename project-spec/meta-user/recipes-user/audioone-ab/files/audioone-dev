@@ -1,0 +1,22 @@
+#!/bin/sh
+# audioone-dev rw|ro|status: developer mode (docs/ab-update-spec.md).
+# rw remounts the running slot read-write for quick experiments (rpm -U ...)
+# and leaves /data/dev-mode as a marker; such changes live only in that slot
+# and the next bundle doesn't carry them. ro puts the slot back read-only.
+MARK=/data/dev-mode
+case "$1" in
+rw)
+	mount -o remount,rw / && date > $MARK && echo "running slot is read-write (developer mode)"
+	;;
+ro)
+	sync; mount -o remount,ro / && echo "running slot is read-only"
+	[ -f $MARK ] && echo "the slot was modified in developer mode on $(cat $MARK)"
+	;;
+status|"")
+	if grep -q " / [^ ]* rw[ ,]" /proc/mounts; then echo "read-write"; else echo "read-only"; fi
+	[ -f $MARK ] && echo "modified in developer mode since $(cat $MARK)"
+	;;
+*)
+	echo "usage: audioone-dev rw|ro|status" >&2; exit 2
+	;;
+esac

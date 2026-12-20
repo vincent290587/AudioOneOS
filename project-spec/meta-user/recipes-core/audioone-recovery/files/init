@@ -1,0 +1,41 @@
+#!/bin/sh
+# AudioOne recovery system (docs/ab-update-spec.md): runs from QSPI with an
+# initramfs, needs neither the SD card nor the PL. Brings up the network and
+# SSH; the PC's tools/ab-update.sh --recover does the rest. Never touches
+# the SD card by itself.
+
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /run /tmp /var/run
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp
+
+echo "AudioOne recovery: $(sed -n 's/.*audioone.recovery=\([^ ]*\).*/\1/p' /proc/cmdline)" > /dev/kmsg
+
+# visible sign: usr-led1 blinks
+for l in /sys/class/leds/usr-led1; do
+	if grep -q heartbeat $l/trigger 2>/dev/null; then echo heartbeat > $l/trigger
+	elif grep -q timer $l/trigger 2>/dev/null; then echo timer > $l/trigger
+	fi
+done
+
+hostname AudioOne-recovery
+ip link set lo up
+# every Ethernet interface; DHCP in the background, retrying
+for i in $(ls /sys/class/net); do
+	[ "$i" = lo ] && continue
+	ip link set "$i" up
+	udhcpc -b -i "$i" -S -s /usr/share/udhcpc/default.script >/dev/null 2>&1
+done
+
+mkdir -p /etc/dropbear
+dropbear -R -E 2>/dev/null
+
+# the console: a shell, again and again
+while true; do
+	setsid cttyhack sh -l
+done

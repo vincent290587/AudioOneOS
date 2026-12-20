@@ -1,6 +1,6 @@
 # A/B updates and a read-only root (specification)
 
-Status: specification only, nothing implemented yet. Decided 2026-12-20:
+Status: being implemented on branch `ab-update` (AudioOne). Decided 2026-12-20:
 A/B with RAUC, one-time reflash accepted, updates delivered over SSH, the
 signing key on the PC only, boot firmware and a recovery system in QSPI.
 
@@ -149,23 +149,27 @@ today.
 A small Linux in QSPI `recovery`, which needs neither the SD card nor the
 PL:
 
-- FIT image: the same kernel as the slots, the board's device tree, and an
-  initramfs (busybox, dropbear SSH with the user's authorized key, RAUC,
-  `sfdisk`, `mke2fs`, `fw_setenv`, `flashcp`). The kernel FIT is 5.4 MB today,
-  which leaves ~7 MB for the xz-compressed initramfs; measure when building.
-- Starts DHCP and SSH, lights the RGB LED (a colour of its own), and shows
-  `RECOVERY` on the TFT if a framebuffer driver fits.
+- FIT image (`audioone-recovery.ub`, recipe `audioone-recovery`): the same
+  kernel as the slots, the board's device tree, and an initramfs
+  (`audioone-recovery-image`: busybox, dropbear SSH with the PC's public
+  key, `sfdisk`, `mke2fs`, `e2fsck`, `fw_setenv`).
+- No RAUC in recovery (it would need glib, OpenSSL and a D-Bus daemon): the
+  PC verifies the bundle's signature with the build's `rauc-native` and
+  sends the root image over SSH.
+- Starts DHCP and SSH and blinks `usr-led1` (a PS LED: the RGB LED and the
+  TFT are behind the PL, which recovery doesn't load).
 - Never touches the SD card by itself.
 
 From the PC, `tools/ab-update.sh --recover BUNDLE`:
 
-1. Partitions the card as in Card layout, after confirming the target
-   (`mmcblk0`, its size and current partitions).
-2. Installs the bundle into slot A and into slot B.
-3. Creates `/data`, restores the SSH host keys and `authorized_keys` that
-   the PC keeps from the last migration or recovery
-   (`~/.config/audioone/board/`).
-4. Sets `BOOT_ORDER=A B` with fresh counters and reboots into slot A.
+1. Verifies the bundle and extracts its root image (on the PC).
+2. Partitions the card as in Card layout, after showing the card and
+   asking for confirmation.
+3. Writes the root image to slot A and to slot B (gzip over SSH), checks
+   both with `e2fsck -n`.
+4. Creates `/data`, restores the SSH host keys and `authorized_keys` that
+   the PC keeps from the migration (`~/.config/audioone/board/`).
+5. Sets `BOOT_ORDER=A B` with fresh counters and reboots into slot A.
 
 Entry: K1 held at power-on, both slots out of tries, or no usable card. The
 recovery image itself is updated with `tools/qspi-recovery.sh IMAGE`, from a
@@ -184,8 +188,9 @@ remounts it, and fstab says `ro`. Runtime writes go elsewhere:
 | ALSA state, random seed, chrony drift, machine-id | `/data/var/lib/...`, bind-mounted over the read-only paths at boot |
 | `/home` | `/data/home` |
 | GStreamer registry | `/run` (`GST_REGISTRY`): rebuilt each boot. Measure the start-up cost; if it matters, `/data/cache/<slot>/` |
-| passwords, users, groups | in the image. Changing a password means a new image (no `/etc` overlay) |
-| configuration (`/etc/audiohub.conf`, `nowplaying.conf`, ...) | in the image. A setting the user changes at runtime (for example the touch calibration) goes to `/data/etc/<name>`, read before the image's copy |
+| passwords, users, groups | in the image. PetaLinux's "change at first login" can't work on a read-only root, so the image carries petalinux's password hash, taken from the board at migration and kept on the PC (`~/.config/audioone/board/petalinux.hash`, class `audioone-users`). Changing a password means a new image (no `/etc` overlay) |
+| sudo rules | in the image (`/etc/sudoers.d/bringup`, the bring-up rule kept permanently) |
+| configuration (`/etc/audiohub.conf`, `nowplaying.conf`, ...) | in the image. A setting made on the board goes to `/data/etc/<name>`, read after the image's copy: so far only the touch calibration (`nowplaying --calibrate`) |
 
 No overlayfs on `/etc`: every writable path is listed above, so an update
 can't be shadowed by a stale copy on `/data`.

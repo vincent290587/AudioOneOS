@@ -21,7 +21,8 @@ Sources of information:
             whether the track was verified bit-perfect against its file.
 
   nowplaying [--conf FILE]                    run on the screen
-  nowplaying --calibrate                      touch calibration, saved to the conf
+  nowplaying --calibrate                      touch calibration, saved to the
+                                              local conf (/data/etc/nowplaying.conf)
   nowplaying --png out.png [--api URL] [--status FILE] [--once]
                                               render to a PNG instead (preview)
 """
@@ -45,6 +46,9 @@ import urllib.request
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 CONF = "/etc/nowplaying.conf"
+# The root is read-only (A/B updates): settings made on the board, like the
+# touch calibration, go here and are read after the image's CONF.
+LOCAL_CONF = "/data/etc/nowplaying.conf"
 W, H = 320, 240
 log = logging.getLogger("nowplaying")
 
@@ -984,7 +988,7 @@ def main():
                     "api": {"url": "http://127.0.0.1:80"},
                     "airplay": {"pipe": "/tmp/shairport-sync-metadata"},
                     "touch": {"device": "auto", "name": "ADS7846"}})
-    conf.read(a.conf)
+    conf.read([a.conf, LOCAL_CONF] if a.conf == CONF else [a.conf])
     tz = conf["display"].get("timezone")
     if tz:
         os.environ["TZ"] = tz       # POSIX TZ: the board has no zoneinfo
@@ -1000,7 +1004,11 @@ def main():
     log.addHandler(h)
 
     if a.calibrate:
-        calibrate(conf, a.conf, Framebuffer(conf["display"]["fb"]))
+        local = a.conf
+        if a.conf == CONF and os.path.isdir("/data"):
+            os.makedirs(os.path.dirname(LOCAL_CONF), exist_ok=True)
+            local = LOCAL_CONF
+        calibrate(conf, local, Framebuffer(conf["display"]["fb"]))
         return
 
     if a.png:
