@@ -97,15 +97,23 @@ BAR_Y = 182
 CTRL_Y = 196                       # None: no controls (no touch)
 ZONES = [(0, "prev"), (W // 3, "play"), (2 * W // 3, "next")]
 SQUARE = False
+LAYOUT = "cover"                   # square panel: "cover" or "side"
 
 
-def geometry(w, h):
-    global W, H, ART, TEXT_X, BAR_Y, CTRL_Y, ZONES, SQUARE
+def geometry(w, h, layout="cover"):
+    """layout ([display] layout), square panel only:
+      side   art at the left, title and artist beside it, album below
+      cover  large centred art, the texts centred under it"""
+    global W, H, ART, TEXT_X, BAR_Y, CTRL_Y, ZONES, SQUARE, LAYOUT
     W, H = w, h
     SQUARE = w < 300
+    LAYOUT = layout if layout in ("side", "cover") else "cover"
     if SQUARE:
-        ART = (8, 28, 96)
-        BAR_Y = H - 16
+        if LAYOUT == "cover":
+            ART = ((W - 124) // 2, 25, 124)
+        else:
+            ART = (8, 28, 112)
+        BAR_Y = H - 14
         CTRL_Y = None
     else:
         ART = (8, 28, 144)
@@ -718,6 +726,9 @@ class Renderer:
             self.idle(d, v)
             return img
         self.header(d, v)
+        if SQUARE and LAYOUT == "cover":
+            self.cover(img, d, v, art_img)
+            return img
         x, y, s = ART
         if art_img:
             img.paste(art_img, (x, y))
@@ -727,6 +738,40 @@ class Renderer:
         self.progress(d, v)
         self.controls(d, v, pressed)
         return img
+
+    def cover(self, img, d, v, art_img):
+        """Square panel, "cover" layout: the art centred, one line each of
+        title, artist and album (or the bit-perfect badge) under it."""
+        x, y, s = ART
+        img.paste(art_img if art_img else self.glyph(v.get("glyph") or v["mode"], s), (x, y))
+        width = W - 16
+        y = y + s + 6
+
+        def centred(text, fnt, fill):
+            for line in wrap(d, text, fnt, width, 1):
+                d.text(((W - d.textlength(line, font=fnt)) / 2, y), line, font=fnt, fill=fill)
+
+        centred(v.get("title"), self.f.title, TEXT)
+        y += 22
+        centred(v.get("artist"), self.f.artist, TEXT)
+        y += 19
+        badge = v.get("badge")
+        if badge:
+            text, col, icon = badge
+            tw = d.textlength(text, font=self.f.small) + 14
+            bx = (W - tw) / 2
+            cx, cy = bx + 5, y + 7
+            if icon == "tick":
+                d.line([(cx - 4, cy), (cx - 1, cy + 3), (cx + 5, cy - 4)], fill=col, width=2)
+            elif icon == "cross":
+                d.line([(cx - 4, cy - 4), (cx + 4, cy + 4)], fill=col, width=2)
+                d.line([(cx - 4, cy + 4), (cx + 4, cy - 4)], fill=col, width=2)
+            else:
+                d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=col)
+            d.text((bx + 14, y), text, font=self.f.small, fill=col)
+        else:
+            centred(v.get("album"), self.f.album, DIM)
+        self.progress(d, v)
 
     def header(self, d, v):
         chip = v.get("chip", "")
@@ -1052,7 +1097,8 @@ def main():
 
     if a.png:
         out = PngOut(a.png)
-        geometry(*(int(n) for n in a.size.split("x")))
+        geometry(*(int(n) for n in a.size.split("x")),
+                 layout=conf["display"].get("layout", "cover"))
     else:
         while True:
             try:
@@ -1061,7 +1107,7 @@ def main():
             except OSError as e:
                 log.info("%s: %s; retrying in 10 s", conf["display"]["fb"], e)
                 time.sleep(10)
-        geometry(out.w, out.h)
+        geometry(out.w, out.h, layout=conf["display"].get("layout", "cover"))
 
     model = Model(a.api or conf["api"]["url"], a.status)
     model.poll()
