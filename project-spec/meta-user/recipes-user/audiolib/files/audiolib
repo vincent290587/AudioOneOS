@@ -12,8 +12,11 @@ going out, read from the hardware.
 Standard library only. Serves on [http] port (default 8080).
 """
 
+import calendar
 import configparser
+import csv
 import html
+import io
 import json
 import logging
 import logging.handlers
@@ -32,6 +35,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 CONF = "/etc/audiolib.conf"
 PAGE = os.environ.get("AUDIOLIB_PAGE", "/usr/share/audiolib/index.html")
 STATUS_PAGE = os.path.join(os.path.dirname(PAGE), "status.html")
+# Starred songs: on /data, so they survive updates. nowplaying publishes
+# what the screen shows (AirPlay included) in NOWPLAYING, its cover in
+# NOWPLAYING_ART.
+STARS_DIR = os.environ.get("AUDIOLIB_STARS", "/data/audiolib")
+NOWPLAYING = "/run/nowplaying.json"
+NOWPLAYING_ART = "/run/nowplaying-art"
 CD = "urn:schemas-upnp-org:service:ContentDirectory:1"
 AVT = "urn:schemas-upnp-org:service:AVTransport:1"
 NS = {"d": "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/",
@@ -196,6 +205,9 @@ class Radio:
             ("id", "group", "name", "url", "codec", "kbps", "rate", "meta"), r))
             for r in RADIOS}
         self.cache, self.lock = {}, threading.Lock()
+        # meta source -> [(first seen, song)], newest last: a star pressed
+        # just after a change may mean the song before
+        self.history = {}
 
     def item(self, sid):
         st = self.stations[sid]
@@ -210,14 +222,14 @@ class Radio:
                 "artist": st["name"], "album": "", "art": "", "url": st["url"],
                 "rate": st["rate"], "bits": 0, "didl": didl}
 
-    def now(self, sid):
+    def now(self, sid, fresh=False):
         """{title, artist, album, art} on air, or {} (cached 15 s)."""
         meta = self.stations[sid]["meta"]
         if not meta:
             return {}
         with self.lock:
             t, v = self.cache.get(meta, (0, None))
-            if time.monotonic() - t < 15:
+            if time.monotonic() - t < (3 if fresh else 15):
                 return v or {}
         v = {}
         try:
@@ -258,7 +270,21 @@ class Radio:
             log.debug("now playing %s: %s", sid, e)
         with self.lock:
             self.cache[meta] = (time.monotonic(), v)
+            h = self.history.setdefault(meta, [])
+            if v.get("title") and (not h or h[-1][1].get("title") != v["title"]):
+                h.append((time.time(), v))
+                del h[:-3]
         return v
+
+    def previous(self, sid, within=60):
+        """The song before the current one, if the change was under
+        `within` seconds ago (the stream lags the metadata a little)."""
+        meta = self.stations[sid]["meta"]
+        with self.lock:
+            h = list(self.history.get(meta, []))
+        if len(h) >= 2 and time.time() - h[-1][0] < within:
+            return h[-2][1]
+        return None
 
     def listing(self):
         out = []
@@ -453,8 +479,18 @@ class Player:
             out["error"] = str(e)
         out["queue"] = {"pos": self.pos, "length": len(self.queue)}
         cur = self.current
-        if cur and cur.get("radio") and self.queue:
-            st = self.radio.stations[cur["radio"]]
+        sid = cur.get("radio") if cur and self.queue else None
+        if not sid and out.get("track", {}).get("rate", 1) == 0:
+            # a stream we didn't start (another controller, or audiolib
+            # restarted): a station if its URL is one of ours
+            try:
+                uri = field(self.avt("GetMediaInfo"), "CurrentURI")
+                sid = next((k for k, v in self.radio.stations.items()
+                            if v["url"] == uri), None)
+            except OSError:
+                pass
+        if sid:
+            st = self.radio.stations[sid]
             out["radio"] = {k: st[k] for k in ("id", "name", "codec", "kbps", "rate")}
             out["radio"]["now"] = self.radio.now(st["id"])
         return out
@@ -587,6 +623,262 @@ def system_status():
 
 # ---------------------------------------------------------------- HTTP ---
 
+# ------------------------------------------------------------- starred ---
+
+def song_key(title, artist):
+    norm = lambda x: re.sub(r"\W+", " ", (x or "").lower()).strip()
+    return norm(title) + "|" + norm(artist)
+
+
+class Stars:
+    """The starred list: songs saved from any source, newest first, in
+    STARS_DIR/starred.json; AirPlay covers (no URL to keep) as files
+    under STARS_DIR/art."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.path = os.path.join(folder, "starred.json")
+        self.lock = threading.Lock()
+        try:
+            with open(self.path) as f:
+                self.items = json.load(f)
+        except (OSError, ValueError):
+            self.items = []
+        self.keys = {song_key(i.get("title"), i.get("artist")) for i in self.items}
+
+    def _save(self):
+        os.makedirs(self.folder, exist_ok=True)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.items, f, indent=1, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.path)
+
+    def is_starred(self, title, artist):
+        return song_key(title, artist) in self.keys
+
+    def add(self, entry, art_bytes=None):
+        """Returns (entry, added). A song is kept once; a radio show (no
+        artist) again only after 10 minutes, the time being what finds
+        the song in the station's playlist."""
+        k = song_key(entry.get("title"), entry.get("artist"))
+        with self.lock:
+            for old in self.items:
+                if song_key(old.get("title"), old.get("artist")) == k and (
+                        old.get("artist") or time.time() - old.get("at", 0) < 600):
+                    return old, False
+            entry["id"] = "%x" % int(time.time() * 1000)
+            entry["at"] = int(time.time())
+            if art_bytes:
+                os.makedirs(os.path.join(self.folder, "art"), exist_ok=True)
+                with open(os.path.join(self.folder, "art", entry["id"]), "wb") as f:
+                    f.write(art_bytes)
+                entry["art"] = "/api/starred/art/" + entry["id"]
+            self.items.insert(0, entry)
+            self.keys.add(k)
+            self._save()
+        log.info("starred: %s - %s (%s)", entry.get("artist"), entry.get("title"),
+                 entry.get("source"))
+        return entry, True
+
+    def swap(self, sid):
+        with self.lock:
+            for i in self.items:
+                if i.get("id") == sid and i.get("previous"):
+                    prev = i.pop("previous")
+                    i["previous"] = {k: i.get(k, "") for k in ("title", "artist", "album", "art")}
+                    i.update(prev)
+                    self.keys = {song_key(x.get("title"), x.get("artist")) for x in self.items}
+                    self._save()
+                    return i
+        return None
+
+    def remove(self, sid):
+        with self.lock:
+            n = len(self.items)
+            self.items = [i for i in self.items if i.get("id") != sid]
+            if len(self.items) == n:
+                return False
+            self.keys = {song_key(i.get("title"), i.get("artist")) for i in self.items}
+            self._save()
+        try:
+            os.remove(os.path.join(self.folder, "art", sid))
+        except OSError:
+            pass
+        return True
+
+    def art(self, sid):
+        if not re.fullmatch(r"[0-9a-f]+", sid):
+            return None
+        try:
+            with open(os.path.join(self.folder, "art", sid), "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    @staticmethod
+    def public(i):
+        """An entry as the API gives it: plus its time in ISO 8601 (UTC)
+        and a search string (for Spotify or any other catalogue)."""
+        e = dict(i)
+        e["at_iso"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(i.get("at", 0)))
+        e["query"] = " ".join(x for x in (i.get("artist"), i.get("title")) if x)
+        e["is_song"] = bool(i.get("artist"))     # a radio show or station: False
+        return e
+
+    def query(self, q):
+        """Entries filtered by since/until (unix time or ISO date[time],
+        UTC), source (Radio, AirPlay, Library), station, songs=1 (only
+        songs with an artist) and limit; newest first, or oldest first
+        with order=asc."""
+        out = [self.public(i) for i in self.items]
+        since, until = parse_when(q.get("since")), parse_when(q.get("until"))
+        if since is not None:
+            out = [e for e in out if e["at"] >= since]
+        if until is not None:
+            out = [e for e in out if e["at"] < until]
+        if q.get("source"):
+            out = [e for e in out if (e.get("source") or "").lower() == q["source"].lower()]
+        if q.get("station"):
+            out = [e for e in out if (e.get("station") or "").lower() == q["station"].lower()]
+        if q.get("songs") in ("1", "true", "yes"):
+            out = [e for e in out if e["is_song"]]
+        if q.get("order") == "asc":
+            out.reverse()
+        if q.get("limit", "").isdigit():
+            out = out[:int(q["limit"])]
+        return out
+
+    CSV_FIELDS = ("at_iso", "artist", "title", "album", "year", "source",
+                  "station", "query", "id")
+
+    def csv(self, items):
+        f = io.StringIO()
+        w = csv.DictWriter(f, self.CSV_FIELDS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(items)
+        return f.getvalue()
+
+    def text(self, items=None):
+        lines = []
+        for i in self.items if items is None else items:
+            when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(i.get("at", 0)))
+            what = " - ".join(x for x in (i.get("artist"), i.get("title")) if x)
+            extra = ", ".join(x for x in (i.get("album"), i.get("station")) if x)
+            lines.append(f"{what}" + (f" ({extra})" if extra else "") + f"  [{when}]")
+        return "\n".join(lines) + "\n"
+
+
+def parse_when(v):
+    """Unix seconds, or an ISO date / date and time (UTC): unix seconds."""
+    if not v:
+        return None
+    if re.fullmatch(r"\d{9,}", v):
+        return int(v)
+    v = v.rstrip("Z")
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return calendar.timegm(time.strptime(v, fmt))
+        except ValueError:
+            pass
+    raise ValueError(f"bad time {v!r}: unix seconds or ISO 8601 (UTC)")
+
+
+API_DOC = {
+    "name": "AudioOne audiolib",
+    "about": "The AudioOne audio hub's HTTP API. Read-only GETs are open to "
+             "the LAN (CORS *). Times are UTC.",
+    "endpoints": {
+        "GET /api/starred": {
+            "about": "Songs the listener starred (K1 double press on the "
+                     "board, or the web page's star), from any source: web "
+                     "radio, AirPlay, the music library. Newest first.",
+            "params": {
+                "since": "unix seconds or ISO 8601 (2026-12-21, "
+                         "2026-12-21T18:00:00Z): entries starred at or after",
+                "until": "the same: entries starred before",
+                "source": "Radio | AirPlay | Library",
+                "station": "a radio station's name, e.g. FIP",
+                "songs": "1: only real songs (radio shows starred without "
+                         "an artist left out)",
+                "order": "asc: oldest first",
+                "limit": "at most this many",
+                "format": "json (default) | csv | txt",
+            },
+            "fields": {
+                "id": "stable id", "at": "unix seconds", "at_iso": "ISO 8601 UTC",
+                "title": "", "artist": "empty for a radio show", "album": "",
+                "year": "radio only, when known", "source": "Radio | AirPlay | Library",
+                "station": "radio station", "art": "cover URL (relative: on this host)",
+                "query": "artist + title, ready for a catalogue search (Spotify...)",
+                "is_song": "false for a show or station without song metadata",
+                "previous": "radio: the song before, when starred within a minute "
+                            "of a change (the listener may have meant it)",
+            },
+        },
+        "GET /api/starred.txt": "the list as text, one song a line",
+        "GET /api/starred/art/<id>": "a starred AirPlay cover (JPEG/PNG)",
+        "GET /api/status": "what plays now (UPnP/radio), output and S/PDIF monitor",
+        "GET /api/system": "board health: uptime, temperature, storage, services",
+        "POST /api/star": "star what plays now (body {}); not cross-origin",
+        "POST /api/unstar": "body {\"id\": ...}: remove an entry; not cross-origin",
+    },
+}
+
+
+def shown():
+    """nowplaying's view if fresh (it is written every few seconds)."""
+    try:
+        with open(NOWPLAYING) as f:
+            np = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return np if time.time() - np.get("t", 0) < 10 and np.get("mode") != "idle" else {}
+
+
+def current_song(player):
+    """What is playing now, as a starred entry (and cover bytes), or None.
+    nowplaying's view covers every source (AirPlay included); without it
+    (no screen), audiolib's own playback: the library or a radio."""
+    np = shown()
+    st = player.status()
+    playing = st.get("state") in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING")
+    mode = np.get("mode")
+    if mode == "airplay" and np.get("title"):
+        e = {k: np.get(k, "") for k in ("title", "artist", "album")}
+        e["source"] = "AirPlay"
+        art = None
+        if np.get("art_file"):
+            try:
+                with open(NOWPLAYING_ART, "rb") as f:
+                    art = f.read()
+            except OSError:
+                pass
+        return e, art
+    radio = st.get("radio") if playing else None
+    if radio:
+        sid = radio["id"]
+        n = player.radio.now(sid, fresh=True)
+        e = {"title": n.get("title") or radio["name"], "artist": n.get("artist", ""),
+             "album": n.get("album", ""), "year": n.get("year", ""),
+             "art": n.get("art", ""), "source": "Radio", "station": radio["name"]}
+        prev = player.radio.previous(sid)
+        if prev and prev.get("title") != e["title"]:
+            e["previous"] = {k: prev.get(k, "") for k in ("title", "artist", "album", "art")}
+        return e, None
+    t = st.get("track") if playing else None
+    if t and t.get("title"):
+        e = {k: t.get(k, "") for k in ("title", "artist", "album", "art")}
+        e["source"] = "Library"
+        return e, None
+    if mode in ("radio", "upnp") and np.get("title"):
+        e = {k: np.get(k, "") for k in ("title", "artist", "album")}
+        e["source"] = "UPnP"
+        return e, None
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "audiolib"
 
@@ -600,8 +892,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if self.command == "GET":
+            # other machines' pages and tools may read the API (not change it)
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        """CORS preflight."""
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
 
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
@@ -624,6 +928,29 @@ class Handler(BaseHTTPRequestHandler):
                                                        int(q.get("start", 0)))))
             if u.path == "/api/radios":
                 return self.send(200, self.server.radio.listing())
+            if u.path in ("/api", "/api/"):
+                return self.send(200, API_DOC)
+            if u.path == "/api/starred":
+                stars = self.server.stars
+                try:
+                    items = stars.query(q)
+                except ValueError as e:
+                    return self.send(400, {"error": str(e)})
+                fmt = q.get("format", "json")
+                if fmt == "csv":
+                    return self.send(200, stars.csv(items).encode(), "text/csv; charset=utf-8")
+                if fmt == "txt":
+                    return self.send(200, stars.text(items).encode(), "text/plain; charset=utf-8")
+                return self.send(200, items)
+            if u.path == "/api/starred.txt":
+                return self.send(200, self.server.stars.text().encode(),
+                                 "text/plain; charset=utf-8")
+            if u.path.startswith("/api/starred/art/"):
+                b = self.server.stars.art(u.path.rsplit("/", 1)[1])
+                if b is None:
+                    return self.send(404, {"error": "no such art"})
+                ctype = "image/png" if b[:4] == b"\x89PNG" else "image/jpeg"
+                return self.send(200, b, ctype)
             if u.path == "/api/status":
                 st = player.status()
                 st["output"] = output_status()
@@ -632,6 +959,9 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     st["monitor"] = {}
                 st["server"] = lib.name
+                cur = shown() or st.get("radio", {}).get("now") or st.get("track") or {}
+                st["starred"] = bool(cur.get("title")) and \
+                    self.server.stars.is_starred(cur.get("title"), cur.get("artist"))
                 return self.send(200, st)
         except (OSError, ET.ParseError, ValueError) as e:
             log.warning("%s: %s", u.path, e)
@@ -663,6 +993,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {"error": "nothing to play"})
                 player.play(items, idx)
                 return self.send(200, {"ok": True})
+            if u.path == "/api/star":
+                # star what plays now (a radio entry keeps the song before
+                # in "previous" when it changed under a minute ago)
+                got = current_song(player)
+                if not got:
+                    return self.send(409, {"error": "nothing playing"})
+                entry, added = self.server.stars.add(*got)
+                return self.send(200, {"ok": True, "added": added, "entry": entry})
+            if u.path == "/api/starred/swap":
+                # "I meant the song before": swap in the previous song
+                e = self.server.stars.swap(str(body.get("id", "")))
+                return self.send(200 if e else 404, {"ok": bool(e), "entry": e})
+            if u.path == "/api/unstar":
+                ok = self.server.stars.remove(str(body.get("id", "")))
+                return self.send(200 if ok else 404, {"ok": ok})
             if u.path == "/api/control":
                 a = body.get("action")
                 if a == "pause":
@@ -711,6 +1056,7 @@ def main():
     srv.lib = Library(conf["library"]["server"], conf["library"]["fallback"])
     srv.radio = Radio()
     srv.player = Player(conf["renderer"].getint("port"), srv.radio)
+    srv.stars = Stars(STARS_DIR)
     srv.page = PAGE
     log.info("serving on port %d, library %r", srv.server_port, srv.lib.name)
     srv.serve_forever()

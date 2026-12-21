@@ -55,13 +55,18 @@
  * applied").
  */
 &amba {
-  /* TFT backlight (BLK on the ST7789, LED on the ILI9341): EMIO GPIO 3 =
-   * gpio 57 on J5 pin 4. The panel drivers switch it with the display
-   * (on when the pipeline runs, off when it is blanked). */
+  /* TFT backlight (BLK on the ST7789, LED on the ILI9341) on J5 pin 4:
+   * PWM from the AXI Timer (axi_timer_backlight, pwm-xilinx) at 25 kHz,
+   * above the audio band. The PL fills the timer's one-cycle gap at full
+   * duty, so full brightness is a steady high, no switching. Brightness
+   * is linear in duty (0..1000); nowplaying maps perceived lightness onto
+   * it and fades. The panel drivers still switch it off when blanked. */
   tft_backlight: tft-backlight {
-    compatible = "gpio-backlight";
-    gpios = <&gpio0 57 0>;        /* GPIO_ACTIVE_HIGH */
-    default-on;
+    compatible = "pwm-backlight";
+    pwms = <&axi_timer_backlight 0 40000 0>;
+    brightness-levels = <0 1000>;
+    num-interpolated-steps = <1000>;
+    default-brightness-level = <1000>;
   };
 
   audio_osc_45m: audio-osc-45m {
@@ -149,6 +154,11 @@
 };
 
 /* nRF52 (BMD-300) UART, with hardware flow control. */
+/* The AXI Timer as a PWM (pwm-xilinx: both timers, PWM output 0) */
+&axi_timer_backlight {
+  #pwm-cells = <3>;
+};
+
 &axi_uart_nrf {
   current-speed = <115200>;
   uart-has-rtscts;

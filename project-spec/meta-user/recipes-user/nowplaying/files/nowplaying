@@ -35,8 +35,10 @@ import io
 import json
 import logging
 import logging.handlers
+import math
 import os
 import re
+import select
 import struct
 import sys
 import threading
@@ -177,6 +179,9 @@ def wrap(draw, text, fnt, width, lines):
 
 # ------------------------------------------------------------- outputs ---
 
+# what the screen shows, for audiolib's star
+NP_JSON, NP_ART = "/run/nowplaying.json", "/run/nowplaying-art"
+
 FBIOGET_VSCREENINFO, FBIOPUT_VSCREENINFO = 0x4600, 0x4601
 FB_ACTIVATE_FORCE = 0x80          # fb_var_screeninfo.activate (field 21)
 FBIOBLANK, FB_BLANK_UNBLANK, FB_BLANK_POWERDOWN = 0x4611, 0, 4
@@ -267,6 +272,72 @@ class PngOut:
             self.last = data
 
 
+class Backlight:
+    """The panel's backlight (/sys/class/backlight, pwm-backlight on the
+    AXI Timer). Levels are perceived lightness in percent (CIE L*), mapped
+    to the linear duty the driver takes; changes fade. Without a dimmable
+    backlight (an old bitstream: gpio-backlight, max 1) it does nothing and
+    blanking alone turns the light off."""
+
+    def __init__(self, fade=0.8):
+        self.path, self.max = None, 0
+        for d in sorted(glob.glob("/sys/class/backlight/*")):
+            try:
+                m = int(open(f"{d}/max_brightness").read())
+            except (OSError, ValueError):
+                continue
+            if m > 1:
+                self.path, self.max = d, m
+                break
+        self.fade = fade
+        self.level = None               # lightness last set, %
+        self.target = None
+        self.cv = threading.Condition()
+        if self.path:
+            log.info("backlight %s, %d steps", self.path, self.max)
+            threading.Thread(target=self._run, daemon=True).start()
+        else:
+            log.info("no dimmable backlight: dimming off")
+
+    def duty(self, lightness):
+        """CIE 1931 lightness (0..100) -> driver brightness (0..max)."""
+        L = max(0.0, min(100.0, lightness))
+        Y = ((L + 16) / 116) ** 3 if L > 8 else L / 903.3
+        return round(Y * self.max)
+
+    def _write(self, lightness):
+        try:
+            with open(f"{self.path}/brightness", "w") as f:
+                f.write(str(self.duty(lightness)))
+        except OSError as e:
+            log.warning("backlight: %s", e)
+
+    def set(self, lightness, fade=True):
+        if not self.path:
+            return
+        with self.cv:
+            if self.level is None or not fade:
+                self.level = self.target = lightness
+                self._write(lightness)
+            else:
+                self.target = lightness
+            self.cv.notify()
+
+    def _run(self):
+        step_t = 0.02
+        while True:
+            with self.cv:
+                while self.target is None or self.target == self.level:
+                    self.cv.wait()
+                # 0..100 % in `fade` seconds
+                step = 100 * step_t / max(self.fade, step_t)
+                d = self.target - self.level
+                self.level = self.target if abs(d) <= step else self.level + (step if d > 0 else -step)
+                lvl = self.level
+            self._write(lvl)
+            time.sleep(step_t)
+
+
 # --------------------------------------------------------------- touch ---
 
 EV_KEY, EV_ABS = 0x01, 0x03
@@ -338,11 +409,13 @@ class Touch(threading.Thread):
 
 
 class Button(threading.Thread):
-    """K1 (gpio-keys, KEY_HOME): a short press is play/pause, a press held
-    LONG seconds or more is next. Decided on release (the key repeats while
-    held; repeats are ignored)."""
+    """K1 (gpio-keys, KEY_HOME): a short press is play/pause, two short
+    presses within DOUBLE seconds star the song, a press held LONG seconds
+    or more is next. Decided on release (the key repeats while held;
+    repeats are ignored); a single press waits DOUBLE for a second one."""
     KEY_HOME = 102
     LONG = 0.8
+    DOUBLE = 0.35
 
     def __init__(self, conf, on_action):
         super().__init__(daemon=True)
@@ -365,8 +438,15 @@ class Button(threading.Thread):
     def read(self, dev):
         log.info("button input %s", dev)
         t0 = None
+        pending = None          # a short press waiting for a second one
         with open(dev, "rb") as f:
             while True:
+                if pending is not None:
+                    r, _, _ = select.select([f], [], [], max(0, pending - time.monotonic()))
+                    if not r:   # no second press: it was a single one
+                        pending = None
+                        self.on_action("play")
+                        continue
                 ev = f.read(EVENT.size)
                 if len(ev) < EVENT.size:
                     raise OSError("input device closed")
@@ -378,7 +458,14 @@ class Button(threading.Thread):
                 elif val == 0 and t0 is not None:
                     held = time.monotonic() - t0
                     t0 = None
-                    self.on_action("next" if held >= self.LONG else "play")
+                    if held >= self.LONG:
+                        pending = None
+                        self.on_action("next")
+                    elif pending is not None:
+                        pending = None
+                        self.on_action("star")
+                    else:
+                        pending = time.monotonic() + self.DOUBLE
 
 
 class Calibration:
@@ -607,6 +694,7 @@ class Model:
         self.mon = {}
         self.radios = []
         self.radios_at = 0.0
+        self.starred, self.starred_at = set(), 0.0
         self.lock = threading.Lock()
         self.kick = threading.Event()
 
@@ -641,9 +729,35 @@ class Model:
                 self.radios_at = time.monotonic()
             except (OSError, ValueError):
                 pass
+        if not self.status_file and time.monotonic() - self.starred_at > 60:
+            self.load_starred()
         with self.lock:
             self.status, self.hub, self.fetched = st, hub, time.monotonic()
             self.mon = mon or {}
+
+    def load_starred(self):
+        try:
+            items = http_json(self.api + "/api/starred")
+            keys = {song_key(i.get("title"), i.get("artist")) for i in items}
+            with self.lock:
+                self.starred, self.starred_at = keys, time.monotonic()
+        except (OSError, ValueError) as e:
+            log.debug("starred: %s", e)
+
+    def star(self):
+        """Star what plays now (audiolib knows; AirPlay through
+        /run/nowplaying.json). Returns the entry, or None."""
+        try:
+            r = http_json(self.api + "/api/star", {}, timeout=8)
+        except (OSError, ValueError) as e:
+            log.warning("star: %s", e)
+            return None
+        e = r.get("entry") or {}
+        log.info("starred%s: %s - %s", "" if r.get("added") else " (already)",
+                 e.get("artist"), e.get("title"))
+        with self.lock:
+            self.starred.add(song_key(e.get("title"), e.get("artist")))
+        return e
 
     def control(self, action):
         """A tap on a control: returns True if it did something."""
@@ -678,11 +792,19 @@ class Model:
         return True
 
 
+def song_key(title, artist):
+    """Same as audiolib's: a song is starred once, whatever the source."""
+    norm = lambda x: re.sub(r"\W+", " ", (x or "").lower()).strip()
+    return norm(title) + "|" + norm(artist)
+
+
 def view(model, air):
     """Reduce the state to a dict that fully describes one frame."""
     v = source_view(model, air)
     with model.lock:
         mon = model.mon
+        if v["mode"] != "idle":
+            v["starred"] = song_key(v.get("title"), v.get("artist")) in model.starred
     if v["mode"] != "idle" and mon.get("locked"):
         wire(v, mon)
     return v
@@ -817,6 +939,10 @@ class Renderer:
             img.paste(art_img, (x, y))
         else:
             img.paste(self.glyph(v.get("glyph") or v["mode"], s), (x, y))
+        if v.get("starred"):
+            self.star_badge(d, x, y, s)
+        if pressed == "star":
+            self.press_icon(d, x + s // 2, y + s // 2, pressed, v)
         self.texts(d, v)
         self.progress(d, v)
         self.controls(d, v, pressed)
@@ -828,6 +954,8 @@ class Renderer:
         press shows its action over the art for a moment."""
         x, y, s = ART
         img.paste(art_img if art_img else self.glyph(v.get("glyph") or v["mode"], s), (x, y))
+        if v.get("starred"):
+            self.star_badge(d, x, y, s)
         if pressed:
             self.press_icon(d, x + s // 2, y + s // 2, pressed, v)
         width = W - 16
@@ -859,11 +987,28 @@ class Renderer:
             centred(v.get("album"), self.f.album, DIM)
         self.progress(d, v)
 
+    @staticmethod
+    def star_points(cx, cy, r):
+        pts = []
+        for i in range(10):
+            a = math.pi / 2 + i * math.pi / 5
+            rr = r if i % 2 == 0 else r * 0.42
+            pts.append((cx + rr * math.cos(a), cy - rr * math.sin(a)))
+        return pts
+
+    def star_badge(self, d, x, y, s):
+        """Top-right corner of the art: this song is starred."""
+        cx, cy = x + s - 13, y + 13
+        d.ellipse((cx - 11, cy - 11, cx + 11, cy + 11), fill=BG)
+        d.polygon(self.star_points(cx, cy + 1, 9), fill=ACCENT)
+
     def press_icon(self, d, cx, cy, name, v):
         """A round badge with the control's symbol: what K1 just did."""
         r = 26
         d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ACCENT)
-        if name == "next":
+        if name == "star":
+            d.polygon(self.star_points(cx, cy + 1, 16), fill=BG)
+        elif name == "next":
             d.polygon([(cx - 12, cy - 10), (cx - 12, cy + 10), (cx + 2, cy)], fill=BG)
             d.polygon([(cx - 1, cy - 10), (cx - 1, cy + 10), (cx + 13, cy)], fill=BG)
         elif v.get("playing"):          # the state before the press: pausing
@@ -1026,9 +1171,16 @@ class App:
         self.cal = Calibration(conf["touch"])
         self.pressed, self.pressed_until = None, 0.0
         self.wake = threading.Event()
-        # idle screen off after blank_after seconds (0: never)
-        self.blank_after = conf["display"].getfloat("blank_after", 300)
-        self.busy_at, self.blanked = time.monotonic(), False
+        # idle: dim after dim_after s, screen off after blank_after s (0: never)
+        d = conf["display"]
+        self.blank_after = d.getfloat("blank_after", 600)
+        self.dim_after = d.getfloat("dim_after", 30)
+        self.bright = d.getfloat("brightness", 100)
+        self.dim_level = d.getfloat("dim_level", 20)
+        self.light = Backlight(d.getfloat("fade", 0.8)) if isinstance(out, Framebuffer) else None
+        self.busy_at, self.blanked, self.dimmed = time.monotonic(), False, None
+        self.last_view, self.pub_sig, self.pub_at, self.pub_art = None, None, 0.0, None
+        self.out_png = isinstance(out, PngOut)
 
     def tap(self, rx, ry):
         x, y = self.cal.map(rx, ry)
@@ -1042,6 +1194,9 @@ class App:
         the AirPlay sender (DACP) or audiolib, whichever is playing."""
         log.info("control: %s", name)
         self.busy_at = time.monotonic()     # a press wakes the screen
+        if name == "star":
+            threading.Thread(target=self.star, daemon=True).start()
+            return
         self.pressed, self.pressed_until = name, time.monotonic() + show
         self.wake.set()
         a = self.air.snapshot() if self.air else None
@@ -1055,12 +1210,53 @@ class App:
             target = self.model.control
         threading.Thread(target=target, args=(name,), daemon=True).start()
 
+    def star(self):
+        """Star the song, then show the star for a moment (only once
+        audiolib has it: no star, no badge)."""
+        self.publish(self.last_view, force=True)
+        if self.model.star():
+            self.pressed, self.pressed_until = "star", time.monotonic() + 1.2
+            self.wake.set()
+
+    def publish(self, v, force=False):
+        """What the screen shows, for audiolib's star (AirPlay is known
+        only here): /run/nowplaying.json, and the AirPlay cover in
+        /run/nowplaying-art. Refreshed every few seconds while it holds."""
+        if v is None or self.out_png:
+            return
+        now = time.time()
+        d = {k: v.get(k) for k in ("mode", "title", "artist", "album", "chip")}
+        a = self.air.snapshot() if self.air and v.get("mode") == "airplay" else None
+        sig = (json.dumps(d, sort_keys=True), a and a["version"])
+        if not force and sig == self.pub_sig and now - self.pub_at < 4:
+            return
+        self.pub_sig, self.pub_at = sig, now
+        d["t"] = now
+        if a and a.get("picture"):
+            d["art_file"] = True
+            if a["version"] != self.pub_art:
+                try:
+                    with open(NP_ART + ".tmp", "wb") as f:
+                        f.write(a["picture"])
+                    os.replace(NP_ART + ".tmp", NP_ART)
+                    self.pub_art = a["version"]
+                except OSError as e:
+                    log.debug("publish art: %s", e)
+        try:
+            with open(NP_JSON + ".tmp", "w") as f:
+                json.dump(d, f)
+            os.replace(NP_JSON + ".tmp", NP_JSON)
+        except OSError as e:
+            log.debug("publish: %s", e)
+
     def loop(self, once=False):
         last = None
         art_wait = 3 if once else 0
         while True:
             a = self.air.snapshot() if self.air else None
             v = view(self.model, a)
+            self.last_view = v
+            self.publish(v)
             if time.monotonic() > self.pressed_until:
                 self.pressed = None
             art = self.art.get(v.get("art"), v.get("art_src")) if v.get("art") else None
@@ -1071,11 +1267,22 @@ class App:
             now = time.monotonic()
             if v["mode"] != "idle":
                 self.busy_at = now
-            blank = 0 < self.blank_after < now - self.busy_at and not once
+            idle = now - self.busy_at
+            blank = 0 < self.blank_after < idle and not once
+            dim = 0 < self.dim_after < idle and not once
+            if blank and not self.blanked and self.light:
+                # fade out, then blank: no hard cut
+                self.light.set(0)
+                time.sleep(self.light.fade + 0.1)
             if blank != self.blanked:
                 log.info("screen %s", "off (idle)" if blank else "on")
                 self.out.blank(blank)
                 self.blanked, last = blank, None
+                self.dimmed = None
+            if not blank and dim != self.dimmed and self.light:
+                log.info("backlight %s", "dimmed (idle)" if dim else "full")
+                self.light.set(self.dim_level if dim else self.bright)
+                self.dimmed = dim
             if key != last and not self.blanked:
                 self.out.show(self.r.frame(v, art or None, self.pressed))
                 last = key

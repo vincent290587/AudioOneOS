@@ -39,6 +39,14 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
   font-variant-numeric: tabular-nums; }
 .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 3px; }
 .bar i { display: block; height: 100%; background: var(--accent); }
+#api { grid-column: 1 / -1; }
+#api code { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--text);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; overflow-wrap: anywhere; }
+#api a { color: var(--accent); text-decoration: none; }
+#api a:hover { text-decoration: underline; }
+#api p { margin: 0 0 10px; color: var(--dim); }
+#api pre { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -49,6 +57,29 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
   <section id="sys"><h2>System</h2></section>
   <section id="upd"><h2>Updates (A/B)</h2></section>
   <section id="svc"><h2>Services</h2></section>
+  <section id="api"><h2>API · starred songs (home network only)</h2>
+    <p>Songs starred with K1 (press twice) or the library page's ☆, from any source: web radio,
+      AirPlay or the library. Any computer on this network can read them, a script or an AI
+      agent included. They are not reachable from outside the network.</p>
+    <dl>
+      <dt>Base URL</dt><dd><code class="base">http://audioone.local</code>
+        <span class="dim">(or <code class="ip"></code>)</span></dd>
+      <dt>Endpoint index</dt><dd><a class="u" data-p="/api" target="_blank"></a>
+        <span class="dim">: every endpoint, parameter and field, in JSON</span></dd>
+      <dt>Starred, JSON</dt><dd><a class="u" data-p="/api/starred" target="_blank"></a> <span class="dim" id="nstar"></span></dd>
+      <dt>Songs only, CSV</dt><dd><a class="u" data-p="/api/starred?songs=1&amp;format=csv" target="_blank"></a></dd>
+      <dt>Since a date</dt><dd><a class="u" data-p="/api/starred?since=2026-12-01&amp;order=asc" target="_blank"></a></dd>
+      <dt>Text list</dt><dd><a class="u" data-p="/api/starred.txt" target="_blank"></a></dd>
+      <dt>Filters</dt><dd><code>since</code> <code>until</code> (Unix time or ISO date, UTC), <code>source</code>
+        (Radio, AirPlay, Library), <code>station</code>, <code>songs=1</code>, <code>order=asc</code>,
+        <code>limit</code>, <code>format</code> (json, csv, txt)</dd>
+      <dt>Fields</dt><dd><code>title</code> <code>artist</code> <code>album</code> <code>year</code>
+        <code>source</code> <code>station</code> <code>at_iso</code> <code>query</code> (artist and title,
+        ready for a Spotify search) <code>is_song</code> <code>previous</code> <code>id</code></dd>
+    </dl>
+    <p style="margin-top:12px">For an AI agent, for example:</p>
+    <pre id="prompt"></pre>
+  </section>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -143,6 +174,18 @@ async function tick() {
   $("#age").textContent = age == null ? "" : age > 5 ? `no answer for ${age} s` : "live";
   $("#age").className = age > 5 ? "bad" : "dim";
 }
+function api() {
+  const base = `http://${location.host || "audioone.local"}`;
+  document.querySelectorAll("#api a.u").forEach(a => { a.href = base + a.dataset.p; a.textContent = "http://audioone.local" + a.dataset.p; });
+  $("#api .ip").textContent = base;
+  $("#prompt").textContent =
+    "Read the starred songs of my AudioOne audio hub from http://audioone.local/api/starred?songs=1 " +
+    "(GET http://audioone.local/api describes the API). Make a Spotify playlist from them: " +
+    "search each entry's \"query\" field, and skip entries with is_song false.";
+  fetch("/api/starred").then(r => r.json()).then(l => {
+    $("#nstar").textContent = `(${l.length} starred now)`; }).catch(() => {});
+}
+api();
 tick();
 setInterval(tick, 2000);
 </script>
