@@ -446,11 +446,14 @@ class AirPlayMeta(threading.Thread):
             d = dict(self.dacp)
         cmd = self.DACP_CMD.get(action)
         if not cmd or not all(k in d for k in ("clip", "dapo", "acre")):
+            log.warning("DACP %s: the sender gave no remote-control details (%s)",
+                        action, ", ".join(sorted(d)) or "none")
             return False
         url = f"http://{d['clip']}:{d['dapo']}/ctrl-int/1/{cmd}"
         req = urllib.request.Request(url, headers={"Active-Remote": d["acre"]})
         try:
             with urllib.request.urlopen(req, timeout=3) as r:
+                log.info("DACP %s -> %s: HTTP %d", cmd, d["clip"], r.status)
                 return r.status in (200, 204)
         except OSError as e:
             log.warning("DACP %s: %s", cmd, e)
