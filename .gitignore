@@ -29,3 +29,6 @@ components/yocto
 /components/plnx_workspace/device-tree/device-tree/include/*
 /components/plnx_workspace/device-tree/device-tree/include/*
 /components/plnx_workspace/device-tree/device-tree/include/*
+
+# Python bytecode (syntax checks)
+__pycache__/
