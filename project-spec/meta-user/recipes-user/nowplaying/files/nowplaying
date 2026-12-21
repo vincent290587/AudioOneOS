@@ -1020,7 +1020,11 @@ class App:
         self.pressed, self.pressed_until = name, time.monotonic() + show
         self.wake.set()
         a = self.air.snapshot() if self.air else None
-        if view(self.model, a)["mode"] == "airplay":
+        mode = view(self.model, a)["mode"]
+        # A paused AirPlay sender keeps its session (and DACP) open but no
+        # longer holds the output, so the view is idle: resume goes to it.
+        if mode == "airplay" or (mode == "idle" and a and a["remote"]):
+            log.info("control %s -> AirPlay sender (DACP)", name)
             target = self.air.control
         else:
             target = self.model.control
