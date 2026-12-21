@@ -188,9 +188,10 @@
  *   TFT=none     neither
  * SPI0 is enabled here, not in the base DT: its pins only exist once the
  * bitstream is loaded, and the panel driver sends its init sequence at
- * probe. The base DT (and the FSBL) come from an XSA without SPI0, so the
- * SPI reference clock is still at its reset divider (IO PLL / 63, 16 MHz);
- * assigned-clock-rates sets it to 1000 / 6 = 166.7 MHz. The controller
+ * probe. The FSBL leaves the SPI reference clock at its reset divider
+ * (IO PLL / 63, 16 MHz); assigned-clock-rates sets it to 1000 / 6 =
+ * 166.7 MHz. system-user.dtsi sets it too: once the XSA has SPI0, the base
+ * DT probes the controller at boot and these properties come too late. The controller
  * divides that by 8 for the panel: 20.8 MHz (EMIO SPI is specified up to
  * 25 MHz).
  */

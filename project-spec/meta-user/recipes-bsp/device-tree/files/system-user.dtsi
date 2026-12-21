@@ -138,3 +138,16 @@
 
 /* PL nodes (audio formatter, S/PDIF, AXI GPIO/IIC, sound card) are in the
  * FPGA overlay: see pl-custom.dtsi. */
+
+/*
+ * SPI0 (the TFT, on EMIO): the Zynq SPI wants its reference clock above
+ * CPU_1x (111 MHz). The FSBL leaves it at the reset divider (IO PLL / 63,
+ * 16 MHz): set 1000 / 6 = 166.7 MHz here. pl-custom.dtsi sets the same,
+ * but that only takes effect if the controller probes after the overlay;
+ * an XSA with SPI0 enabled makes the base DT probe it at boot, before the
+ * overlay, and the panel then times out on every transfer.
+ */
+&spi0 {
+  assigned-clocks = <&clkc 25>;
+  assigned-clock-rates = <166666667>;
+};
