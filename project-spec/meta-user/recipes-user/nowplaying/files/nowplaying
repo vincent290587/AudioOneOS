@@ -428,13 +428,29 @@ class AirPlayMeta(threading.Thread):
         # DACP (the sender's remote-control service): client address, port,
         # DACP-ID and Active-Remote token, from the session's ssnc items
         self.dacp = {}
+        # The sender closes its session a moment after a pause; its DACP
+        # service stays up, so the last details still resume it for a while.
+        self.last_dacp, self.last_dacp_at = {}, 0.0
+
+    DACP_KEEP = 600                 # s after the session ends
+
+    def remote(self):
+        """The DACP details to use: the session's, or the last session's
+        within DACP_KEEP seconds of its end."""
+        need = ("clip", "dapo", "acre")
+        if all(k in self.dacp for k in need):
+            return dict(self.dacp)
+        if all(k in self.last_dacp for k in need) and \
+                time.monotonic() - self.last_dacp_at < self.DACP_KEEP:
+            return dict(self.last_dacp)
+        return {}
 
     def snapshot(self):
         with self.lock:
             return {"title": self.title, "artist": self.artist, "album": self.album,
                     "picture": self.picture, "progress": self.progress,
                     "playing": self.playing, "version": self.version,
-                    "remote": all(k in self.dacp for k in ("clip", "dapo", "acre"))}
+                    "remote": bool(self.remote())}
 
     DACP_CMD = {"play": "playpause", "next": "nextitem", "prev": "previtem"}
 
@@ -443,7 +459,7 @@ class AirPlayMeta(threading.Thread):
         sender runs a small HTTP server; shairport-sync passes its port and
         token in the metadata). Returns True if the sender accepted it."""
         with self.lock:
-            d = dict(self.dacp)
+            d = self.remote()
         cmd = self.DACP_CMD.get(action)
         if not cmd or not all(k in d for k in ("clip", "dapo", "acre")):
             log.warning("DACP %s: the sender gave no remote-control details (%s)",
@@ -523,6 +539,8 @@ class AirPlayMeta(threading.Thread):
                 if code == b"pend":
                     self.title = self.artist = self.album = ""
                     self.picture, self.progress = None, None
+                    if self.dacp:
+                        self.last_dacp, self.last_dacp_at = self.dacp, time.monotonic()
                     self.dacp = {}
             else:
                 return
