@@ -9,12 +9,15 @@
 ### END INIT INFO
 
 PIDFILE=/run/shairport-sync.pid
+# A config on /data (read-only root) wins: for trying AirPlay 2, verbosity...
+CONF=/etc/shairport-sync.conf
+[ -r /data/etc/shairport-sync.conf ] && CONF=/data/etc/shairport-sync.conf
 
 case "$1" in
 start)
 	echo "Starting shairport-sync"
 	start-stop-daemon -S -b -m -p $PIDFILE -c shairport-sync:audio \
-		-x /usr/bin/shairport-sync -- -c /etc/shairport-sync.conf
+		-x /usr/bin/shairport-sync -- --log-to-syslog -c $CONF
 	;;
 stop)
 	echo "Stopping shairport-sync"
