@@ -57,6 +57,7 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
 <header><h1>AudioOne status</h1><span id="age"></span><a href="/">Library</a></header>
 <main>
   <section id="out"><h2>Output</h2><div class="dim">Loading…</div></section>
+  <section id="sig"><h2>Signal integrity</h2></section>
   <section id="in"><h2>Sources</h2></section>
   <section id="sys"><h2>System</h2></section>
   <section id="upd"><h2>Updates (A/B)</h2></section>
@@ -139,6 +140,37 @@ function output(st) {
     ["Transmitter", tx],
     ["Parity errors", m.parity_errors ?? "—"],
     ["Bit-perfect", ver],
+  ]);
+}
+
+function integrity(st) {
+  const m = st.monitor || {}, g = m.integrity, c = m.clocks || {}, p = m.preroll, cap = m.capture;
+  if (!g) { $("#sig").innerHTML = '<h2>Signal integrity</h2><div class="dim">needs the version 2 PL monitor</div>'; return; }
+  const n = (v, what) => v ? `<span class="bad">${v} ${what}</span>` : `<span class="ok">0 ${what}</span>`;
+  const since = new Date(g.since * 1000).toLocaleString();
+  const ppm = x => x == null ? "" : `${x > 0 ? "+" : ""}${x.toFixed(2)} ppm`;
+  const osc = k => { const o = c[k]; if (!o || !o.hz) return '<span class="dim">not running</span>';
+    const r = o.ppm_range ? ` <span class="dim">(${ppm(o.ppm_range[0])} … ${ppm(o.ppm_range[1])})</span>` : "";
+    return `${(o.hz / 1e6).toFixed(6)} MHz · ${ppm(o.ppm)}${r}`; };
+  const txs = {cr45: "CR45 oscillator", cr49: "CR49 oscillator", mmcm: "MMCM (from the PS clock)"};
+  const lv = Object.entries(c).find(([k]) => k.startsWith("line_vs_"));
+  const recent = (g.recent || []).slice(-3).reverse().map(e =>
+    `${new Date(e.time * 1000).toLocaleTimeString()} ${esc(e.kind)} ×${e.n}`).join("<br>");
+  $("#sig").innerHTML = "<h2>Signal integrity</h2>" + dl([
+    ["Breaks", n(g.breaks, "line rests mid-stream")],
+    ["Gaps", n(g.gaps, "silences inside the music") + (g.gap_last_ms ? ` <span class="dim">· last ${g.gap_last_ms} ms</span>` : "")],
+    ["Clicks", n(g.clicks, "jumps over the threshold")],
+    ["Parity", n(g.parity, "errors")],
+    ["Streams", `${g.locks} started <span class="dim">· since ${esc(since)}</span>`],
+    recent && ["Recent", `<span class="dim">${recent}</span>`],
+    ["CR45", osc("cr45")],
+    ["CR49", osc("cr49")],
+    ["TX clock", c.tx && c.tx.source ? esc(txs[c.tx.source]) : "—"],
+    lv && ["Line vs " + lv[0].slice(8, -4).toUpperCase(), ppm(lv[1])],
+    c.temp_c != null && ["Temperature", `${c.temp_c} °C <span class="dim">(${c.temp_sensor === "die" ? "Zynq die" : "board"}) · clocks against the PS crystal</span>`],
+    p && ["Preroll", p.ms ? `${p.ms} ms of silence before each stream <span class="dim">· ${p.count} so far</span>` : '<span class="dim">off</span>'],
+    cap && ["Capture", (cap.writing ? `armed on ${esc(cap.on.join(", ") || "nothing")}` : '<span class="dim">stopped</span>') +
+      (cap.saved.length ? ` <span class="dim">· ${cap.saved.length} saved in ${esc(cap.dir)}</span>` : "")],
   ]);
 }
 
@@ -245,7 +277,7 @@ async function tick() {
     const [sys, st] = await Promise.all([fetch("/api/system").then(r => r.json()),
                                          fetch("/api/status").then(r => r.json())]);
     window._st = st;
-    output(st); sources(sys); system(sys); updates(sys); services(sys); spotify(st, sys);
+    output(st); integrity(st); sources(sys); system(sys); updates(sys); services(sys); spotify(st, sys);
     const pl = sys.spotify_playlist || {};
     if (pl.client_id && !$("#lkid").value) $("#lkid").value = pl.client_id;
     last = Date.now();

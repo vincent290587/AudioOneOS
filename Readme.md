@@ -499,6 +499,63 @@ Checked on the board (2026-12-20, audio_fpga with `spdif_mon`):
   bits, audio) and sets `announced_ok` when the announced rate is the
   measured one; the web page flags a mismatch.
 
+### Glitches, clocks and the TX preroll (monitor version 2)
+
+audio_fpga's monitor version 2 (`VERSION` = 2 at 0xFC) adds, and spdifmon
+reports under `monitor` in `/api/status` and on the status page ("Signal
+integrity"):
+
+- **Glitch counters**, since spdifmon started: *breaks* (the line rested,
+  then came back within the same stream: an underrun or a splice), *gaps*
+  (at least 4 frames of digital silence on both channels between two
+  stretches of audio: a dropout, or a silence in the music), *clicks*
+  (|s[n] - 2 s[n-1] + s[n-2]| over full scale on a sample, not with DoP),
+  parity errors, streams started. Each new one is logged (`glitch: ...` in
+  syslog, at most one line per kind per 10 s).
+- **Capture buffer**: the PL keeps the last 32768 subframes on the wire
+  (sample, V/U/C/P, preamble, "after a rest", "click") and freezes them
+  around an event, half before, half after. spdifmon keeps it armed on
+  break and parity (rare, real faults; a gap also comes with every silence
+  between tracks), saves each capture in `/run/spdifmon/captures`
+  (JSON, the last 8) and re-arms. `spdifmon --capture-on
+  acquired,lost,break,click,gap,parity|default|now` changes what it waits
+  for (until spdifmon restarts; `capture_on` in the settings for good), and
+  `spdifmon --show FILE [N]` prints the frames around the trigger. At
+  192 kHz the buffer holds 85 ms, at 44.1 kHz 370 ms: enough to see what
+  happened at a rate change ("acquired") or a glitch.
+- **Clock meters**: the CR45 and CR49 oscillators, counted over 1 s of
+  FCLK0 (the PS crystal), with the extremes since start and the board
+  temperature (the LM75 when its driver is bound; on this board the Zynq
+  die sensor), so drift with temperature shows; and which clock the
+  TX runs from (the kernel's choice, from the route GPIO). The PS
+  crystal is itself ~10 ppm off (see above), so the useful figure is
+  `line_vs_cr45_ppm` / `line_vs_cr49_ppm`: the line's rate against the
+  oscillator of its family, ~0 when the TX runs from it, the source's own
+  offset when it comes through the bypass (the XMOS board's clock).
+- **TX preroll**: silence before each stream the TX starts (after a stop
+  or a rate change), so the DAC has locked to the new rate before the first
+  sample instead of muting it. The PL holds the stream's first block, sends
+  it with the audio zeroed (channel status kept, so the DAC sees the new
+  rate) for the set time, rounded up to whole blocks, then the held block
+  and the rest unchanged; the formatter just waits. Both go out at the
+  stream's own pace (2 x fs words a second), like the formatter's: a burst
+  would fill the TX FIFO, and that backlog, kept for the whole stream, was
+  cut off by the stop at a gapless rate change (the outgoing track lost its
+  last ~190 frames in the first test, found by the monitor). Default 200 ms;
+  `preroll_ms` in the settings, 0 = off.
+
+Settings: `/etc/spdifmon.conf`, overridden by `/data/etc/spdifmon.conf`
+(`key = value`): `preroll_ms`, `capture_on`.
+
+Checked on the board (2026-12-21): version 2 found; CR45 +11.1 ppm and CR49
++9.0 ppm against the PS crystal (itself ~+10 ppm off, see above), the USB
+board's line through the bypass -2.55 ppm against CR49; with the 200 ms
+preroll, the whole UPnP suite bit-perfect (cold starts 16/44.1 and 24/192,
+both gapless rate changes, TX busy, RX holding the other family) and 30 of
+30 gapless queue transitions in a soak; `spdifmon --capture-on now` saves
+a capture. The test WAVs are synthetic (full-scale jumps, zero runs), so
+the click and gap counters run high on them; on music they stay near 0.
+
 ## DSD (DoP)
 
 `tools/make-dop-test.c` writes a 1 kHz DSD64 tone as DoP: 24-bit PCM at

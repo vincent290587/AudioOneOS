@@ -20,10 +20,32 @@ nothing, so start padding, gaps and buffer underruns don't matter, but any
 change to any non-zero sample (volume, resampling, dither, a lost or
 repeated frame) does.
 
+With a version 2 block it also watches for glitches on the wire (clicks,
+gaps of digital silence inside the music, the line resting and coming back
+within a stream), measures the board's oscillators against the PS crystal,
+sets the TX preroll (silence before each stream, so the DAC has locked
+before the music starts), and keeps a capture buffer of the last 2**15
+subframes armed: when an event it watches for happens (by default the line
+resting mid-stream, or a parity error), the samples around it are saved in
+/run/spdifmon/captures (the last 8).
+
   spdifmon                daemon: writes /run/spdifmon.json (root, /dev/mem)
   spdifmon --status       print /run/spdifmon.json
   spdifmon --watch        print live readings once a second (root)
   spdifmon --hash SRC     pcmhash of a file or URL
+  spdifmon --capture-on EVENTS
+                          what the capture waits for: a comma list of
+                          acquired, lost, break, click, gap, parity, or
+                          "default" (break,parity) or "now" (one capture
+                          at once). Until the daemon restarts.
+  spdifmon --captures     list the saved captures
+  spdifmon --show FILE [N]
+                          the N frames (default 8) on each side of a
+                          capture's trigger
+
+Settings: /etc/spdifmon.conf, then /data/etc/spdifmon.conf (key = value):
+  preroll_ms   silence before each TX stream (default 200, 0 = off)
+  capture_on   events for the capture buffer (default break,parity)
 """
 
 import collections
@@ -46,6 +68,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 BASE = 0x43C90000
+ROUTE = 0x81230000      # axi_gpio_route: [2] TX clock from an oscillator, [3] CR49
 ID = 0x53504D31
 STATUS = "/run/spdifmon.json"
 PCMHASH = "/usr/bin/pcmhash"
@@ -55,6 +78,15 @@ RATES = (32000, 44100, 48000, 88200, 96000, 176400, 192000)
 VERIFY_MIME = ("audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav",
                "audio/wave", "audio/vnd.wave")
 SNAP_S = 0.1            # snapshot period (a gap between tracks must hold one)
+RUN_DIR = "/run/spdifmon"
+CAP_DIR = RUN_DIR + "/captures"
+CAP_REQ = RUN_DIR + "/capture-on"
+CAP_KEEP = 8
+CONF = ("/etc/spdifmon.conf", "/data/etc/spdifmon.conf")
+EVENTS = ("software", "acquired", "lost", "break", "click", "gap", "parity")
+CAP_DEFAULT = "break,parity"
+# the clocks the meters count, and their nominal rates
+CLOCKS = (("cr45", 0x94, 45158400), ("cr49", 0x98, 49152000))
 GRACE_S = 8.0           # after a track ends: buffers drain, then judge
 M64 = (1 << 64) - 1
 
@@ -79,12 +111,16 @@ class Monitor:
         try:
             self.mm = mmap.mmap(fd, 0x1000, mmap.MAP_SHARED,
                                 mmap.PROT_READ | mmap.PROT_WRITE, offset=BASE)
+            self.route = mmap.mmap(fd, 0x1000, mmap.MAP_SHARED,
+                                   mmap.PROT_READ, offset=ROUTE)
         finally:
             os.close(fd)
         if self.r(0x00) != ID:
             raise OSError("spdif_mon: bad ID 0x%08x" % self.r(0x00))
         self.rate_log = self.r(0x40)
         self.clk_hz = self.r(0x44) or 200000000
+        self.version = self.r(0xFC) or 1
+        self.words = memoryview(self.mm).cast("I")   # single 32-bit accesses
 
     def present(self):
         return os.path.exists(self.node)
@@ -99,6 +135,7 @@ class Monitor:
         return self.r(off) | self.r(off + 4) << 32
 
     def snapshot(self):
+        d2max = self.r(0x78) if self.version >= 2 else 0   # cleared by the snapshot
         self.w(0x08, 1)
         st = self.r(0x04)
         return {
@@ -111,7 +148,58 @@ class Monitor:
             "peak": (self.r(0x2C), self.r(0x30)),
             "parity": self.r(0x34),
             "cs": self.r(0x38) | self.r(0x3C) << 32,
+            "d2max": d2max,
         }
+
+    # ---- version 2: detectors, clock meters, preroll, capture
+
+    def integrity(self):
+        """Free-running counters."""
+        return {"clicks": self.r(0x74), "gaps": self.r(0x80),
+                "gap_last": self.r(0x84), "breaks": self.r(0x88),
+                "locks": self.r(0x8C), "parity": self.r(0x34)}
+
+    def clocks(self):
+        return {"gates": self.r(0x90), "gate": self.r(0xA4),
+                **{name: self.r(off) for name, off, _ in CLOCKS}}
+
+    def tx_clock(self):
+        """The clock the kernel chose for the TX (route bits 2 and 3)."""
+        v = struct.unpack_from("<I", self.route, 0)[0]
+        return ("cr49" if v & 8 else "cr45") if v & 4 else "mmcm"
+
+    def set_preroll(self, ms):
+        self.w(0xA8, max(0, min(255, (ms + 9) // 10)))
+
+    def preroll(self):
+        st = self.r(0xAC)
+        return {"ms": self.r(0xA8) * 10, "count": st & 0xFFFF,
+                "last_skipped": bool(st >> 20 & 1)}
+
+    def cap_arm(self, mask, post=None):
+        depth = self.r(0x6C)
+        self.w(0x50, depth // 2 if post is None else post)
+        self.w(0x48, 1 | (mask & 0xFF) << 8)
+
+    def cap_trigger(self):
+        self.w(0x48, 2)
+
+    def cap_state(self):
+        st = self.r(0x4C)
+        return {"writing": bool(st & 1), "triggered": bool(st & 2),
+                "done": bool(st & 4), "cause": st >> 8 & 0xFF}
+
+    def cap_read(self):
+        """The frozen buffer, oldest entry first, and the trigger's index in
+        it (len(entries) for a lock loss: after the last one)."""
+        depth, wptr = self.r(0x6C), self.r(0x58)
+        fill, tidx = self.r(0x5C), self.r(0x54)
+        first = (wptr - fill) % depth
+        self.w(0x60, first)
+        rd = 0x64 // 4
+        words = self.words
+        entries = [words[rd] for _ in range(fill)]   # each read advances
+        return entries, (tidx - first) % depth
 
 
 def depth(ormask):
@@ -388,6 +476,185 @@ def cs_decode(cs):
             "audio": not cs & 2}
 
 
+def event_mask(names):
+    m = 0
+    for n in names.replace(" ", "").split(","):
+        if n:
+            m |= 1 << EVENTS.index(n)
+    return m
+
+
+def event_names(mask):
+    return [n for i, n in enumerate(EVENTS) if mask >> i & 1]
+
+
+def read_conf():
+    conf = {}
+    for path in CONF:
+        try:
+            with open(path) as f:
+                for line in f:
+                    k, sep, v = line.partition("=")
+                    if sep and not k.strip().startswith("#"):
+                        conf[k.strip()] = v.strip()
+        except OSError:
+            pass
+    return conf
+
+
+def board_temp():
+    """The LM75 next to the oscillators, else the Zynq's die sensor (XADC),
+    in degrees C, and which; or (None, None)."""
+    for d in glob.glob("/sys/class/hwmon/hwmon*"):
+        try:
+            with open(d + "/name") as f:
+                if f.read().strip() != "lm75":
+                    continue
+            with open(d + "/temp1_input") as f:
+                return int(f.read()) / 1000.0, "board"
+        except (OSError, ValueError):
+            pass
+    x = "/sys/bus/iio/devices/iio:device0/in_temp0_"
+    try:
+        with open(x + "raw") as a, open(x + "offset") as b, open(x + "scale") as c:
+            return (int(a.read()) + int(b.read())) * float(c.read()) / 1000.0, "die"
+    except (OSError, ValueError):
+        return None, None
+
+
+def decode_entry(e):
+    s = e & 0xFFFFFF
+    return {"sample": s - (1 << 24) if s & 0x800000 else s,
+            "ch": "LLR"[e >> 28 & 3], "block": (e >> 28 & 3) == 0,
+            "v": e >> 24 & 1, "u": e >> 25 & 1, "c": e >> 26 & 1,
+            "p": e >> 27 & 1, "rest": bool(e >> 30 & 1), "click": bool(e >> 31 & 1)}
+
+
+def save_capture(mon, rate):
+    entries, trig = mon.cap_read()
+    cause = event_names(mon.cap_state()["cause"])
+    os.makedirs(CAP_DIR, exist_ok=True)
+    t = time.time()
+    name = "%s-%s.json" % (time.strftime("%Y%m%d-%H%M%S", time.localtime(t)),
+                           "+".join(cause) or "none")
+    with open(os.path.join(CAP_DIR, name), "w") as f:
+        json.dump({"time": int(t), "cause": cause, "rate": rate,
+                   "trigger": trig,
+                   "entries": entries}, f)
+    for old in sorted(os.listdir(CAP_DIR))[:-CAP_KEEP]:
+        try:
+            os.unlink(os.path.join(CAP_DIR, old))
+        except OSError:
+            pass
+    return name, len(entries), trig
+
+
+class ClockWatch:
+    """The oscillators' frequency, once a gate (1 s), against FCLK0 (the PS
+    crystal), with the extremes and the board temperature."""
+
+    def __init__(self):
+        self.gates = None
+        self.cur = {}
+        self.ext = {}
+        self.temp = (None, None)
+
+    def update(self, mon):
+        c = mon.clocks()
+        if c["gates"] == self.gates:
+            return
+        self.gates = c["gates"]
+        scale = 100e6 / c["gate"] if c["gate"] else 1.0   # counts per second
+        self.temp = board_temp()
+        cur = {}
+        for name, _, nom in CLOCKS:
+            hz = c[name] * scale
+            d = {"hz": round(hz)}
+            if nom and hz:
+                ppm = (hz - nom) / nom * 1e6
+                d["ppm"] = round(ppm, 2)
+                lo, hi = self.ext.get(name, (ppm, ppm))
+                self.ext[name] = (min(lo, ppm), max(hi, ppm))
+                d["ppm_range"] = [round(x, 2) for x in self.ext[name]]
+            cur[name] = d
+        cur["tx"] = {"source": mon.tx_clock()}
+        self.cur = cur
+
+    def info(self, out):
+        d = dict(self.cur)
+        d["reference"] = "FCLK0 (PS crystal)"
+        if self.temp[0] is not None:
+            d["temp_c"] = round(self.temp[0], 1)
+            d["temp_sensor"] = self.temp[1]
+        # the line against the oscillator of its family: ~0 when the TX runs
+        # from it, the source's own offset when it comes through the bypass
+        nom, ppm = out.get("nominal"), out.get("ppm")
+        if nom and ppm is not None:
+            osc = "cr45" if nom % 11025 == 0 else "cr49"
+            if "ppm" in self.cur.get(osc, {}):
+                d["line_vs_" + osc + "_ppm"] = round(ppm - self.cur[osc]["ppm"], 2)
+        return d
+
+
+WRAP = {"breaks": 0xFFFF, "gaps": 0xFFFF, "clicks": 0xFFFF, "locks": 0xFFFF,
+        "parity": 0xFFFFFFFF}
+
+
+class Integrity:
+    """Glitch counters since the daemon started, with each new event logged."""
+
+    def __init__(self, mon):
+        self.base = mon.integrity()
+        self.prev = dict(self.base)
+        self.since = int(time.time())
+        self.total = {k: 0 for k in WRAP}
+        self.events = collections.deque(maxlen=20)
+        self.logged = {}
+        self.unlogged = {}
+
+    def update(self, mon, out):
+        cur = mon.integrity()
+        locked = out.get("locked")
+        for k in ("breaks", "gaps", "clicks", "parity"):
+            n = (cur[k] - self.prev[k]) & WRAP[k]
+            if n:
+                what = {"breaks": "line rested within the stream",
+                        "gaps": "digital silence inside the music (%d frames)" % cur["gap_last"],
+                        "clicks": "sample jump over the click threshold",
+                        "parity": "parity error"}[k]
+                self.events.append({"time": int(time.time()), "kind": k, "n": n,
+                                    "rate": out.get("nominal")})
+                # one line per kind per 10 s at most (hot masters can click
+                # over the threshold for real)
+                self.unlogged[k] = self.unlogged.get(k, 0) + n
+                now = time.monotonic()
+                if (locked or k == "breaks") and now - self.logged.get(k, -99) >= 10:
+                    log.warning("glitch: %d x %s (%s)", self.unlogged.pop(k), what,
+                                khz_txt(out.get("nominal")))
+                    self.logged[k] = now
+        for k in self.total:
+            self.total[k] += (cur[k] - self.prev[k]) & WRAP[k]
+        self.prev = cur
+        self.cur = cur
+
+    def info(self, snaps, rate):
+        # the PL's counters wrap (16 bits): keep running totals
+        d = dict(self.total)
+        if self.cur["gap_last"] and rate:
+            d["gap_last_ms"] = round(self.cur["gap_last"] * 1000.0 / rate, 2)
+        d2 = max((x["d2max"] for x in snaps), default=0)
+        # D2_MAX is |s[n] - 2 s[n-1] + s[n-2]| / 2**11; half of it is the
+        # size of a step
+        d["max_jump_dbfs"] = dbfs(d2 * 1024.0) if d2 else None
+        d["since"] = self.since
+        d["recent"] = list(self.events)
+        return d
+
+
+def khz_txt(rate):
+    return "%g kHz" % (rate / 1000.0) if rate else "rate unknown"
+
+
 def summary(mon, snaps):
     """snaps: the last few seconds of full snapshots."""
     s = snaps[-1]
@@ -439,6 +706,11 @@ def daemon():
     signal.signal(signal.SIGTERM, lambda *_: running.__setitem__(0, False))
 
     mon = None
+    integ = clocks = None
+    cap_mask = 0
+    captures = []
+    os.makedirs(RUN_DIR, exist_ok=True)
+    os.chmod(RUN_DIR, 0o1777)        # spdifmon --capture-on, as any user
     snaps = collections.deque(maxlen=int(6 / SNAP_S))       # full, 6 s
     hist = collections.deque(maxlen=int(1800 / SNAP_S))     # (t, sum, count), 30 min
     ver = Verifier(UPNP)
@@ -450,7 +722,17 @@ def daemon():
             hist.clear()
             try:
                 mon = Monitor()
-                log.info("monitor found (rate window 2^%d frames)", mon.rate_log)
+                log.info("monitor found (version %d, rate window 2^%d frames)",
+                         mon.version, mon.rate_log)
+                if mon.version >= 2:
+                    conf = read_conf()
+                    pre = int(conf.get("preroll_ms", "200"))
+                    mon.set_preroll(pre)
+                    cap_mask = event_mask(conf.get("capture_on", CAP_DEFAULT))
+                    mon.cap_arm(cap_mask)
+                    integ, clocks = Integrity(mon), ClockWatch()
+                    log.info("preroll %d ms; capture on %s", pre,
+                             ",".join(event_names(cap_mask)) or "nothing")
             except OSError as e:
                 write_status({"time": int(time.time()), "error": str(e)})
                 time.sleep(5)
@@ -467,12 +749,65 @@ def daemon():
                 log.warning("verify: %s", e)
             d = summary(mon, snaps)
             d.update(ver.info())
+            if mon.version >= 2:
+                try:
+                    cap_mask = v2_tick(mon, d, snaps, integ, clocks, cap_mask, captures)
+                except (OSError, ValueError) as e:
+                    log.warning("v2: %s", e)
             write_status(d)
         time.sleep(SNAP_S)
     try:
         os.unlink(STATUS)
     except OSError:
         pass
+
+
+def v2_tick(mon, d, snaps, integ, clocks, cap_mask, captures):
+    """Once a second: glitch counters, clocks, preroll, the capture."""
+    integ.update(mon, d)
+    clocks.update(mon)
+    d["integrity"] = integ.info(snaps, d.get("nominal"))
+    d["clocks"] = clocks.info(d)
+    d["preroll"] = mon.preroll()
+    # a request from spdifmon --capture-on
+    try:
+        with open(CAP_REQ) as f:
+            req = f.read().strip()
+        os.unlink(CAP_REQ)
+        if req == "now":
+            mon.cap_trigger()
+        else:
+            cap_mask = event_mask(CAP_DEFAULT if req == "default" else req)
+            mon.cap_arm(cap_mask)
+            log.info("capture on %s", ",".join(event_names(cap_mask)) or "nothing")
+    except FileNotFoundError:
+        pass
+    st = mon.cap_state()
+    if st["done"]:
+        name, n, trig = save_capture(mon, d.get("nominal"))
+        log.info("capture saved: %s (%d subframes, trigger at %d)", name, n, trig)
+        captures.append(name)
+        del captures[:-CAP_KEEP]
+        mon.cap_arm(cap_mask)
+    d["capture"] = {"on": event_names(cap_mask), "writing": st["writing"],
+                    "saved": list(captures), "dir": CAP_DIR}
+    return cap_mask
+
+
+def show_capture(path, n=8):
+    with open(path) as f:
+        c = json.load(f)
+    e, t = c["entries"], c["trigger"]
+    print("%s: %s, %s, %d subframes, trigger at %d" % (
+        os.path.basename(path), "+".join(c["cause"]), khz_txt(c.get("rate")),
+        len(e), t))
+    for i in range(max(0, t - 2 * n), min(len(e), t + 2 * n + 1)):
+        x = decode_entry(e[i])
+        flags = "".join(f for f, on in (("B", x["block"]), ("R", x["rest"]),
+                                         ("K", x["click"]), ("V", x["v"])) if on)
+        print("%s%6d  %s %9d  0x%06x  c%d %s" % (
+            ">" if i == t else " ", i - t, x["ch"], x["sample"],
+            e[i] & 0xFFFFFF, x["c"], flags))
 
 
 def watch():
@@ -498,6 +833,17 @@ def main():
             print(json.dumps(json.load(f), indent=2))
     elif a[0] == "--watch":
         watch()
+    elif a[0] == "--capture-on" and len(a) == 2:
+        if a[1] not in ("now", "default"):
+            event_mask(a[1])                 # ValueError on a bad name
+        with open(CAP_REQ, "w") as f:
+            f.write(a[1])
+        print("asked the daemon; it acts within a second")
+    elif a[0] == "--captures":
+        for name in sorted(os.listdir(CAP_DIR)) if os.path.isdir(CAP_DIR) else []:
+            print(os.path.join(CAP_DIR, name))
+    elif a[0] == "--show" and len(a) in (2, 3):
+        show_capture(a[1], int(a[2]) if len(a) == 3 else 8)
     elif a[0] == "--hash" and len(a) == 2:
         print(json.dumps(pcmhash(a[1])))
     else:
