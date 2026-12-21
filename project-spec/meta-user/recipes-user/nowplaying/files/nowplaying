@@ -511,10 +511,14 @@ class AirPlayMeta(threading.Thread):
                     pass
             elif typ == b"ssnc" and code in (b"clip", b"dapo", b"acre", b"daid"):
                 self.dacp[code.decode()] = text().strip()
+                log.info("AirPlay %s: %s", code.decode(),
+                         "(token)" if code == b"acre" else text().strip())
                 return
             elif typ == b"ssnc" and code in (b"pbeg", b"prsm"):
+                log.info("AirPlay %s", {b"pbeg": "play begins", b"prsm": "resumed"}[code])
                 self.playing = True
             elif typ == b"ssnc" and code in (b"pend", b"pfls"):
+                log.info("AirPlay %s", {b"pend": "session ends", b"pfls": "paused (flush)"}[code])
                 self.playing = False
                 if code == b"pend":
                     self.title = self.artist = self.album = ""
