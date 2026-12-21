@@ -335,9 +335,19 @@ document.querySelector(".ctl").onclick = async e => {
 };
 
 const secs = t => (t || "0:0:0").split(":").reduce((a, b) => a * 60 + (+b || 0), 0);
+const hms = x => x == null ? "" : [Math.floor(x / 3600), Math.floor(x % 3600 / 60), Math.floor(x % 60)].join(":");
 async function status() {
   let s; try { s = await api("/api/status"); } catch (e) { return; }
   $("#srv").textContent = s.server || "library";
+  const sp = s.spotify || {}, so = (s.output || {}).source;
+  // Spotify (Soloist): while it holds the output, or plays, or is paused
+  // and nothing else does
+  const spot = sp.title && (so === "spotify" || (!so && sp.active && ["playing", "paused"].includes(sp.status)));
+  if (spot) {
+    s = Object.assign({}, s, {track: {title: sp.title, artist: sp.artist, album: sp.album, art: sp.art},
+      state: sp.status === "playing" ? "PLAYING" : "PAUSED_PLAYBACK", radio: null,
+      time: hms(sp.position), duration: hms(sp.duration)});
+  }
   let t = s.track; const playing = s.state === "PLAYING" || s.state === "PAUSED_PLAYBACK";
   const rd = s.radio && playing ? s.radio : null;
   if (rd) { const n = rd.now || {};
@@ -364,7 +374,13 @@ async function status() {
       (same ? `<span class="ok">✓ native rate${rd.codec === "FLAC" ? ", lossless" : ""}</span>`
             : '<span class="bad">resampled</span>');
   } else if (o.bypass) chain = '<span class="k">Output</span> USB S/PDIF bypass <span class="ok">bit-perfect</span>';
-  else if (t && playing && o.source === "upnp" && tx) {
+  else if (spot) {
+    const q = sp.quality || {}, c = sp.check || {};
+    chain = `<span class="k">Spotify</span> ` + (q.tier === "lossless" ? `lossless ${q.bits || 16}-bit ${khz(q.rate || 44100)}` : esc(q.tier || "")) +
+      (tx ? ` → <span class="k">Out</span> ${khz(tx.rate)}` : "") +
+      ({clean: ' <span class="ok">✓ bit-perfect</span>', altered: ' <span class="bad">✗ altered</span>',
+        checking: ' <span class="k">checking…</span>'}[c.verdict] || "");
+  } else if (t && playing && o.source === "upnp" && tx) {
     const same = tx.rate === t.rate;
     chain = `<span class="k">Track</span> ${khz(t.rate)} → <span class="k">Out</span> ${khz(tx.rate)} ` +
       (same ? '<span class="ok">✓ native rate</span>' : '<span class="bad">resampled</span>');

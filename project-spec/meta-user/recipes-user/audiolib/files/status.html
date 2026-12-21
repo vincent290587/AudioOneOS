@@ -57,6 +57,7 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
   <section id="sys"><h2>System</h2></section>
   <section id="upd"><h2>Updates (A/B)</h2></section>
   <section id="svc"><h2>Services</h2></section>
+  <section id="spot"><h2>Spotify Connect</h2></section>
   <section id="api"><h2>API · starred songs (home network only)</h2>
     <p>Songs starred with K1 (press twice) or the library page's ☆, from any source: web radio,
       AirPlay or the library. Any computer on this network can read them, a script or an AI
@@ -156,6 +157,37 @@ function updates(sys) {
   ]) + (rows ? `<table style="margin-top:10px"><tr><th>Slot</th><th>Status</th><th>Version · installed</th></tr>${rows}</table>` : "");
 }
 
+function spotify(st) {
+  const s = st.spotify || {}, now = Date.now() / 1000;
+  if (!s.installed) { $("#spot").innerHTML = '<h2>Spotify Connect</h2><div class="dim">soloist not in this image</div>'; return; }
+  const svc = s.service === "running" ? (s.connected ? '<span class="ok">running</span>' : "starting")
+    : s.service === "missing" ? '<span class="bad">no Soloist binary</span> <span class="dim">· tools/soloist-update.sh</span>'
+    : s.service === "expired" ? '<span class="bad">build expired</span> <span class="dim">· tools/soloist-update.sh</span>'
+    : `<span class="bad">${esc(s.service || "stopped")}</span>`;
+  let exp = "—";
+  if (s.expires) {
+    const days = Math.floor((s.expires - now) / 86400);
+    const when = new Date(s.expires * 1000).toISOString().slice(0, 10);
+    exp = `<span class="${days < 14 ? "bad" : ""}">${when} · ${days} days</span>` +
+      (days < 14 ? ' <span class="dim">· download a new build</span>' : "");
+  }
+  const q = s.quality || {}, c = s.check || {};
+  const qual = q.tier ? (q.tier === "lossless" ? `lossless · ${q.bits || 16}-bit · ${khz(q.rate || 44100)}` : esc(q.tier)) : "—";
+  const chk = {clean: '<span class="ok">✓ bit-perfect (every sample on its grid)</span>',
+    checking: '<span class="dim">checking…</span>', altered: '<span class="bad">✗ samples altered by Soloist</span>',
+    lossy: '<span class="dim">lossy stream: not checkable</span>'}[c.verdict] || "—";
+  const what = s.title ? `${esc(s.artist)} – ${esc(s.title)}` + (s.status !== "playing" ? ` <span class="dim">(${esc(s.status)})</span>` : "") : "—";
+  $("#spot").innerHTML = "<h2>Spotify Connect</h2>" + dl([
+    ["Service", svc],
+    ["Account", s.logged_in ? (s.active ? '<span class="ok">AudioOne is the active device</span>' : "logged in") : '<span class="dim">pick AudioOne in a Spotify app</span>'],
+    ["Playing", what],
+    ["Quality", qual],
+    ["Check", chk],
+    ["Build expires", exp],
+    ["Version", s.version ? `<span class="dim">${esc(s.version.replace(/^soloist /, ""))}</span>` : "—"],
+  ]);
+}
+
 function services(sys) {
   const chips = Object.entries(sys.services || {}).map(([k, v]) =>
     `<span class="chip ${v ? "on" : "off"}">${esc(k)}</span>`).join("");
@@ -167,7 +199,7 @@ async function tick() {
     const [sys, st] = await Promise.all([fetch("/api/system").then(r => r.json()),
                                          fetch("/api/status").then(r => r.json())]);
     window._st = st;
-    output(st); sources(sys); system(sys); updates(sys); services(sys);
+    output(st); sources(sys); system(sys); updates(sys); services(sys); spotify(st);
     last = Date.now();
   } catch (e) { /* keep the last view; the age shows it */ }
   const age = last ? Math.round((Date.now() - last) / 1000) : null;

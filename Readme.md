@@ -23,11 +23,12 @@ LCD version is on branch `fpga-overlay`. Plan and status:
 | `project-spec/meta-user/recipes-bsp/device-tree/files/pl-custom.dtsi` | Additions to the PL overlay (formatter ↔ S/PDIF/I2S links for the sound cards, GPIO line names, nRF UART, AFI, SPI0 with the TFT and touch) |
 | `project-spec/meta-user/recipes-firmware/audio-fpga` | Firmware app: bitstream + overlay installed in `/lib/firmware/xilinx/audio-fpga/` |
 | `project-spec/meta-user/recipes-kernel/linux` | Kernel config fragments (`tft.cfg`: ILI9341 + touch) and the audio driver patches |
-| `project-spec/meta-user/recipes-user` | Audio apps: `audiohub` (source selector), `audiolib` (library page), `nowplaying` (TFT screen), `spdifmon` (S/PDIF output monitor, bit-perfect check), gmrender-resurrect, librespot, spotifyd, mdac |
+| `project-spec/meta-user/recipes-user` | Audio apps: `audiohub` (source selector), `audiolib` (library page), `nowplaying` (TFT screen), `spdifmon` (S/PDIF output monitor, bit-perfect check), `soloist` (Spotify Connect: Spotify Soloist runner and libpulse shim), gmrender-resurrect, librespot, spotifyd, mdac |
 | `project-spec/meta-user/recipes-multimedia/shairport-sync` | AirPlay receiver (classic AirPlay) |
 | `project-spec/meta-user/recipes-multimedia/librespot` | Spotify Connect, prebuilt; not in the image (see below) |
 | `tools/noboard-dtbo.sh` | Makes the overlay variant for a board without the audio board |
 | `tools/make-dop-test.c` | Writes a DSD64 test tone as a DoP WAV (DSD over PCM), to see whether the amplifier decodes DoP |
+| `tools/soloist-update.sh` | Installs or updates Spotify Soloist (the user's own download) on the board |
 | `tools/build-librespot.sh` | Cross-builds librespot with a rustup toolchain (`tools/librespot-patches`) |
 | `docs/ab-update-spec.md` | Specification (not implemented yet) of A/B updates with RAUC, a read-only root, QSPI boot and a QSPI recovery system |
 
@@ -141,7 +142,7 @@ in `/run/audiohub.json`; logs go to syslog.
 | `bt` | `i2s_rx_bt` → formatter_bt | a probe gets non-silent data |
 | `airplay` | shairport-sync → `hw:Loopback,0,0` | the loopback subdevice runs and shairport-sync's metadata heartbeat (`phbt`, UDP 127.0.0.1:5555) is under 2.5 s old |
 | `upnp` | gmrender-resurrect → the S/PDIF output itself (ALSA `spdif_out`: the TX in S24_LE only; type `direct`) | gmrender reports PLAYING or TRANSITIONING |
-| `spotify` | librespot → `hw:Loopback,0,2` (not installed) | the loopback subdevice runs |
+| `spotify` | Spotify Soloist → libpulse shim → `hw:Loopback,0,2` | the loopback subdevice runs (the shim keeps it running with silence for 2 min after a pause); `pause_cmd` pauses it when another source takes over |
 
 The newest source to start wins; when it stops, the output falls back to
 the highest-priority source still active. audiohub copies the source to the
@@ -209,6 +210,65 @@ on and transmitter not running); `bypass_line` is the GPIO itself.
   for librespot (1.85+). The patch in `tools/librespot-patches` lets
   discovery listen on IPv4: this kernel has no IPv6. Settings are in
   `/etc/default/librespot` (24-bit, no dither, full start volume, Avahi).
+
+### Spotify Connect (Spotify Soloist)
+
+Spotify Soloist (Aug 2026) is Spotify's own headless Connect client; it
+replaces librespot. Pick "AudioOne" in any Spotify app. With Lossless
+chosen in the app it plays FLAC 16 or 24-bit at 44.1 kHz, and arrives on the
+S/PDIF wire bit-perfect (checked below).
+
+- **Not in the image.** Spotify asks not to redistribute it, and every build
+  expires after 90 days. Download the ARMv7/ARM32 Linux build from
+  developer.spotify.com (Soloist → Downloads and updates), then
+  `tools/soloist-update.sh soloist_release_arm32.tar.gz`: it copies the
+  binary to `~/soloist` on the board (`/data`, kept across A/B updates).
+  The service picks a new binary up within a minute. The status page shows
+  when the build expires (red under 14 days); an expired build waits for a
+  new one.
+- **First install only:** an API key from a Premium account (Spotify for
+  Developers dashboard), stored on the board without it showing anywhere:
+  `ssh -t petalinux@audioone.local 'read -rsp "API key: " K; echo; printf
+  "%s\n" "$K" | ~/soloist/soloist setup-api-key --data-dir ~/soloist/data'`.
+  Then select AudioOne once in a Spotify app (it logs in and keeps the
+  credentials in `~/soloist/data`).
+- **Audio path.** Soloist plays only through PipeWire or PulseAudio. The
+  `soloist` recipe's `/usr/lib/soloist/libpulse.so.0` (`pulse_alsa.c`)
+  implements the part of the PulseAudio client API it uses and writes the
+  stream into `hw:Loopback,0,2` at its own rate as S32_LE: no mixing,
+  resampling or volume. Soloist hands over FLOAT32; 16- and 24-bit values
+  are exact in a float, and the shim's ×2^31 is exact. Volume requests are
+  ignored (the volume is the amplifier's); Soloist runs with
+  `--volume-passthrough --volume-normalization off -i 100`.
+- **Pauses and starts.** audiohub routes the loopback only while it runs,
+  and alsaloop needs a moment to start, which cut ~0.5 s off every resume.
+  The shim keeps the loopback running with digital silence for 2 min after
+  a pause (`HOLD`), and puts 1.5 s of silence ahead of a start after a stop
+  (`LEADIN`).
+- **Service.** `/etc/init.d/soloist` (S96) runs `soloist-run` as petalinux:
+  it restarts Soloist when it exits or when its binary changes, and logs to
+  syslog (tag `soloist`). Settings: `/etc/soloist.conf`, overridden by
+  `/data/etc/soloist` (device name, WebSocket address, hold, lead-in).
+  The WebSocket API listens on 127.0.0.1:8765 only (it has no
+  authentication). `soloist-ctl pause|play|next|prev|now|status|trace`.
+- **Integration.** audiolib follows Soloist's events (`soloist-ctl trace`):
+  `"spotify"` in `/api/status` (track, artist, album, cover, position,
+  quality, check), `/api/control` goes to Spotify while it holds the output
+  (or is paused and nothing else plays), and a star keeps `spotify_uri` and
+  `spotify_url`. nowplaying shows it (SPOTIFY chip, cover, progress) and K1
+  controls it. audiohub pauses it when another source takes over.
+- **Bit-perfect checks.** Per track, the shim counts samples off the 16-
+  and 24-bit grids: a lossless track that Soloist passes unchanged stays
+  exactly on its source's grid (any gain, loudness normalisation, dither or
+  resampling knocks it off), shown as "Lossless, bit-perfect" on the screen
+  and the status page. End to end, `soloist-wirecheck [seconds]` pauses,
+  plays, pauses again and compares the shim's hash of the samples it played
+  with spdif_mon's sum over the same window (the same per-sample hash as
+  pcmhash; silence adds nothing, so no alignment is needed). Tested
+  2026-12-21: 16-bit lossless, 1,794,797 non-zero samples, sums equal, and
+  the same across a cold start (alsaloop restarted, the lead-in absorbing
+  it); a 24-bit lossless track stayed on its grid (1.4 M samples). Lossy
+  streams (Ogg, tier "high") are off any grid by nature: not checkable.
 
 ## Music library page
 
@@ -473,6 +533,8 @@ Other paths, for reference:
   change rate and format while the capture side stays open; without it,
   every track was resampled to the first one's rate.
   (Since then gmrender plays to the TX directly; see Audio routing.)
+- Spotify: Soloist → libpulse shim → loopback → alsaloop, verified on the
+  wire with `soloist-wirecheck` (see Spotify Connect).
 - S/PDIF in: the PL bypass copies I_SPDIF to O_SPDIF.
 - USB: the USB interface's own S/PDIF output is I_SPDIF (H1 pin 1), so
   USB audio takes the PL bypass and is bit-perfect at every rate (checked

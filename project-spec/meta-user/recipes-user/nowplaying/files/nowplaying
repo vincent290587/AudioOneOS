@@ -8,8 +8,9 @@ The layout follows the framebuffer's size. The kernel drives the panel
 program only draws into the framebuffer and reads touches.
 
 Sources of information:
-  audiolib  /api/status: transport state, position, track, radio, and the
-            audiohub source and output rates. Controls go to /api/control
+  audiolib  /api/status: transport state, position, track, radio, the
+            audiohub source and output rates, and Spotify ("spotify":
+            Spotify Soloist's track, position, quality and grid check). Controls go to /api/control
             and /api/play (radio stations).
   shairport-sync's metadata pipe: AirPlay title, artist, album, cover art
             and progress, and the sender's DACP remote-control address,
@@ -759,12 +760,21 @@ class Model:
             self.starred.add(song_key(e.get("title"), e.get("artist")))
         return e
 
-    def control(self, action):
-        """A tap on a control: returns True if it did something."""
+    def control(self, action, spotify=False):
+        """A tap on a control: returns True if it did something. spotify:
+        send it to Spotify (it plays, or played last)."""
         with self.lock:
             st = dict(self.status)
         radio = st.get("radio")
         try:
+            if spotify:
+                sp = st.get("spotify") or {}
+                if action == "play":
+                    action = "pause" if sp.get("status") == "playing" else "resume"
+                r = http_json(self.api + "/api/control",
+                              {"action": action, "target": "spotify"}, timeout=12)
+                self.kick.set()
+                return bool(r.get("ok"))
             if action == "play":
                 state = st.get("state")
                 if state == "PLAYING":
@@ -849,6 +859,33 @@ def source_view(model, air):
     now = time.monotonic()
     v = {"mode": "idle", "clock": time.strftime("%H:%M"),
          "date": time.strftime("%A %d %B")}
+
+    sp = st.get("spotify") or {}
+    if src == "spotify" or (src is None and sp.get("status") == "playing"):
+        q = sp.get("quality") or {}
+        if q.get("tier") == "lossless":
+            quality = f"{khz(q.get('rate') or 44100)} · {q.get('bits') or 16}-bit"
+        else:
+            quality = "Spotify " + (q.get("tier") or "")
+        playing = sp.get("status") == "playing"
+        el, du = sp.get("position"), sp.get("duration")
+        if el is not None and playing:
+            el += now - fetched
+        v.update(mode="spotify", chip="SPOTIFY", title=sp.get("title") or "Spotify",
+                 artist=sp.get("artist", ""), album=sp.get("album", ""),
+                 art=sp.get("art") or None, art_src=sp.get("art"),
+                 playing=playing, controls=True, quality=quality,
+                 elapsed=min(el, du) if el is not None and du else el, duration=du)
+        verdict = (sp.get("check") or {}).get("verdict")
+        if verdict == "clean":
+            v["badge"] = ("Lossless, bit-perfect", GOOD, "tick")
+        elif verdict == "checking":
+            v["badge"] = ("Lossless, checking", DIM, "dot")
+        elif verdict == "altered":
+            v["badge"] = ("Altered by Spotify", BAD, "cross")
+        elif verdict == "lossy":
+            v["badge"] = ("Lossy stream", DIM, "dot")
+        return v
 
     if src == "airplay" or (src is None and air and air["playing"]):
         a = air or {}
@@ -1180,6 +1217,7 @@ class App:
         self.light = Backlight(d.getfloat("fade", 0.8)) if isinstance(out, Framebuffer) else None
         self.busy_at, self.blanked, self.dimmed = time.monotonic(), False, None
         self.last_view, self.pub_sig, self.pub_at, self.pub_art = None, None, 0.0, None
+        self.last_mode = None       # the last source shown playing
         self.out_png = isinstance(out, PngOut)
 
     def tap(self, rx, ry):
@@ -1201,8 +1239,16 @@ class App:
         self.wake.set()
         a = self.air.snapshot() if self.air else None
         mode = view(self.model, a)["mode"]
-        # A paused AirPlay sender keeps its session (and DACP) open but no
-        # longer holds the output, so the view is idle: resume goes to it.
+        with self.model.lock:
+            sp = dict(self.model.status.get("spotify") or {})
+        # Paused, Spotify and AirPlay give the output back (the view is
+        # idle): resume goes to the one that played last.
+        if mode == "spotify" or (mode == "idle" and self.last_mode == "spotify"
+                                 and sp.get("active")):
+            log.info("control %s -> Spotify", name)
+            threading.Thread(target=self.model.control, args=(name, True),
+                             daemon=True).start()
+            return
         if mode == "airplay" or (mode == "idle" and a and a["remote"]):
             log.info("control %s -> AirPlay sender (DACP)", name)
             target = self.air.control
@@ -1256,6 +1302,8 @@ class App:
             a = self.air.snapshot() if self.air else None
             v = view(self.model, a)
             self.last_view = v
+            if v["mode"] != "idle":
+                self.last_mode = v["mode"]
             self.publish(v)
             if time.monotonic() > self.pressed_until:
                 self.pressed = None

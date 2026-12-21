@@ -1,0 +1,36 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          soloist
+# Required-Start:    $local_fs $network $syslog audiohub
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Spotify Connect (Spotify Soloist, installed on /data)
+### END INIT INFO
+
+PIDFILE=/run/soloist.pid
+. /etc/soloist.conf
+[ -r /data/etc/soloist ] && . /data/etc/soloist
+
+case "$1" in
+start)
+	echo "Starting soloist"
+	mkdir -p /run/soloist
+	chown "$USER" /run/soloist
+	start-stop-daemon -S -b -m -p $PIDFILE -c "$USER" -x /usr/bin/soloist-run
+	;;
+stop)
+	echo "Stopping soloist"
+	start-stop-daemon -K -p $PIDFILE -s TERM --retry 5
+	rm -f $PIDFILE
+	;;
+restart)
+	$0 stop
+	$0 start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0

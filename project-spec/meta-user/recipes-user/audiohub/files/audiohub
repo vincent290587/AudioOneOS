@@ -304,6 +304,9 @@ class Source:
         self.activity = sec.get("activity", "")
         self.was_idle = True
         self.upnp = sec.get("upnp_control", "")
+        # loopback players: a command that pauses the player, run when
+        # another source takes the output over (it would play on unheard)
+        self.pause_cmd = sec.get("pause_cmd", "")
         # alsaloop sync mode for this source (default: [general] sync), and
         # a GPIO line held high while audiohub runs (bt_master: the PL
         # clocks the source from the TX's own oscillator).
@@ -600,8 +603,20 @@ class Hub:
             if s.type == "direct" and s is not keep:
                 s.release()
 
+    def pause_others(self, keep):
+        for s in self.sources:
+            if s is not keep and s.pause_cmd and s.active:
+                log.info("%s: paused (%s takes over)", s.name, keep.name)
+                try:
+                    subprocess.Popen(s.pause_cmd.split(), stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError as e:
+                    log.warning("%s: %s: %s", s.name, s.pause_cmd, e)
+
     def route(self, src):
         self.stop_loop()
+        if src is not None:
+            self.pause_others(src)
         if src is not None and src.type != "direct":
             # alsaloop, and the bypass (which applies only while the
             # transmitter is quiet), need the output back from a direct

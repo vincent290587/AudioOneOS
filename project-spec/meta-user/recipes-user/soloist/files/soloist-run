@@ -1,0 +1,72 @@
+#!/bin/sh
+# Run Spotify Soloist as a service (started by /etc/init.d/soloist as $USER):
+# plays through the libpulse shim into audiohub's loopback, restarts it when
+# it exits or when a new binary is put in $DIR, and logs to syslog (without
+# the 10-second "playing" lines).
+. /etc/soloist.conf
+[ -r /data/etc/soloist ] && . /data/etc/soloist
+RUN=/run/soloist
+BIN="$DIR/soloist"
+export LD_LIBRARY_PATH=/usr/lib/soloist
+export PULSE_ALSA_DEVICE=hw:Loopback,0,2
+export PULSE_ALSA_STATUS=$RUN/shim.json
+export PULSE_ALSA_HOLD=$HOLD PULSE_ALSA_LEADIN=$LEADIN
+
+child=
+trap '[ -n "$child" ] && kill $child 2>/dev/null; rm -f $RUN/log; exit 0' TERM INT
+
+say() { logger -t soloist "$*"; }
+mtime() { stat -c %Y "$BIN" 2>/dev/null; }
+
+rm -f $RUN/log
+mkfifo $RUN/log
+# hold the FIFO open: the filter must not see an end of file when Soloist
+# exits (it is restarted)
+exec 3<>$RUN/log
+# syslog, minus the periodic "playing <uri> ... [pos]" lines of the same
+# track; "client expires in N days" goes to $RUN/expires as well
+awk -v ex="$RUN/expires" '
+	/client expires in [0-9]+ days/ {
+		match($0, /in [0-9]+ days/); n = substr($0, RSTART + 3, RLENGTH - 8)
+		print n > ex; close(ex)
+	}
+	/: playing spotify:/ { u = $0; sub(/.*: playing /, "", u); sub(/ .*/, "", u)
+		if (u == last) next; last = u }
+	{ print; fflush() }' < $RUN/log | logger -t soloist &
+
+while :; do
+	if [ ! -x "$BIN" ]; then
+		echo missing > $RUN/state
+		sleep 60
+		continue
+	fi
+	echo running > $RUN/state
+	started=$(date +%s)
+	m=$(mtime)
+	"$BIN" -n "$NAME" -D "$DIR/data" -C "$DIR/cache" -z "$CACHE_MB" \
+		--volume-normalization off --volume-passthrough -i 100 \
+		--ws "$WS" --integrator-name AudioOne $OPTS > $RUN/log 2>&1 &
+	child=$!
+	while kill -0 $child 2>/dev/null; do
+		sleep 5
+		if [ "$(mtime)" != "$m" ]; then
+			say "new binary in $DIR: restarting"
+			kill $child
+			sleep 2
+			break
+		fi
+	done
+	wait $child
+	rc=$?
+	child=
+	if [ $rc = 10 ]; then
+		echo expired > $RUN/state
+		say "this Soloist build has expired: put a new one in $DIR (tools/soloist-update.sh)"
+		# wait for a new binary
+		while [ "$(mtime)" = "$m" ]; do sleep 30; done
+		continue
+	fi
+	echo "exited $rc" > $RUN/state
+	# a quick exit (no API key, no network...): don't spin
+	if [ $(( $(date +%s) - started )) -lt 30 ]; then sleep 60; else sleep 3; fi
+done

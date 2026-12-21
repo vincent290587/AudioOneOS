@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""soloist-wirecheck [PLAY_S]: is Spotify bit-perfect on the S/PDIF wire?
+
+Pauses Spotify, plays PLAY_S seconds (default 20), pauses again, then
+compares two sums over that window: the libpulse shim's hash of the samples
+it played (/run/soloist/shim.json) and the S/PDIF monitor's sum of what went
+out on the wire (/run/spdifmon.json, audio_fpga spdif_mon). Both add the same
+hash per non-zero sample, so they match only if every sample arrived
+unchanged. Also reports the 16/24-bit grid counters (a lossless source must
+stay on its grid). Spotify resumes afterwards."""
+import json
+import subprocess
+import sys
+import time
+
+SHIM = "/run/soloist/shim.json"
+MON = "/run/spdifmon.json"
+M64 = (1 << 64) - 1
+
+
+def ctl(*a):
+    return subprocess.run(["soloist-ctl", *a], capture_output=True, text=True, timeout=15)
+
+
+def load(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def quiet(timeout=20):
+    """Wait until both sums stand still (the wire carries silence), then
+    return them."""
+    last, t0 = None, time.monotonic()
+    while time.monotonic() - t0 < timeout:
+        time.sleep(1.1)
+        m, s = load(MON), load(SHIM)
+        cur = (m.get("acc"), m.get("nz"), s.get("played_acc"), s.get("played_nz"))
+        if None in cur:
+            sys.exit("no sums: spdifmon or the shim too old")
+        if cur == last:
+            return (int(cur[0], 16), cur[1], int(cur[2], 16), cur[3], s)
+        last = cur
+    sys.exit("still playing after %d s: something else plays?" % timeout)
+
+
+def main():
+    play = float(sys.argv[1]) if len(sys.argv) > 1 else 20
+    now = json.loads(ctl("now", "--json").stdout or "{}")
+    q = now.get("audio_quality") or {}
+    print("quality: %s, %s-bit source" % (q.get("tier"), q.get("source_bit_depth")))
+    ctl("pause")
+    ma, mn, sa, sn, d0 = quiet()
+    ctl("play")
+    time.sleep(play)
+    ctl("pause")
+    mb, mnb, sb, snb, d1 = quiet()
+    ctl("play")
+    wire = ((mb - ma) & M64, mnb - mn)
+    sent = ((sb - sa) & M64, snb - sn)
+    print("wire: %d non-zero samples, sum %016x" % (wire[1], wire[0]))
+    print("sent: %d non-zero samples, sum %016x" % (sent[1], sent[0]))
+    n = d1["samples"] - d0["samples"]
+    print("grid: %d samples, %d off the 16-bit grid, %d off the 24-bit grid"
+          % (n, d1["off_grid_16"] - d0["off_grid_16"], d1["off_grid_24"] - d0["off_grid_24"]))
+    if not sent[1]:
+        sys.exit("nothing was played")
+    if wire == sent:
+        print("BIT-PERFECT: the wire carried exactly what Soloist sent")
+    else:
+        print("MISMATCH: %+d non-zero samples on the wire" % (wire[1] - sent[1]))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -392,7 +392,10 @@ def summary(mon, snaps):
     """snaps: the last few seconds of full snapshots."""
     s = snaps[-1]
     out = {"time": int(time.time()), "locked": s["locked"], "dop": s["dop"],
-           "parity_errors": s["parity"]}
+           "parity_errors": s["parity"],
+           # the running sum and count of non-zero samples (soloist-wirecheck
+           # compares them with what a player sent)
+           "acc": "%016x" % s["acc"], "nz": s["nz"]}
     if s["rate_ok"] and s["rate_clks"]:
         rate = (1 << mon.rate_log) * mon.clk_hz / s["rate_clks"]
         nom = min(RATES, key=lambda r: abs(r - rate))

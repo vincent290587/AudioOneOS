@@ -41,6 +41,11 @@ STATUS_PAGE = os.path.join(os.path.dirname(PAGE), "status.html")
 STARS_DIR = os.environ.get("AUDIOLIB_STARS", "/data/audiolib")
 NOWPLAYING = "/run/nowplaying.json"
 NOWPLAYING_ART = "/run/nowplaying-art"
+# Spotify Connect (soloist recipe): Spotify Soloist's WebSocket API through
+# soloist-ctl, and the runtime files of soloist-run and its libpulse shim
+SOLOIST_CTL = "/usr/bin/soloist-ctl"
+SOLOIST_RUN = "/run/soloist"
+SOLOIST_CONF = ("/etc/soloist.conf", "/data/etc/soloist")
 CD = "urn:schemas-upnp-org:service:ContentDirectory:1"
 AVT = "urn:schemas-upnp-org:service:AVTransport:1"
 NS = {"d": "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/",
@@ -533,10 +538,208 @@ def output_status():
             "tx": tx, "upnp_in": upnp}
 
 
+# ------------------------------------------------------------- Spotify ---
+
+def soloist_conf():
+    """The shell variables of /etc/soloist.conf (and /data/etc/soloist)."""
+    v = {}
+    for p in SOLOIST_CONF:
+        for line in read(p).splitlines():
+            m = re.match(r'\s*([A-Z_]+)=("?)(.*)\2\s*$', line)
+            if m:
+                v[m.group(1)] = m.group(3)
+    return v
+
+
+class Spotify(threading.Thread):
+    """Spotify Connect through Spotify Soloist: follows its WebSocket events
+    (soloist-ctl trace) and sends it controls. Also judges each lossless
+    track by the shim's grid counters: a 16- or 24-bit source that Soloist
+    passed unchanged stays exactly on its grid."""
+
+    ACTIONS = {"pause": "pause", "stop": "pause", "resume": "play", "play": "play",
+               "next": "next", "prev": "prev"}
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.lock = threading.Lock()
+        self.connected = False
+        self.auth = {}
+        self.pb = {}
+        self.track = None           # uri of the current track
+        self.snap = None            # (shim counters, monotonic) at its start
+        self.changed_at = 0.0
+        self.version = {"mtime": None, "text": None}
+
+    def run(self):
+        while True:
+            if not os.path.exists(SOLOIST_CTL) or read(SOLOIST_RUN + "/state").strip() != "running":
+                self.connected = False
+                time.sleep(10)
+                continue
+            try:
+                p = subprocess.Popen([SOLOIST_CTL, "trace"], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
+                for line in p.stdout:
+                    self.event(line)
+                p.wait()
+            except OSError as e:
+                log.debug("soloist trace: %s", e)
+            self.connected = False
+            time.sleep(5)
+
+    def event(self, line):
+        _, _, j = line.partition(" ")
+        try:
+            d = json.loads(j)
+        except ValueError:
+            return
+        with self.lock:
+            self.connected = True
+            t = d.get("type")
+            if t == "auth_state":
+                self.auth = d
+                if not d.get("logged_in"):
+                    self.pb = {}
+            elif t == "playback_state":
+                self.pb = d
+            else:
+                for k in ("status", "item", "position", "audio_quality",
+                          "is_active", "volume", "context"):
+                    if k in d:
+                        self.pb[k] = d[k]
+            if "is_active" in d:
+                self.auth["is_active"] = d["is_active"]
+            uri = (self.pb.get("item") or {}).get("uri")
+            if uri != self.track:
+                self.track, self.snap, self.changed_at = uri, None, time.monotonic()
+
+    def control(self, action):
+        a = self.ACTIONS.get(action)
+        if not a:
+            return False
+        try:
+            r = subprocess.run([SOLOIST_CTL, a], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log.warning("spotify %s: %s", action, e)
+            return False
+        log.info("spotify %s: %s", a, "ok" if r.returncode == 0 else r.stderr.strip())
+        return r.returncode == 0
+
+    def soloist_version(self):
+        """The installed build's version line (cached by the binary's mtime)."""
+        b = os.path.join(soloist_conf().get("DIR", "/home/petalinux/soloist"), "soloist")
+        try:
+            m = os.stat(b).st_mtime
+        except OSError:
+            return None
+        if m != self.version["mtime"]:
+            try:
+                out = subprocess.run([b, "--version"], capture_output=True, text=True,
+                                     timeout=10).stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                out = None
+            self.version = {"mtime": m, "text": out}
+        return self.version["text"]
+
+    @staticmethod
+    def expires():
+        """When the running build expires (unix s), from its log's
+        "client expires in N days" (soloist-run writes N; the file's time
+        is when it was said)."""
+        p = SOLOIST_RUN + "/expires"
+        try:
+            return int(os.stat(p).st_mtime + int(read(p).strip()) * 86400)
+        except (OSError, ValueError):
+            return None
+
+    def verdict(self, quality, shim):
+        """The grid check of the current track: lossy, checking, clean or
+        altered (Soloist changed samples). The first 2 s after a track
+        change are left out (decoding runs ahead of playback)."""
+        if (quality or {}).get("tier") != "lossless":
+            return "lossy", 0
+        bits = quality.get("source_bit_depth") or 16
+        key = "off_grid_%d" % (16 if bits <= 16 else 24)
+        if not shim or key not in shim:
+            return "unknown", 0
+        now = time.monotonic()
+        with self.lock:
+            if self.snap is None and now - self.changed_at > 2:
+                self.snap = shim
+            snap = self.snap
+        if snap is None:
+            return "checking", 0
+        n = shim["samples"] - snap["samples"]
+        off = shim[key] - snap[key]
+        if off:
+            return "altered", n
+        return ("clean" if n >= 10 * 88200 else "checking"), n
+
+    def status(self):
+        with self.lock:
+            pb, auth, conn = dict(self.pb), dict(self.auth), self.connected
+        st = {"installed": os.path.exists(SOLOIST_CTL),
+              "service": read(SOLOIST_RUN + "/state").strip() or None,
+              "connected": conn, "logged_in": bool(auth.get("logged_in")),
+              "active": bool(auth.get("is_active")),
+              "expires": self.expires(), "version": self.soloist_version()}
+        try:
+            shim = json.loads(read(SOLOIST_RUN + "/shim.json") or "null")
+        except ValueError:
+            shim = None
+        item = pb.get("item") or {}
+        dec = item.get("decorations") or {}
+        if item:
+            covers = {c.get("size"): c.get("url") for c in
+                      (dec.get("visual_identity") or {}).get("cover") or []}
+            pos = pb.get("position") or {}
+            p = pos.get("position_ms")
+            if p is not None and pos.get("timestamp_ms"):
+                p += (time.time() * 1000 - pos["timestamp_ms"]) * (pos.get("speed") or 0)
+            dur = (dec.get("playback") or {}).get("duration_ms")
+            uri = item.get("uri") or ""
+            q = pb.get("audio_quality") or {}
+            v, n = self.verdict(q, shim)
+            st.update({
+                "status": pb.get("status"),
+                "title": (dec.get("identity") or {}).get("name", ""),
+                "artist": ", ".join(((c.get("entity") or {}).get("decorations") or {})
+                                    .get("identity", {}).get("name", "")
+                                    for c in dec.get("creators") or []),
+                "album": (((dec.get("parent") or {}).get("entity") or {})
+                          .get("decorations") or {}).get("identity", {}).get("name", ""),
+                "uri": uri,
+                "url": ("https://open.spotify.com/" + "/".join(uri.split(":")[1:3]))
+                       if uri.startswith("spotify:") else "",
+                "art": covers.get("default") or covers.get("large") or "",
+                "art_large": covers.get("large") or covers.get("xlarge") or "",
+                "position": round(min(p, dur) / 1000, 1) if p is not None and dur else None,
+                "duration": round(dur / 1000, 1) if dur else None,
+                "context": ((pb.get("context") or {}).get("decorations") or {})
+                           .get("identity", {}).get("name", ""),
+                "quality": {"tier": q.get("tier"), "bits": q.get("source_bit_depth"),
+                            "rate": (shim or {}).get("rate")},
+                "check": {"verdict": v, "samples": n},
+            })
+        if shim:
+            st["shim"] = {k: shim.get(k) for k in ("format", "rate", "playing", "corked")}
+        return st
+
+    def song(self):
+        """What it plays, as a starred entry, or None."""
+        st = self.status()
+        if not st.get("title") or st.get("status") not in ("playing", "paused"):
+            return None
+        return {"title": st["title"], "artist": st["artist"], "album": st["album"],
+                "art": st["art_large"] or st["art"], "source": "Spotify",
+                "spotify_uri": st["uri"], "spotify_url": st["url"]}
+
+
 # -------------------------------------------------------------- system ---
 
 SERVICES = [("audiohub", "/run/audiohub.pid"), ("spdifmon", "/run/spdifmon.pid"),
-            ("shairport-sync", "/run/shairport-sync.pid"),
+            ("shairport-sync", "/run/shairport-sync.pid"), ("soloist", "/run/soloist.pid"),
             ("nowplaying", "/run/nowplaying.pid"), ("gmediarender", None)]
 _rauc = {"at": 0.0, "slots": []}
 
@@ -578,6 +781,9 @@ def rauc_slots():
     return slots
 
 
+SPOTIFY = None      # the Spotify follower, set by main()
+
+
 def system_status():
     """Board health for the status page: system, A/B slots, services."""
     up = float((read("/proc/uptime").split() or ["0"])[0])
@@ -615,6 +821,10 @@ def system_status():
         "health": read("/run/audioone-mark-good").strip() or None,
         "slots": rauc_slots(),
         "services": {n: pid_alive(p, n) for n, p in SERVICES},
+        "spotify": {k: v for k, v in SPOTIFY.status().items()
+                    if k in ("installed", "service", "connected", "logged_in", "active",
+                             "expires", "version", "status", "quality", "check")}
+                   if SPOTIFY else None,
         "sources": hub.get("sources", {}),
         "display": {"driver": fb, "size": read("/sys/class/graphics/fb0/virtual_size").strip()}
                    if fb else None,
@@ -729,7 +939,7 @@ class Stars:
 
     def query(self, q):
         """Entries filtered by since/until (unix time or ISO date[time],
-        UTC), source (Radio, AirPlay, Library), station, songs=1 (only
+        UTC), source (Radio, AirPlay, Library, Spotify), station, songs=1 (only
         songs with an artist) and limit; newest first, or oldest first
         with order=asc."""
         out = [self.public(i) for i in self.items]
@@ -751,7 +961,7 @@ class Stars:
         return out
 
     CSV_FIELDS = ("at_iso", "artist", "title", "album", "year", "source",
-                  "station", "query", "id")
+                  "station", "query", "spotify_url", "id")
 
     def csv(self, items):
         f = io.StringIO()
@@ -793,12 +1003,12 @@ API_DOC = {
         "GET /api/starred": {
             "about": "Songs the listener starred (K1 double press on the "
                      "board, or the web page's star), from any source: web "
-                     "radio, AirPlay, the music library. Newest first.",
+                     "radio, AirPlay, Spotify, the music library. Newest first.",
             "params": {
                 "since": "unix seconds or ISO 8601 (2026-12-21, "
                          "2026-12-21T18:00:00Z): entries starred at or after",
                 "until": "the same: entries starred before",
-                "source": "Radio | AirPlay | Library",
+                "source": "Radio | AirPlay | Spotify | Library",
                 "station": "a radio station's name, e.g. FIP",
                 "songs": "1: only real songs (radio shows starred without "
                          "an artist left out)",
@@ -809,7 +1019,11 @@ API_DOC = {
             "fields": {
                 "id": "stable id", "at": "unix seconds", "at_iso": "ISO 8601 UTC",
                 "title": "", "artist": "empty for a radio show", "album": "",
-                "year": "radio only, when known", "source": "Radio | AirPlay | Library",
+                "year": "radio only, when known",
+                "source": "Radio | AirPlay | Spotify | Library",
+                "spotify_uri": "Spotify only: the track's URI (spotify:track:...), "
+                               "ready for a playlist",
+                "spotify_url": "Spotify only: https://open.spotify.com/track/...",
                 "station": "radio station", "art": "cover URL (relative: on this host)",
                 "query": "artist + title, ready for a catalogue search (Spotify...)",
                 "is_song": "false for a show or station without song metadata",
@@ -819,7 +1033,8 @@ API_DOC = {
         },
         "GET /api/starred.txt": "the list as text, one song a line",
         "GET /api/starred/art/<id>": "a starred AirPlay cover (JPEG/PNG)",
-        "GET /api/status": "what plays now (UPnP/radio), output and S/PDIF monitor",
+        "GET /api/status": "what plays now (UPnP/radio; Spotify in \"spotify\"), "
+                           "output and S/PDIF monitor",
         "GET /api/system": "board health: uptime, temperature, storage, services",
         "POST /api/star": "star what plays now (body {}); not cross-origin",
         "POST /api/unstar": "body {\"id\": ...}: remove an entry; not cross-origin",
@@ -842,9 +1057,15 @@ def current_song(player):
     nowplaying's view covers every source (AirPlay included); without it
     (no screen), audiolib's own playback: the library or a radio."""
     np = shown()
+    mode = np.get("mode")
+    hub = output_status()
+    if hub.get("source") == "spotify" or mode == "spotify" or \
+            (hub.get("source") is None and player.spotify.status().get("status") == "playing"):
+        e = player.spotify.song()
+        if e:
+            return e, None
     st = player.status()
     playing = st.get("state") in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING")
-    mode = np.get("mode")
     if mode == "airplay" and np.get("title"):
         e = {k: np.get(k, "") for k in ("title", "artist", "album")}
         e["source"] = "AirPlay"
@@ -959,7 +1180,10 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     st["monitor"] = {}
                 st["server"] = lib.name
+                st["spotify"] = player.spotify.status()
                 cur = shown() or st.get("radio", {}).get("now") or st.get("track") or {}
+                if st["output"].get("source") == "spotify":
+                    cur = st["spotify"]
                 st["starred"] = bool(cur.get("title")) and \
                     self.server.stars.is_starred(cur.get("title"), cur.get("artist"))
                 return self.send(200, st)
@@ -1010,6 +1234,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200 if ok else 404, {"ok": ok})
             if u.path == "/api/control":
                 a = body.get("action")
+                # Spotify when asked, or when it holds the output, or when
+                # nothing does and it is the active Connect device (paused)
+                sp = player.spotify
+                src = output_status().get("source")
+                spst = sp.status() if src is None else {}
+                if body.get("target") == "spotify" or src == "spotify" or (
+                        src is None and body.get("target") is None and
+                        spst.get("active") and spst.get("status") == "paused"):
+                    ok = sp.control(a)
+                    return self.send(200 if ok else 502, {"ok": ok, "target": "spotify"})
                 if a == "pause":
                     player.avt("Pause")
                 elif a == "resume":
@@ -1056,6 +1290,10 @@ def main():
     srv.lib = Library(conf["library"]["server"], conf["library"]["fallback"])
     srv.radio = Radio()
     srv.player = Player(conf["renderer"].getint("port"), srv.radio)
+    srv.player.spotify = Spotify()
+    srv.player.spotify.start()
+    global SPOTIFY
+    SPOTIFY = srv.player.spotify
     srv.stars = Stars(STARS_DIR)
     srv.page = PAGE
     log.info("serving on port %d, library %r", srv.server_port, srv.lib.name)

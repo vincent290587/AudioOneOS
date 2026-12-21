@@ -1,0 +1,6 @@
+#!/bin/sh
+# Control the running Spotify Soloist: soloist-ctl pause|play|next|prev|now|status|trace ...
+. /etc/soloist.conf
+[ -r /data/etc/soloist ] && . /data/etc/soloist
+[ -x "$DIR/soloist" ] || { echo "soloist-ctl: no Soloist in $DIR" >&2; exit 3; }
+exec "$DIR/soloist" ctl -w "$WS" "$@"
