@@ -29,6 +29,7 @@ LCD version is on branch `fpga-overlay`. Plan and status:
 | `tools/noboard-dtbo.sh` | Makes the overlay variant for a board without the audio board |
 | `tools/make-dop-test.c` | Writes a DSD64 test tone as a DoP WAV (DSD over PCM), to see whether the amplifier decodes DoP |
 | `tools/soloist-update.sh` | Installs or updates Spotify Soloist (the user's own download) on the board |
+| `tools/spotify-link.py` | Links the starred list to a Spotify playlist from a PC (the status page does it too) |
 | `tools/build-librespot.sh` | Cross-builds librespot with a rustup toolchain (`tools/librespot-patches`) |
 | `docs/ab-update-spec.md` | Specification (not implemented yet) of A/B updates with RAUC, a read-only root, QSPI boot and a QSPI recovery system |
 
@@ -257,6 +258,22 @@ S/PDIF wire bit-perfect (checked below).
   (or is paused and nothing else plays), and a star keeps `spotify_uri` and
   `spotify_url`. nowplaying shows it (SPOTIFY chip, cover, progress) and K1
   controls it. audiohub pauses it when another source takes over.
+- **Stars → Spotify playlist.** audiolib copies every starred song to the
+  private playlist "AudioOne ★" in the listener's account (Web API): a
+  Spotify star as its track, any other star (radio, AirPlay, library) by a
+  search that must match artist and title (else "not found": it stays in
+  the AudioOne list only). Unstarring removes it; a track already in the
+  playlist isn't added twice; a deleted playlist is made anew. Linking
+  (PKCE, no client secret): a Spotify app at developer.spotify.com/dashboard
+  (Premium owner) with the Web API and Redirect URI
+  `http://127.0.0.1:8888/callback` (Spotify allows plain http only on a
+  loopback address, and not `localhost`), then on the status page: Client
+  ID, Link, agree, paste back the 127.0.0.1 address the browser ends on
+  (it needn't load), Finish. Works from any browser on the LAN; or
+  `tools/spotify-link.py CLIENT_ID` on a PC. The refresh token is in
+  `~/soloist/data/webapi.json` (0600) and lasts 180 days (the status page
+  counts down). Uses the February 2026 API (`POST /me/playlists`,
+  `/playlists/{id}/items`, search limit 10).
 - **Bit-perfect checks.** Per track, the shim counts samples off the 16-
   and 24-bit grids: a lossless track that Soloist passes unchanged stays
   exactly on its source's grid (any gain, loudness normalisation, dither or

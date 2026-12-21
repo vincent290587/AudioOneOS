@@ -40,6 +40,10 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
 .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 3px; }
 .bar i { display: block; height: 100%; background: var(--accent); }
 #api { grid-column: 1 / -1; }
+#splink input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 5px 8px; font: 13px ui-monospace, Menlo, Consolas, monospace; }
+#splink button { background: var(--accent); color: #111; border: 0; border-radius: 6px; padding: 5px 14px; font-weight: 600; cursor: pointer; }
+#splink code { font-size: 12px; color: var(--text); }
 #api code { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--text);
   background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; overflow-wrap: anywhere; }
 #api a { color: var(--accent); text-decoration: none; }
@@ -58,6 +62,26 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
   <section id="upd"><h2>Updates (A/B)</h2></section>
   <section id="svc"><h2>Services</h2></section>
   <section id="spot"><h2>Spotify Connect</h2></section>
+  <section id="splink"><h2>Stars → Spotify playlist</h2>
+    <p class="dim" style="margin:0 0 8px;font-size:14px">Starred songs go to the private playlist
+      “AudioOne ★” in your Spotify account. Link it once (and again every 180 days):</p>
+    <ol class="dim" style="margin:0 0 10px;padding-left:20px;font-size:14px">
+      <li>At <a href="https://developer.spotify.com/dashboard" target="_blank" style="color:var(--accent)">developer.spotify.com/dashboard</a>
+        (your Premium account): an app with Redirect URI <code>http://127.0.0.1:8888/callback</code> and the Web API.</li>
+      <li>Its Client ID here, then <b>Link</b>: agree on Spotify's page.</li>
+      <li>Spotify then opens <code>http://127.0.0.1:8888/callback?code=…</code>, which may not load:
+        copy that whole address from the address bar, paste it below, <b>Finish</b>.</li>
+    </ol>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <input id="lkid" placeholder="Client ID" size="34" spellcheck="false">
+      <button id="lkgo">Link</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+      <input id="lkurl" placeholder="http://127.0.0.1:8888/callback?code=…" style="flex:1;min-width:220px" spellcheck="false">
+      <button id="lkfin">Finish</button>
+    </div>
+    <div id="lkmsg" class="dim" style="margin-top:8px;font-size:14px"></div>
+  </section>
   <section id="api"><h2>API · starred songs (home network only)</h2>
     <p>Songs starred with K1 (press twice) or the library page's ☆, from any source: web radio,
       AirPlay or the library. Any computer on this network can read them, a script or an AI
@@ -157,8 +181,8 @@ function updates(sys) {
   ]) + (rows ? `<table style="margin-top:10px"><tr><th>Slot</th><th>Status</th><th>Version · installed</th></tr>${rows}</table>` : "");
 }
 
-function spotify(st) {
-  const s = st.spotify || {}, now = Date.now() / 1000;
+function spotify(st, sys) {
+  const s = st.spotify || {}, now = Date.now() / 1000, pl = sys.spotify_playlist || {};
   if (!s.installed) { $("#spot").innerHTML = '<h2>Spotify Connect</h2><div class="dim">soloist not in this image</div>'; return; }
   const svc = s.service === "running" ? (s.connected ? '<span class="ok">running</span>' : "starting")
     : s.service === "missing" ? '<span class="bad">no Soloist binary</span> <span class="dim">· tools/soloist-update.sh</span>'
@@ -185,6 +209,12 @@ function spotify(st) {
     ["Check", chk],
     ["Build expires", exp],
     ["Version", s.version ? `<span class="dim">${esc(s.version.replace(/^soloist /, ""))}</span>` : "—"],
+    ["Stars → Spotify", !pl.linked ? '<span class="dim">not linked: see below</span>'
+      : (pl.error ? `<span class="bad">${esc(pl.error)}</span><br>` : "") +
+        (pl.playlist_url ? `<a href="${esc(pl.playlist_url)}" target="_blank" style="color:var(--accent)">${esc(pl.playlist)}</a>` : esc(pl.playlist)) +
+        ` · ${pl.added} added` + (pl.not_found ? ` · ${pl.not_found} not found` : "") +
+        (pl.pending ? ` · ${pl.pending} pending` : "") +
+        (pl.expires ? (d => ` <span class="${d < 14 ? "bad" : "dim"}">· login valid ${d} more days</span>`)(Math.floor((pl.expires - now) / 86400)) : "")],
   ]);
 }
 
@@ -194,12 +224,30 @@ function services(sys) {
   $("#svc").innerHTML = `<h2>Services</h2><div class="chips">${chips}</div>`;
 }
 
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+$("#lkgo").onclick = async () => {
+  $("#lkmsg").textContent = "";
+  try { const j = await post("/api/spotify/link", {client_id: $("#lkid").value});
+    window.open(j.url, "_blank"); $("#lkmsg").textContent = "Agree on Spotify's page, then paste the address it ends on.";
+  } catch (e) { $("#lkmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+};
+$("#lkfin").onclick = async () => {
+  try { await post("/api/spotify/link/finish", {url: $("#lkurl").value});
+    $("#lkurl").value = ""; $("#lkmsg").innerHTML = '<span class="ok">Linked: starred songs go to “AudioOne ★” within a minute.</span>';
+  } catch (e) { $("#lkmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+};
+
 async function tick() {
   try {
     const [sys, st] = await Promise.all([fetch("/api/system").then(r => r.json()),
                                          fetch("/api/status").then(r => r.json())]);
     window._st = st;
-    output(st); sources(sys); system(sys); updates(sys); services(sys); spotify(st);
+    output(st); sources(sys); system(sys); updates(sys); services(sys); spotify(st, sys);
+    const pl = sys.spotify_playlist || {};
+    if (pl.client_id && !$("#lkid").value) $("#lkid").value = pl.client_id;
     last = Date.now();
   } catch (e) { /* keep the last view; the age shows it */ }
   const age = last ? Math.round((Date.now() - last) / 1000) : null;
