@@ -1,0 +1,243 @@
+"""audiolib: clicks, the queue, the caches, the stars and the HTTP API."""
+import http.client
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+
+import common
+
+A = common.load("audiolib")
+A.log.disabled = True
+
+
+def item(i):
+    return {"id": f"t{i}", "title": f"T{i}", "artist": "A", "album": "", "art": "",
+            "url": f"http://m/{i}.flac", "rate": 44100, "bits": 16, "didl": "<item/>"}
+
+
+class FakeRadio:
+    stations = {"fip": {"id": "fip"}}
+
+    def item(self, sid):
+        return dict(item(sid), radio=sid)
+
+
+class FakePlayer(A.Player):
+    """The real Player with a simulated gmrender."""
+
+    def __init__(self):
+        self.started, self.calls = [], []
+        self.state, self.uri = "STOPPED", ""
+        super().__init__(0, FakeRadio())
+
+    def _watch(self):
+        pass                            # run by watch() below
+
+    def watch(self, rounds=1):
+        """Run the real watcher for some rounds."""
+        n = [0]
+
+        class Stop(Exception):
+            pass
+
+        def sleep(s):
+            if s == 1:
+                n[0] += 1
+                if n[0] > rounds:
+                    raise Stop
+        real, A.time = A.time, common.Clock(time, time.monotonic())
+        A.time.sleep = sleep
+        try:
+            A.Player._watch(self)
+        except Stop:
+            pass
+        finally:
+            A.time = real
+
+    def avt(self, action, args=()):
+        self.calls.append(action)
+        if action == "SetAVTransportURI":
+            self.uri = args[0][1]
+        elif action == "Play":
+            self.state = "PLAYING"
+            self.started.append(self.uri)
+        elif action == "Stop":
+            self.state = "STOPPED"
+        return (f"<CurrentTransportState>{self.state}</CurrentTransportState>"
+                f"<CurrentURI>{self.uri}</CurrentURI>")
+
+
+class PlayerTest(unittest.TestCase):
+    def setUp(self):
+        self.p = FakePlayer()
+        self.items = [item(i) for i in range(4)]
+
+    def test_only_the_newest_click_plays(self):
+        old, new = self.p.ticket(), self.p.ticket()
+        self.assertFalse(self.p.play(self.items, 0, old))
+        self.assertTrue(self.p.play(self.items, 1, new))
+        self.assertEqual(self.p.started, ["http://m/1.flac"])
+
+    def test_a_repeated_click_does_not_restart(self):
+        self.p.play(self.items, 0, self.p.ticket())
+        self.assertFalse(self.p.play(self.items, 0, self.p.ticket()))
+        self.assertEqual(len(self.p.started), 1)
+
+    def test_click_storm_starts_once(self):
+        th = [threading.Thread(target=lambda: self.p.play(self.items, 2, self.p.ticket()))
+              for _ in range(20)]
+        [t.start() for t in th]
+        [t.join() for t in th]
+        self.assertEqual(len(self.p.started), 1)
+
+    def test_the_queue_advances_at_the_end(self):
+        self.p.play(self.items, 2)
+        self.p.watch()
+        self.p.state = "STOPPED"
+        self.p.watch()
+        self.assertEqual(self.p.started[-1], "http://m/3.flac")
+        self.p.watch()
+        self.p.state = "STOPPED"
+        self.p.watch()
+        self.assertEqual(self.p.queue, [])
+        self.assertEqual(len(self.p.started), 2)
+
+    def test_another_controller_takes_over(self):
+        self.p.play(self.items, 0)
+        self.p.uri = "http://phone/x.flac"
+        self.p.watch()
+        self.assertEqual(self.p.queue, [])
+        self.p.state = "STOPPED"
+        self.p.watch()
+        self.assertEqual(len(self.p.started), 1)
+
+    def test_a_dropped_radio_reconnects(self):
+        self.p.play_radio("fip")
+        self.p.state = "STOPPED"
+        self.p.watch()
+        self.assertEqual(len(self.p.started), 2)
+
+    def test_next_and_previous_stay_inside_the_queue(self):
+        self.p.play(self.items, 0)
+        self.p.step(-1)
+        self.assertEqual(self.p.pos, 0)
+        self.p.step(1)
+        self.assertEqual(self.p.pos, 1)
+
+    def test_late_queue_attaches_only_to_its_track(self):
+        class Lib:
+            fetch = lambda s, key: self.items
+        self.p.play([self.items[1]], 0)
+        self.p.attach_queue(Lib(), None, self.items[1])
+        self.assertEqual((len(self.p.queue), self.p.pos), (4, 1))
+        self.p.play([item(9)], 0)
+        self.p.attach_queue(Lib(), None, self.items[1])
+        self.assertEqual(len(self.p.queue), 1)
+
+
+class StarsTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = d.name
+        self.s = A.Stars(d.name)
+
+    def test_kept_across_a_restart_and_only_once(self):
+        self.s.add({"title": "One", "artist": "X"})
+        _, added = self.s.add({"title": "one!", "artist": "x"})
+        self.assertFalse(added)
+        again = A.Stars(self.dir)
+        self.assertEqual([i["title"] for i in again.items], ["One"])
+        self.assertTrue(again.is_starred("ONE", "X"))
+
+    def test_a_damaged_file_does_not_stop_the_service(self):
+        with open(os.path.join(self.dir, "starred.json"), "w") as f:
+            f.write('[{"title": ')
+        self.assertEqual(A.Stars(self.dir).items, [])
+
+    def test_art_path_cannot_escape(self):
+        self.assertIsNone(self.s.art("../starred.json"))
+
+    def test_filters(self):
+        self.s.add({"title": "a", "artist": "x", "source": "Radio"})
+        self.s.add({"title": "show", "source": "Radio"})
+        self.s.add({"title": "b", "artist": "y", "source": "AirPlay"})
+        self.assertEqual(len(self.s.query({"source": "radio"})), 2)
+        self.assertEqual(len(self.s.query({"songs": "1"})), 2)
+        self.assertEqual(self.s.query({"order": "asc", "limit": "1"})[0]["title"], "a")
+        with self.assertRaises(ValueError):
+            A.parse_when("yesterday")
+
+
+class ApiTest(unittest.TestCase):
+    """The real HTTP handler, a fake player, and a slow media server."""
+
+    def setUp(self):
+        lib = A.Library("x", "")
+        lib.items["t1"] = item(1)
+
+        def slow(key):
+            time.sleep(1.5)
+            return [item(i) for i in range(4)]
+        lib.fetch = slow
+        self.srv = A.ThreadingHTTPServer(("127.0.0.1", 0), A.Handler)
+        self.srv.daemon_threads = True
+        self.srv.lib, self.srv.player = lib, FakePlayer()
+        self.srv.radio = FakeRadio()
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def req(self, method, path, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=5)
+        c.request(method, path, None if body is None else json.dumps(body))
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r, data
+
+    def test_a_click_does_not_wait_for_a_slow_server(self):
+        t = time.monotonic()
+        r, data = self.req("POST", "/api/play", {"container": "big", "item": "t1"})
+        self.assertLess(time.monotonic() - t, 0.5)
+        self.assertTrue(json.loads(data)["started"])
+        time.sleep(2)
+        self.assertEqual(len(self.srv.player.queue), 4)
+
+    def test_media_server_gone_is_an_error_not_a_hang(self):
+        def gone(key):
+            raise OSError("no route to host")
+        self.srv.lib.fetch = gone
+        r, _ = self.req("POST", "/api/play", {"container": "c"})
+        self.assertEqual(r.status, 502)
+
+    def test_other_sites_may_read_but_not_control(self):
+        r, _ = self.req("GET", "/api")
+        self.assertEqual(r.getheader("Access-Control-Allow-Origin"), "*")
+        r, _ = self.req("OPTIONS", "/api/play")
+        self.assertNotIn("POST", r.getheader("Access-Control-Allow-Methods"))
+        r, _ = self.req("POST", "/api/play", {"radio": "nope"})
+        self.assertEqual(r.status, 404)
+        self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
+
+    def test_bad_json(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=5)
+        c.request("POST", "/api/play", "{")
+        self.assertEqual(c.getresponse().status, 400)
+        c.close()
+
+
+class LibraryTest(unittest.TestCase):
+    def test_a_complete_listing_is_cached_then_expires(self):
+        lib = A.Library("x", "")
+        lib._keep(("c", "1"), [item(1)])
+        self.assertEqual(len(lib.cached(("c", "1"))), 1)
+        lib.LIST_TTL = -1
+        self.assertIsNone(lib.cached(("c", "1")))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -32,3 +32,4 @@ components/yocto
 
 # Python bytecode (syntax checks)
 __pycache__/
+/tests/board/results/

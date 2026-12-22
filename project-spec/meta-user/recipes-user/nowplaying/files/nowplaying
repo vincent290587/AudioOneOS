@@ -584,7 +584,8 @@ class AirPlayMeta(threading.Thread):
             if not m:
                 # keep at most one unfinished item (a cover is ~100 KB)
                 i = buf.rfind(b"<item>")
-                return buf[i:] if i >= 0 else b""
+                # (or the start of its <item> tag, split between two reads)
+                return buf[i:] if i >= 0 else buf[-5:]
             typ = bytes.fromhex(m.group(1).decode())
             code = bytes.fromhex(m.group(2).decode())
             data = base64.b64decode(re.sub(rb"\s", b"", m.group(4))) if m.group(4) else b""

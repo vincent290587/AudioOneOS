@@ -98,6 +98,7 @@ CAP_DEFAULT = "break,parity"
 # the clocks the meters count, and their nominal rates
 CLOCKS = (("cr45", 0x94, 45158400), ("cr49", 0x98, 49152000))
 GRACE_S = 8.0           # after a track ends: buffers drain, then judge
+STALE_S = 5.0           # after a URI change: gmrender's position may be the old one
 M64 = (1 << 64) - 1
 
 log = logging.getLogger("spdifmon")
@@ -329,6 +330,7 @@ class Track:
         self.ended = None                # when it was seen ending
         self.complete = True             # played to the end without seeking
         self.last_pos = None
+        self.advanced = False            # another track followed at once
         self.targets = None              # (sum, count) that would match
         self.checked = t0 - 4.0          # history checked up to this time
 
@@ -360,8 +362,13 @@ class Verifier:
                 playing = state in ("PLAYING", "TRANSITIONING")
                 if playing and uri and (tr is None or uri != tr.uri or tr.ended):
                     if tr and not tr.ended:
-                        tr.ended, tr.complete = now, False
-                        self.finish(tr, snaps, now, force=True)
+                        # the next track, or a skip: gmrender may have been
+                        # STOPPED between two polls
+                        tr.ended, tr.advanced = now, True
+                        tr.complete = tr.complete and tr.last_pos is not None \
+                            and tr.duration > 0 and tr.last_pos >= tr.duration - 3
+                        if not tr.complete:
+                            self.finish(tr, snaps, now, force=True)
                     tr = self.start(uri, mime, title, dur, now)
                 elif tr and not tr.ended:
                     if tr.state == "waiting":
@@ -372,10 +379,19 @@ class Verifier:
                                 tr.last_pos < tr.duration - 3:
                             tr.complete = False
                     elif playing:
-                        # a jump in position: seek, or a skip in the stream
-                        if tr.last_pos is not None and abs(pos - tr.last_pos) > 4:
-                            tr.complete = False
-                        tr.last_pos = pos
+                        # right after a URI change gmrender still gives the
+                        # old track's position and duration for a moment: a
+                        # position ahead of the time played is not believed
+                        # yet (later it is a seek)
+                        if dur:
+                            tr.duration = dur
+                        early = now - tr.t0 < STALE_S
+                        if not (early and pos > now - tr.t0 + 4):
+                            # a jump in position: seek, or a skip in the stream
+                            if pos > now - tr.t0 + 4 or (
+                                    tr.last_pos is not None and abs(pos - tr.last_pos) > 4):
+                                tr.complete = False
+                            tr.last_pos = pos
             for t in list(self.pending):
                 if t.state in ("hashing", "playing"):
                     self.finish(t, snaps, now)
@@ -460,6 +476,11 @@ class Verifier:
                 tr.state, tr.reason = "incomplete", "skipped, stopped or seeked"
             elif not tr.targets:
                 tr.state, tr.reason = "incomplete", "no silence before the track"
+            elif tr.advanced and not any(
+                    a[2] == b[2] for a, b in zip(snaps, snaps[1:])
+                    if tr.ended - 2.5 <= a[0] <= tr.ended + 1.5):
+                # gapless: the sum was never seen at rest at the track's end
+                tr.state, tr.reason = "incomplete", "no silence after the track"
             else:
                 tr.state, tr.reason = "mismatch", "the output differs from the file"
                 log.warning("NOT bit-perfect: %s", tr.title)

@@ -1,0 +1,257 @@
+"""spdifmon: the verdicts must be right, or no other sound test means much."""
+import json
+import os
+import random
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+import common
+sys.path.insert(0, os.path.join(common.TOP, "tests", "board"))
+import signals
+
+M64 = (1 << 64) - 1
+
+
+class LateThread:
+    """Runs when the test says so: hash_source needs the lock poll() holds."""
+    waiting = []
+
+    def __init__(self, target, args=(), daemon=None):
+        self.run = lambda: target(*args)
+
+    def start(self):
+        self.waiting.append(self.run)
+
+    @classmethod
+    def run_all(cls):
+        while cls.waiting:
+            cls.waiting.pop(0)()
+
+
+class Track:
+    """A track on the simulated wire: non-zero samples from start on."""
+    RATE = 1000
+
+    def __init__(self, uri, start, length, wire_sum=None):
+        self.uri, self.start, self.length = uri, start, length
+        self.n = int(length * self.RATE)
+        self.h = random.Random(uri).getrandbits(64)
+        self.wire = self.h if wire_sum is None else wire_sum
+
+    def at(self, t):
+        k = max(0, min(self.n, int((t - self.start) * self.RATE)))
+        return (self.wire if k == self.n else self.wire * k // self.n), k
+
+
+class VerifierTest(unittest.TestCase):
+    def run_sim(self, tracks, renderer, until, polls=1.0):
+        """renderer(t) -> (state, uri, pos, dur) as gmrender reports it."""
+        m = common.load("spdifmon")
+        clock = m.time = common.Clock(time, 0.0)
+        by_uri = {t.uri: t for t in tracks}
+
+        class T:
+            Thread = LateThread
+            Lock = staticmethod(__import__("threading").Lock)
+        m.threading = T
+        m.pcmhash = lambda uri: {"hash": "0x%016x" % by_uri[uri].h, "nonzero": by_uri[uri].n,
+                                 "format": "flac", "rate": 44100, "bits": 16, "md5": "ok"}
+        m.lan_url = lambda u: u
+
+        def state(url):
+            s, uri, pos, dur = renderer(clock.t)
+            return s, uri, "audio/flac", uri, pos, dur
+        m.renderer_state = state
+        m.log.disabled = True
+        v = m.Verifier("x")
+        hist, verdicts, last = [], [], None
+        for i in range(int(until * 10)):
+            clock.t = i / 10
+            parts = [t.at(clock.t) for t in tracks]
+            hist.append((clock.t, sum(p[0] for p in parts) & M64, sum(p[1] for p in parts)))
+            if i % int(polls * 10) == 3:
+                v.poll(list(hist))
+                LateThread.run_all()
+                if v.last is not last:
+                    last = v.last
+                    verdicts.append((last["title"], last["state"]))
+        return verdicts
+
+    @staticmethod
+    def play(*tracks, stopped=0.5):
+        """gmrender playing tracks one after the other, STOPPED for `stopped`
+        s after each one."""
+        def r(t):
+            for x in reversed(tracks):
+                if t >= x.start - 0.3:
+                    if t < x.start + x.length:
+                        return "PLAYING", x.uri, max(0, int(t - x.start)), x.length
+                    return "STOPPED", x.uri, 0, x.length
+            return "STOPPED", "", 0, 0
+        return r
+
+    def test_good_track_is_verified(self):
+        a = Track("a", 5, 20)
+        self.assertEqual(self.run_sim([a], self.play(a), 45), [("a", "verified")])
+
+    def test_one_altered_sample_is_a_mismatch(self):
+        a = Track("a", 5, 20)
+        a.wire = (a.h + 1) & M64
+        self.assertEqual(self.run_sim([a], self.play(a), 45), [("a", "mismatch")])
+
+    def test_stopped_early_is_incomplete(self):
+        a = Track("a", 5, 20)
+
+        def r(t):
+            return self.play(a)(t) if t < 15 else ("STOPPED", "a", 0, 20)
+        a.at = lambda t, at=a.at: at(min(t, 15))
+        self.assertEqual(self.run_sim([a], r, 45), [("a", "incomplete")])
+
+    def test_seek_is_incomplete(self):
+        a = Track("a", 5, 40)
+        full = a.at
+
+        def wire(t):                    # at 15 s: jump 20 s ahead
+            h, k = full(t)
+            return (h + (7 if t > 15 else 0)) & M64, k
+
+        def r(t):
+            if t < 15:
+                return self.play(a)(t)
+            if t < 25:
+                return "PLAYING", "a", int(t - 5 + 20), 40
+            return "STOPPED", "a", 0, 40
+        a.at = lambda t: wire(min(t, 25))
+        self.assertEqual(self.run_sim([a], r, 45), [("a", "incomplete")])
+
+    def test_queue_advance_between_polls(self):
+        """soak-2026-12-21 §5: STOPPED falls between two polls, and the
+        old track was called 'skipped' although it played to its end."""
+        a = Track("a", 5, 20)
+        b = Track("b", 25.6, 20)
+        got = self.run_sim([a, b], self.play(a, b), 70)
+        self.assertEqual(got, [("a", "verified"), ("b", "verified")])
+
+    def test_queue_advance_with_the_wire_behind(self):
+        """The old track's last second is still buffered when the next one
+        is announced."""
+        a = Track("a", 6, 20)
+        b = Track("b", 26.4, 20)
+
+        def early(t):
+            return self.play(a, b)(t + 0.9)
+        got = self.run_sim([a, b], early, 70)
+        self.assertEqual(sorted(got), [("a", "verified"), ("b", "verified")])
+
+    def test_gapless_advance_is_not_called_a_mismatch(self):
+        a = Track("a", 5, 20)
+        b = Track("b", 25, 20)
+        got = self.run_sim([a, b], self.play(a, b), 70)
+        self.assertNotIn("mismatch", [v for _, v in got if _ == "a"])
+
+    def test_queue_advance_altered_is_still_a_mismatch(self):
+        a = Track("a", 5, 20)
+        a.wire = (a.h + 1) & M64
+        b = Track("b", 25.6, 20)
+        got = self.run_sim([a, b], self.play(a, b), 70)
+        self.assertIn(("a", "mismatch"), got)
+        self.assertIn(("b", "verified"), got)
+
+    def test_stale_position_after_a_uri_change(self):
+        """soak-2026-12-21 §5: right after a URI change gmrender still
+        reports the old track's position and duration."""
+        a = Track("a", 5, 72)
+        a.wire = (a.h + 1) & M64         # only the end can be judged
+
+        def r(t):
+            if 4.7 <= t < 6.8:
+                return "PLAYING", "a", 18, 97
+            return self.play(a)(t)
+        self.assertEqual(self.run_sim([a], r, 100), [("a", "mismatch")])
+
+    def test_skipped_track_is_never_a_mismatch(self):
+        a = Track("a", 5, 60)
+        b = Track("b", 20, 20)
+        a.at = lambda t, at=a.at: at(min(t, 19.5))
+        got = self.run_sim([a, b], self.play(a, b), 60)
+        self.assertEqual(sorted(got), [("a", "incomplete"), ("b", "verified")])
+
+
+class DecodeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = common.load("spdifmon")
+
+    def test_depth(self):
+        self.assertIsNone(self.m.depth(0))
+        self.assertEqual(self.m.depth(0xFFFF00), 16)
+        self.assertEqual(self.m.depth(0xFFFFFF), 24)
+
+    def test_channel_status(self):
+        self.assertEqual(self.m.cs_decode(0x0B02000004),
+                         {"rate": 48000, "bits": 24, "audio": True})
+        self.assertIsNone(self.m.cs_decode(1))
+
+    def test_registers_are_written_as_whole_words(self):
+        """Byte stores cleared the counters at random (2026-12-22)."""
+        with open(common.path("spdifmon")) as f:
+            src = f.read()
+        cls = src[src.index("class Monitor"):src.index("\ndef depth")]
+        self.assertNotIn("pack_into", cls)
+        self.assertNotIn("unpack_from", cls)
+
+
+@unittest.skipUnless(os.path.exists("/usr/include/FLAC/stream_decoder.h") and shutil.which("gcc"),
+                     "needs gcc and libflac-dev")
+class PcmhashTest(unittest.TestCase):
+    """pcmhash against the independent Python hash of tests/board/signals."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.exe = os.path.join(cls.dir.name, "pcmhash")
+        subprocess.run(["gcc", "-O2", "-o", cls.exe, common.path("spdifmon", "pcmhash.c"),
+                        "-lFLAC"], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dir.cleanup()
+
+    def hash(self, data):
+        r = subprocess.run([self.exe], input=data, capture_output=True)
+        return json.loads(r.stdout)
+
+    def test_wav(self):
+        for bits in (16, 24):
+            s = signals.noise(1, 0.2, 44100, bits)
+            want = signals.wire_hash(s, bits)
+            got = self.hash(signals.wav(s, 44100, bits))
+            self.assertEqual((int(got["hash"], 16), got["nonzero"]), want)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_flac(self):
+        for bits in (16, 24):
+            s = signals.noise(2, 0.2, 96000, bits)
+            got = self.hash(signals.flac(signals.wav(s, 96000, bits), bits))
+            self.assertEqual((int(got["hash"], 16), got["nonzero"]), signals.wire_hash(s, bits))
+            self.assertEqual((got["md5"], got["bits"]), ("ok", bits))
+
+    def test_one_lsb_changes_the_hash(self):
+        s = signals.noise(3, 0.1, 44100, 24)
+        a = self.hash(signals.wav(s, 44100, 24))
+        self.assertNotEqual(a["hash"], self.hash(signals.wav(signals.alter(s), 44100, 24))["hash"])
+
+    def test_swapped_channels_change_the_hash(self):
+        s = signals.noise(4, 0.1, 44100, 24)
+        t = s[:]
+        t[0::2], t[1::2] = s[1::2], s[0::2]
+        self.assertNotEqual(signals.wire_hash(s, 24), signals.wire_hash(t, 24))
+
+
+if __name__ == "__main__":
+    unittest.main()
