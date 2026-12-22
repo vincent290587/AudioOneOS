@@ -127,6 +127,10 @@ def tone(seed, seconds, rate, bits, kind="flac"):
 
 # ---------------------------------------------------------------- board ---
 
+# The box's address comes from DHCP; its key is filed under the first one it had.
+SSH_OPTS = ["-o", "BatchMode=yes", "-o", "HostKeyAlias=192.168.1.47"]
+
+
 class Board:
     def __init__(self, host):
         self.host = host
@@ -142,7 +146,7 @@ class Board:
         self.plays, self.titles = 0, {}
 
     def ssh(self, cmd, timeout=60, check=True):
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+        r = subprocess.run(["ssh", *SSH_OPTS, "-o", "ConnectTimeout=8",
                             f"petalinux@{self.host}", cmd], capture_output=True,
                            text=True, timeout=timeout)
         if check and r.returncode:
@@ -698,7 +702,7 @@ class Run:
                 out = repr(e)
             with open(os.path.join(self.dir, f"{tag}-{name}.txt"), "w") as f:
                 f.write(out)
-        subprocess.run(["scp", "-qr", "-o", "BatchMode=yes",
+        subprocess.run(["scp", "-qr", *SSH_OPTS,
                         f"petalinux@{self.b.host}:/run/spdifmon/captures",
                         os.path.join(self.dir, tag + "-captures")], capture_output=True)
 
@@ -744,7 +748,7 @@ def soak(run, hours):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("group", nargs="*", help=" ".join(GROUPS))
-    p.add_argument("--host", default="192.168.1.47")
+    p.add_argument("--host", default="audioone.local")
     p.add_argument("--soak", type=float, metavar="HOURS")
     a = p.parse_args()
     if set(a.group) - set(GROUPS):
