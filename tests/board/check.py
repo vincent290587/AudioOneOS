@@ -390,6 +390,17 @@ def exact(*spec, kind="flac"):
     return run
 
 
+def gapless_soak(b, rounds=9):
+    """Short gapless pairs of varying length: the end of a track used to be
+    cut now and then, by where the last ALSA period fell."""
+    rates = ((44100, 16), (96000, 24), (192000, 24))
+    for n in range(rounds):
+        a, z = ((0, 1), (1, 2), (2, 1))[n % 3]
+        play_exact(b, [tone(40 + (n + i) % 5, 2.5 + (n + i) % 5 * .013, *rates[k])
+                       for i, k in enumerate((a, z))])
+    return f"{rounds} rate changes, nothing lost"
+
+
 def perfect_dop(b):
     s = Sig("check-dop64", signals.dop(8), 176400, 24, "wav")
     m = play_exact(b, [s])[0]
@@ -641,6 +652,7 @@ GROUPS = {
                [("WAV 44.1 / 16", exact((44100, 16), kind="wav")),
                 ("gapless 44.1/16 -> 96/24", exact((44100, 16), (96000, 24))),
                 ("gapless 96/24 -> 192/24", exact((96000, 24), (192000, 24))),
+                ("gapless, 9 short pairs", gapless_soak),
                 ("DoP", perfect_dop), ("channel status after a pause", perfect_resume)],
     "journeys": [("click to sound and screen", journey_click), ("controls", journey_controls)],
     "stress": [("impatient clicks", stress_clicks(15)), ("end-of-track race", stress_race)],
