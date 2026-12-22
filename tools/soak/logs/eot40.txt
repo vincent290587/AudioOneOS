@@ -1,0 +1,251 @@
+=== run 1 d=1.0 09:43:50
+spdifmon-trace-1797929033.bin X stopped ~5.5 s after the trace was launched
+    0.000-  0.912 s    78229 nz  ?
+    0.912-  2.920 s   152506 nz  ?
+    2.920-  2.986 s     4941 nz  ?
+  [quiet 421 ms]   3.408-  4.100 s    55823 nz  X1 @0.000-0.633 s
+  [quiet 323 ms]   4.571-  8.198 s   318554 nz  Y @0.000-3.612 s
+=== run 2 d=1.0 09:44:11
+spdifmon-trace-1797929054.bin X stopped ~6.4 s after the trace was launched
+    0.000-  3.784 s   305600 nz  ?
+  [quiet 441 ms]   4.224-  4.888 s    53187 nz  X1 @0.000-0.603 s
+  [quiet 424 ms]   5.312- 15.999 s   939993 nz  Y @0.000-10.658 s
+=== run 3 d=1.0 09:44:31
+spdifmon-trace-1797929074.bin X stopped ~5.4 s after the trace was launched
+    0.000-  0.677 s    57885 nz  ?
+    0.677-  2.746 s   156978 nz  ?
+  [quiet 421 ms]   3.166-  3.298 s     9681 nz  X1 @0.000-0.110 s
+    3.298-  3.829 s    43488 nz  X1 @0.110-0.603 s
+  [quiet 451 ms]   4.280- 15.999 s  1031051 nz  Y @0.000-11.690 s
+=== run 4 d=0.8 09:44:52
+spdifmon-trace-1797929094.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.543 s   201793 nz  ?
+    2.543-  2.899 s    26324 nz  ?
+  [quiet 441 ms]   3.339-  3.793 s    35183 nz  X1 @0.000-0.399 s
+  [quiet 355 ms]   4.239- 15.999 s  1034679 nz  Y @0.000-11.731 s
+=== run 5 d=1.1 09:45:12
+spdifmon-trace-1797929115.bin X stopped ~6.3 s after the trace was launched
+    0.000-  1.504 s   130774 nz  ?
+    1.504-  2.698 s    96106 nz  ?
+    2.698-  3.899 s    88847 nz  ?
+  [quiet 423 ms]   4.322-  4.358 s     2603 nz  X1 @0.000-0.030 s
+    4.358-  4.358 s       16 nz  X1 @0.030-0.030 s
+    4.358-  5.075 s    58389 nz  X1 @0.030-0.692 s
+  [quiet 460 ms]   5.534-  8.976 s   302211 nz  Y @0.000-3.426 s
+=== run 6 d=1.1 09:45:32
+spdifmon-trace-1797929135.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.663 s   207823 nz  ?
+  [quiet 434 ms]   3.098-  3.860 s    61924 nz  X1 @0.000-0.702 s
+  [quiet 433 ms]   4.294- 12.396 s   712431 nz  Y @0.000-8.077 s
+=== run 7 d=1.1 09:45:53
+spdifmon-trace-1797929156.bin X stopped ~5.5 s after the trace was launched
+    0.000-  2.885 s   226962 nz  ?
+  [quiet 61 ms]   3.287-  4.039 s    61044 nz  X1 @0.000-0.692 s
+  [quiet 464 ms]   4.504-  4.686 s    15090 nz  Y @0.000-0.171 s
+    4.686- 15.999 s   996194 nz  Y @0.171-11.466 s
+=== run 8 d=1.0 09:46:13
+spdifmon-trace-1797929176.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.770 s   216919 nz  ?
+  [quiet 429 ms]   3.198-  3.285 s     6373 nz  X1 @0.000-0.072 s
+    3.285-  3.861 s    46797 nz  X1 @0.072-0.603 s
+  [quiet 154 ms]   4.349-  4.554 s    17046 nz  Y @0.000-0.193 s
+    4.554- 15.999 s  1007929 nz  Y @0.194-11.621 s
+=== run 9 d=1.0 09:46:33
+spdifmon-trace-1797929196.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.977 s   234880 nz  ?
+  [quiet 275 ms]   3.386-  4.069 s    54944 nz  X1 @0.000-0.623 s
+  [quiet 448 ms]   4.518- 15.999 s  1010058 nz  Y @0.000-11.452 s
+=== run 10 d=1.0 09:46:54
+spdifmon-trace-1797929217.bin X stopped ~6.5 s after the trace was launched
+    0.000-  4.017 s   326102 nz  ?
+  [quiet 410 ms]   4.427-  5.109 s    54945 nz  X1 @0.000-0.623 s
+  [quiet 435 ms]   5.544- 15.999 s   919530 nz  Y @0.000-10.426 s
+=== run 11 d=1.0 09:47:14
+spdifmon-trace-1797929237.bin X stopped ~5.6 s after the trace was launched
+    0.000-  0.023 s     2013 nz  ?
+    0.023-  0.304 s    24405 nz  ?
+    0.304-  0.793 s    41834 nz  ?
+    0.793-  3.125 s   179496 nz  ?
+  [quiet 257 ms]   3.536-  4.209 s    54091 nz  X1 @0.000-0.613 s
+  [quiet 411 ms]   4.655-  5.714 s    92225 nz  Y @0.000-1.046 s
+=== run 12 d=1.2 09:47:34
+spdifmon-trace-1797929257.bin X stopped ~5.4 s after the trace was launched
+    0.000-  1.223 s   101061 nz  ?
+    1.223-  2.701 s   109946 nz  ?
+  [quiet 445 ms]   3.145-  4.008 s    70701 nz  X1 @0.000-0.802 s
+  [quiet 444 ms]   4.453-  6.044 s   139192 nz  Y @0.000-1.578 s
+=== run 13 d=1.1 09:47:55
+spdifmon-trace-1797929278.bin X stopped ~6.4 s after the trace was launched
+    0.000-  3.841 s   310674 nz  ?
+  [quiet 474 ms]   4.316-  5.039 s    58443 nz  X1 @0.000-0.663 s
+  [quiet 447 ms]   5.486-  5.626 s    11295 nz  Y @0.000-0.128 s
+    5.626-  9.001 s   297397 nz  Y @0.128-3.500 s
+=== run 14 d=0.8 09:48:15
+spdifmon-trace-1797929298.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.956 s   233116 nz  ?
+  [quiet 433 ms]   3.389-  3.853 s    36060 nz  X1 @0.000-0.409 s
+  [quiet 451 ms]   4.304- 15.999 s  1028900 nz  Y @0.000-11.666 s
+=== run 15 d=1.0 09:48:35
+spdifmon-trace-1797929319.bin X stopped ~6.5 s after the trace was launched
+    0.000-  1.010 s    88512 nz  ?
+    1.010-  1.770 s    65238 nz  ?
+    1.770-  3.960 s   167332 nz  ?
+  [quiet 449 ms]   4.409-  4.494 s     6238 nz  X1 @0.000-0.071 s
+    4.494-  5.062 s    46077 nz  X1 @0.071-0.593 s
+  [quiet 450 ms]   5.511- 15.999 s   922462 nz  Y @0.000-10.459 s
+=== run 16 d=0.9 09:48:56
+spdifmon-trace-1797929339.bin X stopped ~6.5 s after the trace was launched
+    0.000-  3.941 s   319443 nz  ?
+  [quiet 449 ms]   4.390-  4.962 s    45473 nz  X1 @0.000-0.516 s
+  [quiet 465 ms]   5.428-  6.749 s   115333 nz  Y @0.000-1.308 s
+=== run 17 d=1.1 09:49:16
+spdifmon-trace-1797929359.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.879 s   226449 nz  ?
+  [quiet 220 ms]   3.304-  4.067 s    61922 nz  X1 @0.000-0.702 s
+  [quiet 450 ms]   4.517- 14.598 s   886606 nz  Y @0.000-10.052 s
+=== run 18 d=0.8 09:49:37
+spdifmon-trace-1797929380.bin X stopped ~5.3 s after the trace was launched
+    0.000-  0.634 s    54116 nz  ?
+    0.634-  2.669 s   154194 nz  ?
+  [quiet 312 ms]   3.070-  3.212 s    10454 nz  X1 @0.000-0.119 s
+    3.212-  3.533 s    25560 nz  X1 @0.119-0.409 s
+  [quiet 47 ms]   3.991- 15.999 s  1056495 nz  Y @0.000-11.978 s
+=== run 19 d=1.0 09:49:57
+spdifmon-trace-1797929400.bin X stopped ~6.5 s after the trace was launched
+    0.000-  4.007 s   325242 nz  ?
+  [quiet 403 ms]   4.410-  5.082 s    54066 nz  X1 @0.000-0.613 s
+  [quiet 423 ms]   5.505- 15.999 s   922994 nz  Y @0.000-10.465 s
+=== run 20 d=1.0 09:50:17
+spdifmon-trace-1797929420.bin X stopped ~5.4 s after the trace was launched
+    0.000-  1.912 s   156029 nz  ?
+    1.912-  2.615 s    51948 nz  ?
+    2.615-  2.969 s    26234 nz  ?
+  [quiet 425 ms]   3.395-  3.484 s     6588 nz  X1 @0.000-0.075 s
+    3.484-  3.584 s     7340 nz  X1 @0.075-0.158 s
+    3.584-  4.068 s    40104 nz  X1 @0.158-0.613 s
+  [quiet 704 ms]   4.772- 12.517 s   680996 nz  Y @0.000-7.721 s
+=== run 21 d=1.0 09:50:38
+spdifmon-trace-1797929441.bin X stopped ~5.5 s after the trace was launched
+    0.000-  0.471 s    40468 nz  ?
+    0.471-  2.523 s   160780 nz  ?
+    2.523-  2.979 s    33744 nz  ?
+  [quiet 389 ms]   3.368-  4.040 s    54068 nz  X1 @0.000-0.613 s
+  [quiet 449 ms]   4.490- 15.030 s   927053 nz  Y @0.000-10.511 s
+=== run 22 d=1.0 09:50:58
+spdifmon-trace-1797929461.bin X stopped ~5.5 s after the trace was launched
+    0.000-  2.844 s   223405 nz  ?
+  [quiet 392 ms]   3.236-  3.929 s    55823 nz  X1 @0.000-0.633 s
+  [quiet 441 ms]   4.370- 15.999 s  1023140 nz  Y @0.000-11.600 s
+=== run 23 d=1.1 09:51:19
+spdifmon-trace-1797929482.bin X stopped ~5.4 s after the trace was launched
+    0.000-  0.299 s    25544 nz  ?
+    0.299-  2.733 s   188405 nz  ?
+    2.733-  2.749 s     1045 nz  ?
+  [quiet 509 ms]   3.258-  3.921 s    53189 nz  X1 @0.000-0.603 s
+  [quiet 462 ms]   4.383- 15.999 s  1021962 nz  Y @0.000-11.587 s
+=== run 24 d=1.0 09:51:39
+spdifmon-trace-1797929502.bin X stopped ~5.3 s after the trace was launched
+    0.000-  2.663 s   207808 nz  ?
+  [quiet 380 ms]   3.044-  3.718 s    54179 nz  X1 @0.000-0.614 s
+  [quiet 428 ms]   4.146-  4.190 s     2946 nz  Y @0.000-0.033 s
+    4.190- 11.977 s   685504 nz  Y @0.034-7.806 s
+=== run 25 d=1.0 09:52:00
+spdifmon-trace-1797929523.bin X stopped ~5.4 s after the trace was launched
+    0.000-  0.597 s    51218 nz  ?
+    0.597-  2.967 s   182807 nz  ?
+  [quiet 276 ms]   3.397-  4.060 s    53186 nz  X1 @0.000-0.603 s
+  [quiet 438 ms]   4.498-  6.649 s   188501 nz  Y @0.000-2.137 s
+=== run 26 d=1.2 09:52:20
+spdifmon-trace-1797929543.bin X stopped ~6.4 s after the trace was launched
+    0.000-  3.875 s   313618 nz  ?
+  [quiet 435 ms]   4.309-  5.182 s    71539 nz  X1 @0.000-0.811 s
+  [quiet 452 ms]   5.634- 14.523 s   781705 nz  Y @0.000-8.863 s
+=== run 27 d=1.0 09:52:40
+spdifmon-trace-1797929563.bin X stopped ~5.5 s after the trace was launched
+    0.000-  2.971 s   234398 nz  ?
+  [quiet 450 ms]   3.421-  4.074 s    52331 nz  X1 @0.000-0.593 s
+  [quiet 438 ms]   4.511-  4.557 s     3069 nz  Y @0.000-0.035 s
+    4.557-  5.591 s    91031 nz  Y @0.035-1.067 s
+=== run 28 d=1.1 09:53:01
+spdifmon-trace-1797929583.bin X stopped ~6.5 s after the trace was launched
+    0.000-  1.788 s   155643 nz  ?
+    1.788-  2.276 s    41055 nz  ?
+    2.276-  2.767 s    37841 nz  ?
+    2.767-  4.101 s    98923 nz  ?
+  [quiet 419 ms]   4.519-  5.292 s    62799 nz  X1 @0.000-0.712 s
+  [quiet 450 ms]   5.742-  5.870 s    10237 nz  Y @0.000-0.116 s
+    5.870-  5.969 s     8724 nz  Y @0.116-0.215 s
+    5.969- 12.317 s   558817 nz  Y @0.215-6.551 s
+=== run 29 d=1.1 09:53:21
+spdifmon-trace-1797929604.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.790 s   218696 nz  ?
+  [quiet 419 ms]   3.209-  3.992 s    63669 nz  X1 @0.000-0.722 s
+  [quiet 438 ms]   4.429-  5.729 s   113446 nz  Y @0.000-1.286 s
+=== run 30 d=1.0 09:53:41
+spdifmon-trace-1797929624.bin X stopped ~5.3 s after the trace was launched
+    0.000-  2.647 s   206373 nz  ?
+  [quiet 394 ms]   3.040-  3.443 s    30794 nz  X1 @0.000-0.349 s
+    3.443-  3.704 s    22352 nz  X1 @0.350-0.603 s
+  [quiet 440 ms]   4.145- 15.999 s  1042969 nz  Y @0.000-11.825 s
+=== run 31 d=1.0 09:54:02
+spdifmon-trace-1797929645.bin X stopped ~6.5 s after the trace was launched
+    0.000-  0.624 s    54808 nz  ?
+    0.624-  1.828 s   103663 nz  ?
+    1.828-  3.887 s   156164 nz  ?
+  [quiet 493 ms]   4.381-  5.025 s    51628 nz  X1 @0.000-0.585 s
+  [quiet 448 ms]   5.473-  5.997 s    45186 nz  Y @0.000-0.512 s
+    5.997- 15.999 s   880645 nz  Y @0.513-10.497 s
+=== run 32 d=1.1 09:54:22
+spdifmon-trace-1797929665.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.858 s   224622 nz  ?
+  [quiet 119 ms]   3.239-  4.023 s    63735 nz  X1 @0.000-0.723 s
+  [quiet 481 ms]   4.503-  4.701 s    16396 nz  Y @0.000-0.186 s
+    4.701- 15.998 s   994866 nz  Y @0.186-11.466 s
+=== run 33 d=1.1 09:54:43
+spdifmon-trace-1797929686.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.751 s   215313 nz  ?
+  [quiet 444 ms]   3.195-  3.958 s    61924 nz  X1 @0.000-0.702 s
+  [quiet 6 ms]   4.406-  9.865 s   479490 nz  Y @0.000-5.436 s
+=== run 34 d=1.1 09:55:03
+spdifmon-trace-1797929706.bin X stopped ~5.6 s after the trace was launched
+    0.000-  0.675 s    58390 nz  ?
+    0.675-  3.237 s   199172 nz  ?
+  [quiet 380 ms]   3.617-  4.264 s    51918 nz  X1 @0.000-0.589 s
+    4.264-  4.399 s    11730 nz  X1 @0.589-0.722 s
+  [quiet 427 ms]   4.826-  5.326 s    42959 nz  Y @0.000-0.487 s
+    5.326- 10.985 s   498089 nz  Y @0.487-6.135 s
+=== run 35 d=1.1 09:55:23
+spdifmon-trace-1797929726.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.853 s   224199 nz  ?
+  [quiet 274 ms]   3.251-  4.043 s    64544 nz  X1 @0.000-0.732 s
+  [quiet 445 ms]   4.488- 14.863 s   912461 nz  Y @0.000-10.345 s
+=== run 36 d=1.0 09:55:44
+spdifmon-trace-1797929747.bin X stopped ~5.4 s after the trace was launched
+    0.000-  2.755 s   215673 nz  ?
+  [quiet 424 ms]   3.179-  3.799 s    49493 nz  X1 @0.000-0.561 s
+    3.799-  3.862 s     5426 nz  X1 @0.561-0.623 s
+  [quiet 449 ms]   4.311- 11.316 s   615748 nz  Y @0.000-6.981 s
+=== run 37 d=1.0 09:56:04
+spdifmon-trace-1797929767.bin X stopped ~5.6 s after the trace was launched
+    0.000-  0.786 s    67614 nz  ?
+    0.786-  3.108 s   178725 nz  ?
+  [quiet 409 ms]   3.518-  3.607 s     6543 nz  X1 @0.000-0.074 s
+    3.607-  4.185 s    47034 nz  X1 @0.074-0.608 s
+  [quiet 497 ms]   4.682- 14.097 s   827974 nz  Y @0.000-9.387 s
+=== run 38 d=1.1 09:56:24
+spdifmon-trace-1797929788.bin X stopped ~5.6 s after the trace was launched
+    0.000-  3.085 s   244266 nz  ?
+  [quiet 423 ms]   3.508-  4.290 s    63669 nz  X1 @0.000-0.722 s
+  [quiet 8 ms]   4.743-  6.108 s   119244 nz  Y @0.000-1.352 s
+=== run 39 d=0.9 09:56:45
+spdifmon-trace-1797929808.bin X stopped ~5.4 s after the trace was launched
+    0.000-  3.010 s   237756 nz  ?
+  [quiet 408 ms]   3.418-  3.981 s    44619 nz  X1 @0.000-0.506 s
+  [quiet 406 ms]   4.386- 11.856 s   656695 nz  Y @0.000-7.446 s
+=== run 40 d=1.0 09:57:05
+spdifmon-trace-1797929828.bin X stopped ~5.4 s after the trace was launched
+    0.000-  0.551 s    47391 nz  ?
+    0.551-  1.631 s    87914 nz  ?
+    1.631-  3.009 s   102385 nz  ?
+  [quiet 430 ms]   3.439-  4.122 s    54944 nz  X1 @0.000-0.623 s
+  [quiet 51 ms]   4.569- 15.199 s   935006 nz  Y @0.000-10.601 s

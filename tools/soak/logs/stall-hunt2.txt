@@ -1,0 +1,73 @@
+10:39:58 STALL: burst of 4: ["TimeoutError('timed out')", "TimeoutError('timed out')"]
+== 09:39:59.417570098
+fmt mm2s: 0x00132000 0x00000000 0x00000400 0x00140F00 0x31500000 0x00000000 0x00000000 0x02000004 0x0000000B 0x00000000 0x00000000 0x00000000 0x00000000 0x00000780
+spdif tx: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000002 0x00000000 0x00000000 0x00000000 0x00000000
+fmt mm2s: 0x00132000 0x00000000 0x00000400 0x00140F00 0x31500000 0x00000000 0x00000000 0x02000004 0x0000000B 0x00000000 0x00000000 0x00000000 0x00000000 0x00000780
+spdif tx: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000002 0x00000000 0x00000000 0x00000000 0x00000000
+fmt mm2s: 0x00132000 0x00000000 0x00000400 0x00140F00 0x31500000 0x00000000 0x00000000 0x02000004 0x0000000B 0x00000000 0x00000000 0x00000000 0x00000000 0x00000780
+spdif tx: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000002 0x00000000 0x00000000 0x00000000 0x00000000
+-- /proc/asound/card0/pcm0p/sub0
+closed
+closed
+-- /proc/asound/card0/pcm1p/sub0
+closed
+closed
+-- /proc/asound/card3/pcm0p/sub0
+state: PAUSED
+owner_pid   : 2250
+trigger_time: 554.141173211
+tstamp      : 0.000000000
+delay       : 0
+avail       : 0
+avail_max   : 0
+-----
+hw_ptr      : 200
+appl_ptr    : 9800
+access: RW_INTERLEAVED
+format: S24_LE
+subformat: STD
+channels: 2
+rate: 48000 (48000/1)
+period_size: 480
+buffer_size: 9600
+[  554.159673] xlnx_fmt mm2s stopped: ctrl 00132000 sts 00000000 xfer 00000000 addr 31500000 per 00140f00 [0]
+[  557.399019] xlnx_spdif startup: control 00000000 irq_sts 00000002 [1]
+[  557.399558] xlnx_fmt s2mm hw_params: ctrl 00122000 sts 00000000 xfer 00000000 addr 00000000 per 00010000 [0]
+[  557.399596] xlnx_fmt s2mm hw_params-done: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [48000]
+[  557.399736] xlnx_fmt s2mm start: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [1]
+[  557.399769] xlnx_spdif start: control 00000008 irq_sts 00000002 [1]
+[  558.011244] xlnx_spdif stop: control 00000009 irq_sts 00000026 [0]
+[  558.011281] xlnx_spdif stopped: control 00000008 irq_sts 00000026 [0]
+[  558.011303] xlnx_fmt s2mm stop: ctrl 00132001 sts 00000000 xfer 00001100 addr 31700000 per 000a0f00 [0]
+[  558.011331] xlnx_fmt s2mm stopped: ctrl 00132000 sts 80000000 xfer 00000000 addr 31700000 per 000a0f00 [0]
+[  558.011383] xlnx_spdif shutdown: control 00000008 irq_sts 00000026 [1]
+[  558.011405] xlnx_spdif shutdown-reset: control 00000000 irq_sts 00000002 [0]
+[  558.011425] xlnx_fmt s2mm close: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [0]
+[  558.012451] xlnx_fmt s2mm close-reset: ctrl 00126000 sts 00000000 xfer 00000000 addr 00000000 per 00010000 [0]
+[  561.284351] xlnx_spdif startup: control 00000000 irq_sts 00000002 [1]
+[  561.284898] xlnx_fmt s2mm hw_params: ctrl 00122000 sts 00000000 xfer 00000000 addr 00000000 per 00010000 [0]
+[  561.284937] xlnx_fmt s2mm hw_params-done: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [48000]
+[  561.285148] xlnx_fmt s2mm start: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [1]
+[  561.285184] xlnx_spdif start: control 00000008 irq_sts 00000002 [1]
+[  561.896624] xlnx_spdif stop: control 00000009 irq_sts 00000026 [0]
+[  561.896662] xlnx_spdif stopped: control 00000008 irq_sts 00000026 [0]
+[  561.896685] xlnx_fmt s2mm stop: ctrl 00132001 sts 00000000 xfer 00001100 addr 31700000 per 000a0f00 [0]
+[  561.896712] xlnx_fmt s2mm stopped: ctrl 00132000 sts 80000000 xfer 00000000 addr 31700000 per 000a0f00 [0]
+[  561.896771] xlnx_spdif shutdown: control 00000008 irq_sts 00000026 [1]
+[  561.896793] xlnx_spdif shutdown-reset: control 00000000 irq_sts 00000002 [0]
+[  561.896813] xlnx_fmt s2mm close: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [0]
+[  561.897840] xlnx_fmt s2mm close-reset: ctrl 00126000 sts 00000000 xfer 00000000 addr 00000000 per 00010000 [0]
+[  565.176008] xlnx_spdif startup: control 00000000 irq_sts 00000002 [1]
+[  565.176600] xlnx_fmt s2mm hw_params: ctrl 00122000 sts 00000000 xfer 00000000 addr 00000000 per 00010000 [0]
+[  565.176642] xlnx_fmt s2mm hw_params-done: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [48000]
+[  565.176797] xlnx_fmt s2mm start: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [1]
+[  565.176833] xlnx_spdif start: control 00000008 irq_sts 00000002 [1]
+[  565.788292] xlnx_spdif stop: control 00000009 irq_sts 00000026 [0]
+[  565.788328] xlnx_spdif stopped: control 00000008 irq_sts 00000026 [0]
+[  565.788351] xlnx_fmt s2mm stop: ctrl 00132001 sts 00000000 xfer 00001100 addr 31700000 per 000a0f00 [0]
+[  565.788378] xlnx_fmt s2mm stopped: ctrl 00132000 sts 80000000 xfer 00000000 addr 31700000 per 000a0f00 [0]
+[  565.788538] xlnx_spdif shutdown: control 00000008 irq_sts 00000026 [1]
+[  565.788564] xlnx_spdif shutdown-reset: control 00000000 irq_sts 00000002 [0]
+[  565.788585] xlnx_fmt s2mm close: ctrl 00132000 sts 00000000 xfer 00000000 addr 31700000 per 000a0f00 [0]
+[  565.789612] xlnx_fmt s2mm close-reset: ctrl 00126000 sts 00000000 xfer 00000000 addr 00000000 per 00010000 [0]
+

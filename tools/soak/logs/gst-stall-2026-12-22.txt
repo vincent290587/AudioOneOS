@@ -1,0 +1,802 @@
+# GST_DEBUG of the test gmrender, from 600 lines before the last PLAYING->NULL (the stall) to 200 lines after; full log 10520 lines
+0:00:28.011949053  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin7> child 'typefind' changed state to 2(READY) successfully
+0:00:28.012006768  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<decodebin7> completed state change to READY
+0:00:28.012062958  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin7> child 'decodebin7' changed state to 2(READY) successfully
+0:00:28.012134299  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<queue2-7> current PAUSED pending VOID_PENDING, desired next READY
+0:00:28.012571727  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<queue2-7> completed state change to READY
+0:00:28.012639246  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<queue2-7> notifying about state-changed PAUSED to READY (VOID_PENDING pending)
+0:00:28.012815612  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin7> child 'queue2-7' changed state to 2(READY) successfully
+0:00:28.012900999  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefindelement7> current PAUSED pending VOID_PENDING, desired next READY
+0:00:28.013040068  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2532:gst_element_get_state_func:<typefindelement7> waiting for element to commit state
+0:00:28.013089329  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2547:gst_element_get_state_func:<typefindelement7> timed out
+0:00:28.013155653  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefindelement7> completed state change to READY
+0:00:28.013209420  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefindelement7> notifying about state-changed PAUSED to READY (VOID_PENDING pending)
+0:00:28.013314145  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin7> child 'typefindelement7' changed state to 2(READY) successfully
+0:00:28.013385246  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<source> current PAUSED pending VOID_PENDING, desired next READY
+0:00:28.014884463  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<source> completed state change to READY
+0:00:28.014958714  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<source> notifying about state-changed PAUSED to READY (VOID_PENDING pending)
+0:00:28.015092881  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin7> child 'source' changed state to 2(READY) successfully
+0:00:28.015246135  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefind> current READY pending VOID_PENDING, desired next READY
+0:00:28.015299013  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<typefind> skipping transition from READY to  READY
+0:00:28.015350908  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin7> child 'typefind' changed state to 2(READY) successfully
+0:00:28.015408118  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<decodebin7> completed state change to READY
+0:00:28.015687943  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<source> completed state change to NULL
+0:00:28.015748358  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<source> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.015961348  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<queue2-7> completed state change to NULL
+0:00:28.016021769  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<queue2-7> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.016341164  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefindelement7> completed state change to NULL
+0:00:28.016402545  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefindelement7> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.016665281  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<uridecodebin7> completed state change to READY
+0:00:28.016730244  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<uridecodebin7> notifying about state-changed PAUSED to READY (VOID_PENDING pending)
+0:00:28.016861285  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'uridecodebin7' changed state to 2(READY) successfully
+0:00:28.016947836  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<playsink> current READY pending VOID_PENDING, desired next READY
+0:00:28.017051379  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audiotee> current READY pending VOID_PENDING, desired next READY
+0:00:28.017130694  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<audiotee> skipping transition from READY to  READY
+0:00:28.017185787  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'audiotee' changed state to 2(READY) successfully
+0:00:28.017249429  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<streamsynchronizer0> current READY pending VOID_PENDING, desired next READY
+0:00:28.017295318  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<streamsynchronizer0> skipping transition from READY to  READY
+0:00:28.017345568  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'streamsynchronizer0' changed state to 2(READY) successfully
+0:00:28.017402869  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<playsink> completed state change to READY
+0:00:28.017459773  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'playsink' changed state to 2(READY) successfully
+0:00:28.017523218  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<uridecodebin7> current READY pending VOID_PENDING, desired next READY
+0:00:28.017600715  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<uridecodebin7> completed state change to READY
+0:00:28.017659071  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'uridecodebin7' changed state to 2(READY) successfully
+0:00:28.017788301  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current NULL pending VOID_PENDING, desired next NULL
+0:00:28.017838449  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<alsasink0> skipping transition from NULL to  NULL
+0:00:28.017890050  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'alsasink0' changed state to 1(NULL) successfully
+0:00:28.017953488  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current NULL pending VOID_PENDING, desired next NULL
+0:00:28.017998993  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<audioconvert0> skipping transition from NULL to  NULL
+0:00:28.018048241  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 1(NULL) successfully
+0:00:28.018103154  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<bin0> completed state change to NULL
+0:00:28.018273952  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<play> committing state from PAUSED to READY, pending NULL, next NULL
+0:00:28.018330718  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<play> notifying about state-changed PAUSED to READY (NULL pending)
+0:00:28.018423977  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<play> continue state change READY to NULL, final NULL
+0:00:28.018520746  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<playsink> current READY pending VOID_PENDING, desired next NULL
+0:00:28.018621061  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audiotee> current READY pending VOID_PENDING, desired next NULL
+0:00:28.018695600  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audiotee> completed state change to NULL
+0:00:28.018747021  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audiotee> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.018871768  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'audiotee' changed state to 1(NULL) successfully
+0:00:28.018943853  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<streamsynchronizer0> current READY pending VOID_PENDING, desired next NULL
+0:00:28.019014407  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<streamsynchronizer0> completed state change to NULL
+0:00:28.019068948  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<streamsynchronizer0> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.019173043  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'streamsynchronizer0' changed state to 1(NULL) successfully
+0:00:28.019532945  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current NULL pending VOID_PENDING, desired next NULL
+0:00:28.019599383  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<alsasink0> skipping transition from NULL to  NULL
+0:00:28.019655958  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'alsasink0' changed state to 1(NULL) successfully
+0:00:28.019724359  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current NULL pending VOID_PENDING, desired next NULL
+0:00:28.019770403  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<audioconvert0> skipping transition from NULL to  NULL
+0:00:28.019820611  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 1(NULL) successfully
+0:00:28.019876442  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<bin0> completed state change to NULL
+0:00:28.020110858  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<conv> completed state change to NULL
+0:00:28.020330905  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<resample> completed state change to NULL
+0:00:28.020525883  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<volume> completed state change to NULL
+0:00:28.021201928  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<playsink> completed state change to NULL
+0:00:28.021281458  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<playsink> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.021395940  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'playsink' changed state to 1(NULL) successfully
+0:00:28.021571063  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefind> current READY pending VOID_PENDING, desired next NULL
+0:00:28.021652208  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefind> completed state change to NULL
+0:00:28.021705669  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefind> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.021787384  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin7> child 'typefind' changed state to 1(NULL) successfully
+0:00:28.021861754  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<decodebin7> completed state change to NULL
+0:00:28.021917237  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<decodebin7> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.022244444  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<uridecodebin7> completed state change to NULL
+0:00:28.022330605  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<uridecodebin7> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.022504655  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current NULL pending VOID_PENDING, desired next NULL
+0:00:28.022557779  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<alsasink0> skipping transition from NULL to  NULL
+0:00:28.022611444  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'alsasink0' changed state to 1(NULL) successfully
+0:00:28.022676635  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current NULL pending VOID_PENDING, desired next NULL
+0:00:28.022722607  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<audioconvert0> skipping transition from NULL to  NULL
+0:00:28.022772066  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 1(NULL) successfully
+0:00:28.022827380  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<bin0> completed state change to NULL
+0:00:28.022941819  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<play> completed state change to NULL
+0:00:28.022998112  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<play> notifying about state-changed READY to NULL (VOID_PENDING pending)
+0:00:28.023141351  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<playsink> current NULL pending VOID_PENDING, desired next READY
+0:00:28.023243424  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audiotee> current NULL pending VOID_PENDING, desired next READY
+0:00:28.023299687  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audiotee> completed state change to READY
+0:00:28.023349806  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audiotee> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.023454687  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'audiotee' changed state to 2(READY) successfully
+0:00:28.023526117  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<streamsynchronizer0> current NULL pending VOID_PENDING, desired next READY
+0:00:28.023585602  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<streamsynchronizer0> completed state change to READY
+0:00:28.023635726  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<streamsynchronizer0> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.023737637  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'streamsynchronizer0' changed state to 2(READY) successfully
+0:00:28.023801712  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<playsink> completed state change to READY
+0:00:28.023854471  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<playsink> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.023948480  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'playsink' changed state to 2(READY) successfully
+0:00:28.024023696  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<play> committing state from NULL to READY, pending PLAYING, next PAUSED
+0:00:28.024076305  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<play> notifying about state-changed NULL to READY (PLAYING pending)
+0:00:28.024182464  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<play> continue state change READY to PAUSED, final PLAYING
+0:00:28.024282803  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<playsink> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.024404892  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audiotee> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.024491083  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audiotee> completed state change to PAUSED
+0:00:28.024545546  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audiotee> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.024649491  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'audiotee' changed state to 3(PAUSED) successfully
+0:00:28.024722116  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<streamsynchronizer0> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.024790324  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<streamsynchronizer0> completed state change to PAUSED
+0:00:28.024842825  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<streamsynchronizer0> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.024943332  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'streamsynchronizer0' changed state to 3(PAUSED) successfully
+0:00:28.025024915  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2943:gst_bin_change_state_func:<play> child 'playsink' is changing state asynchronously to PAUSED
+0:00:28.025266423  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current NULL pending VOID_PENDING, desired next READY
+0:00:28.025329880  5671 0xb2502fd8 DEBUG              audiosink gstaudiosink.c:691:gst_audio_sink_create_ringbuffer:<alsasink0> creating ringbuffer
+0:00:28.025518954  5671 0xb2502fd8 DEBUG              audiosink gstaudiosink.c:693:gst_audio_sink_create_ringbuffer:<alsasink0> created ringbuffer @0xb2538838
+0:00:28.026433615  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<alsasink0> completed state change to READY
+0:00:28.026499454  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<alsasink0> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.026620067  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'alsasink0' changed state to 2(READY) successfully
+0:00:28.026704482  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current NULL pending VOID_PENDING, desired next READY
+0:00:28.026763126  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audioconvert0> completed state change to READY
+0:00:28.026815249  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audioconvert0> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.026932358  5671 0xb2502fd8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 2(READY) successfully
+0:00:28.027007677  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<bin0> completed state change to READY
+0:00:28.027063687  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<bin0> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.027679084  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<uridecodebin8> committing state from NULL to READY, pending PAUSED, next PAUSED
+0:00:28.027747880  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<uridecodebin8> notifying about state-changed NULL to READY (PAUSED pending)
+0:00:28.027850205  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<uridecodebin8> continue state change READY to PAUSED, final PAUSED
+0:00:28.029449246  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<source> completed state change to READY
+0:00:28.029641260  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<source> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.030293700  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<typefindelement8> committing state from NULL to READY, pending PAUSED, next PAUSED
+0:00:28.030365107  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefindelement8> notifying about state-changed NULL to READY (PAUSED pending)
+0:00:28.030466592  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<typefindelement8> continue state change READY to PAUSED, final PAUSED
+0:00:28.030599896  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefindelement8> completed state change to PAUSED
+0:00:28.030655504  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefindelement8> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.031146459  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<source> completed state change to PAUSED
+0:00:28.031221976  5671 0xb2502fd8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<source> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.043991312  5671 0xb2525160 INFO              GST_STATES gstbin.c:2070:gst_bin_get_state_func:<play> getting state
+0:00:28.044048475  5671 0xb2525160 INFO              GST_STATES gstelement.c:2532:gst_element_get_state_func:<play> waiting for element to commit state
+0:00:28.044087331  5671 0xb2525160 INFO              GST_STATES gstelement.c:2547:gst_element_get_state_func:<play> timed out
+0:00:28.074886522  5671   0x7af6c0 INFO              GST_STATES gstbin.c:2070:gst_bin_get_state_func:<play> getting state
+0:00:28.074963863  5671   0x7af6c0 INFO              GST_STATES gstelement.c:2532:gst_element_get_state_func:<play> waiting for element to commit state
+0:00:28.075006505  5671   0x7af6c0 INFO              GST_STATES gstelement.c:2547:gst_element_get_state_func:<play> timed out
+0:00:28.075075446  5671 0xb2601b58 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefind> current NULL pending VOID_PENDING, desired next READY
+0:00:28.075143571  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefind> completed state change to READY
+0:00:28.075197295  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefind> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.075326242  5671 0xb2601b58 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin8> child 'typefind' changed state to 2(READY) successfully
+0:00:28.075411215  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<decodebin8> committing state from NULL to READY, pending PAUSED, next PAUSED
+0:00:28.075466572  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<decodebin8> notifying about state-changed NULL to READY (PAUSED pending)
+0:00:28.075563989  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<decodebin8> continue state change READY to PAUSED, final PAUSED
+0:00:28.075753021  5671 0xb2601b58 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefind> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.076010069  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefind> completed state change to PAUSED
+0:00:28.076079730  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefind> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.076206865  5671 0xb2601b58 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin8> child 'typefind' changed state to 3(PAUSED) successfully
+0:00:28.076321827  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<queue2-8> committing state from NULL to READY, pending PAUSED, next PAUSED
+0:00:28.076377795  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<queue2-8> notifying about state-changed NULL to READY (PAUSED pending)
+0:00:28.076473334  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<queue2-8> continue state change READY to PAUSED, final PAUSED
+0:00:28.076749601  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<queue2-8> completed state change to PAUSED
+0:00:28.076813268  5671 0xb2601b58 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<queue2-8> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.078602810  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:191:gst_alsa_detect_formats:<alsasink0> skipping non-raw format
+0:00:28.078668145  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:191:gst_alsa_detect_formats:<alsasink0> skipping non-raw format
+0:00:28.078706965  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:191:gst_alsa_detect_formats:<alsasink0> skipping non-raw format
+0:00:28.078742659  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:191:gst_alsa_detect_formats:<alsasink0> skipping non-raw format
+0:00:28.078820630  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:49:gst_alsa_detect_rates:<alsasink0> Min. rate = 32000 (32000)
+0:00:28.078870713  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:50:gst_alsa_detect_rates:<alsasink0> Max. rate = 192000 (192000)
+0:00:28.078924989  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:392:gst_alsa_detect_channels:<alsasink0> Min. channels = 2 (2)
+0:00:28.078968946  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:393:gst_alsa_detect_channels:<alsasink0> Max. channels = 2 (2)
+0:00:28.079050978  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:472:gst_alsa_open_iec958_pcm:<alsasink0> Generated device string "spdif_out:{AES0 0x02 AES1 0x82 AES2 0x00 AES3 0x02}"
+0:00:28.079197830  5671 0xb2601c40 WARN                    alsa conf.c:5694:snd_config_expand: alsalib error: Unknown parameters {AES0 0x02 AES1 0x82 AES2 0x00 AES3 0x02}
+0:00:28.079260549  5671 0xb2601c40 WARN                    alsa pcm.c:2721:snd_pcm_open_noupdate: alsalib error: Unknown PCM spdif_out:{AES0 0x02 AES1 0x82 AES2 0x00 AES3 0x02}
+0:00:28.079321335  5671 0xb2601c40 DEBUG                   alsa gstalsa.c:477:gst_alsa_open_iec958_pcm:<alsasink0> failed opening IEC958 device: Invalid argument
+0:00:28.079415854  5671 0xb2601c40 INFO                    alsa gstalsasink.c:332:gst_alsasink_getcaps:<alsasink0> returning caps audio/x-raw, format=(string)S24_32LE, layout=(string)interleaved, rate=(int)[ 32000, 192000 ], channels=(int)2, channel-mask=(bitmask)0x0000000000000003
+0:00:28.082400273  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<flacparse8> completed state change to READY
+0:00:28.082498746  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<flacparse8> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.083236153  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<flacparse8> completed state change to PAUSED
+0:00:28.083326616  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<flacparse8> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.090654359  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<flacdec8> completed state change to READY
+0:00:28.090757878  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<flacdec8> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.091303350  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<flacdec8> completed state change to PAUSED
+0:00:28.091382862  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<flacdec8> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.093289646  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<inputselector8> committing state from NULL to READY, pending PAUSED, next PAUSED
+0:00:28.093388905  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<inputselector8> notifying about state-changed NULL to READY (PAUSED pending)
+0:00:28.093469420  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<inputselector8> continue state change READY to PAUSED, final PAUSED
+0:00:28.093552389  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<inputselector8> completed state change to PAUSED
+0:00:28.093610001  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<inputselector8> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.094370665  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audiotee> completed state change to PAUSED
+0:00:28.095116845  5671 0xb2601c40 INFO                 playbin gstplaybin2.c:3824:no_more_pads_cb:<play> setting custom audio sink <bin0>
+0:00:28.095325581  5671 0xb2601c40 INFO              GST_STATES gstbin.c:3405:bin_handle_async_done:<decodebin8> committing state from READY to PAUSED, old pending PAUSED
+0:00:28.095383241  5671 0xb2601c40 INFO              GST_STATES gstbin.c:3428:bin_handle_async_done:<decodebin8> completed state change, pending VOID
+0:00:28.095447124  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<decodebin8> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.095607266  5671 0xb2601c40 INFO              GST_STATES gstbin.c:3405:bin_handle_async_done:<uridecodebin8> committing state from READY to PAUSED, old pending PAUSED
+0:00:28.095658368  5671 0xb2601c40 INFO              GST_STATES gstbin.c:3428:bin_handle_async_done:<uridecodebin8> completed state change, pending VOID
+0:00:28.095710485  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<uridecodebin8> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.098550224  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current READY pending VOID_PENDING, desired next READY
+0:00:28.098641275  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<alsasink0> skipping transition from READY to  READY
+0:00:28.098699043  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'alsasink0' changed state to 2(READY) successfully
+0:00:28.098767240  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current READY pending VOID_PENDING, desired next READY
+0:00:28.098814838  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<audioconvert0> skipping transition from READY to  READY
+0:00:28.098893895  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 2(READY) successfully
+0:00:28.098960580  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<bin0> completed state change to READY
+0:00:28.101714158  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<conv> completed state change to NULL
+0:00:28.101951460  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<resample> completed state change to NULL
+0:00:28.104752907  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<bin0> current READY pending VOID_PENDING, desired next READY
+0:00:28.104879322  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current READY pending VOID_PENDING, desired next READY
+0:00:28.104931265  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<alsasink0> skipping transition from READY to  READY
+0:00:28.104983063  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'alsasink0' changed state to 2(READY) successfully
+0:00:28.105046832  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current READY pending VOID_PENDING, desired next READY
+0:00:28.105093422  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2605:gst_bin_element_set_state:<audioconvert0> skipping transition from READY to  READY
+0:00:28.105143355  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 2(READY) successfully
+0:00:28.105199875  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<bin0> completed state change to READY
+0:00:28.105252862  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'bin0' changed state to 2(READY) successfully
+0:00:28.105320609  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<aconv> current NULL pending VOID_PENDING, desired next READY
+0:00:28.105436758  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<volume> current NULL pending VOID_PENDING, desired next READY
+0:00:28.105499021  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<volume> completed state change to READY
+0:00:28.105557299  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<volume> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.105705777  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'volume' changed state to 2(READY) successfully
+0:00:28.105796594  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<resample> current NULL pending VOID_PENDING, desired next READY
+0:00:28.105862618  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<resample> completed state change to READY
+0:00:28.105921767  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<resample> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.106158571  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'resample' changed state to 2(READY) successfully
+0:00:28.106242428  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<conv> current NULL pending VOID_PENDING, desired next READY
+0:00:28.106304217  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<conv> completed state change to READY
+0:00:28.106356315  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<conv> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.106521317  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'conv' changed state to 2(READY) successfully
+0:00:28.106624500  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<identity> current NULL pending VOID_PENDING, desired next READY
+0:00:28.106692859  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<identity> completed state change to READY
+0:00:28.106750105  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<identity> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.106851818  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'identity' changed state to 2(READY) successfully
+0:00:28.106935333  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<aconv> completed state change to READY
+0:00:28.106992046  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<aconv> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.107085359  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'aconv' changed state to 2(READY) successfully
+0:00:28.107168562  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<aqueue> current NULL pending VOID_PENDING, desired next READY
+0:00:28.107226378  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<aqueue> completed state change to READY
+0:00:28.107277181  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<aqueue> notifying about state-changed NULL to READY (VOID_PENDING pending)
+0:00:28.107371592  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'aqueue' changed state to 2(READY) successfully
+0:00:28.107445308  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<abin> committing state from NULL to READY, pending PAUSED, next PAUSED
+0:00:28.107501007  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<abin> notifying about state-changed NULL to READY (PAUSED pending)
+0:00:28.107623060  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<abin> continue state change READY to PAUSED, final PAUSED
+0:00:28.107751600  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<bin0> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.107872411  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.108064023  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2943:gst_bin_change_state_func:<bin0> child 'alsasink0' is changing state asynchronously to PAUSED
+0:00:28.108156304  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.108258725  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audioconvert0> completed state change to PAUSED
+0:00:28.108323753  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audioconvert0> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.108480127  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 3(PAUSED) successfully
+0:00:28.108609164  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2943:gst_bin_change_state_func:<abin> child 'bin0' is changing state asynchronously to PAUSED
+0:00:28.108694077  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<aconv> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.109022047  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<volume> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.109137710  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<volume> completed state change to PAUSED
+0:00:28.109196552  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<volume> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.109498613  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'volume' changed state to 3(PAUSED) successfully
+0:00:28.109590690  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<resample> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.109685617  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<resample> completed state change to PAUSED
+0:00:28.109746890  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<resample> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.109899279  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'resample' changed state to 3(PAUSED) successfully
+0:00:28.109978582  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<conv> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.110194074  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<conv> completed state change to PAUSED
+0:00:28.110266933  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<conv> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.110417823  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'conv' changed state to 3(PAUSED) successfully
+0:00:28.110872753  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<identity> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.111000621  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<identity> completed state change to PAUSED
+0:00:28.111059661  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<identity> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.111209579  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'identity' changed state to 3(PAUSED) successfully
+0:00:28.111323910  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<aconv> completed state change to PAUSED
+0:00:28.111383833  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<aconv> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.111533078  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'aconv' changed state to 3(PAUSED) successfully
+0:00:28.111615615  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<aqueue> current READY pending VOID_PENDING, desired next PAUSED
+0:00:28.112140218  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<aqueue> completed state change to PAUSED
+0:00:28.112211601  5671 0xb2601c40 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<aqueue> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.112336180  5671 0xb2601c40 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'aqueue' changed state to 3(PAUSED) successfully
+0:00:28.117331651  5671 0xb2602ea8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<conv> completed state change to PAUSED
+0:00:28.117488193  5671 0xb2602ea8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<resample> completed state change to PAUSED
+0:00:28.117561184  5671 0xb2602ea8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<volume> completed state change to PAUSED
+0:00:28.127689563  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:936:gst_audio_base_sink_setcaps:<alsasink0> release old ringbuffer
+0:00:28.127828273  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:945:gst_audio_base_sink_setcaps:<alsasink0> time was 0:00:17.328103170
+0:00:28.127882279  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:952:gst_audio_base_sink_setcaps:<alsasink0> parse caps
+0:00:28.127956380  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:963:gst_audio_base_sink_setcaps:<alsasink0> acquire ringbuffer
+0:00:28.128040909  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:434:set_hwparams:<alsasink0> Negotiating to 2 channels @ 44100 Hz (format = S24_LE) SPDIF (0)
+0:00:28.128225291  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:471:set_hwparams:<alsasink0> buffer time 200000, min 1088, max 4643991
+0:00:28.128286887  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:477:set_hwparams:<alsasink0> period time 10000, min 544, max 145125
+0:00:28.128339388  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:483:set_hwparams:<alsasink0> periods min 2, max 32
+0:00:28.128573960  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:500:set_hwparams:<alsasink0> period time 9977 buffer time 199546 set correctly
+0:00:28.128955126  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:571:set_hwparams:<alsasink0> buffer size 8800, period size 440
+0:00:28.129022231  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:576:set_hwparams:<alsasink0> Hw support pause: yes
+0:00:28.129148676  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:931:gst_alsasink_prepare:<alsasink0> Hardware setup: 
+  stream       : PLAYBACK
+  access       : RW_INTERLEAVED
+  format       : S24_LE
+  subformat    : STD
+  channels     : 2
+  rate         : 44100
+  exact rate   : 44100 (44100/1)
+  msbits       : 24
+  buffer_size  : 8800
+  period_size  : 440
+  period_time  : 9977
+
+0:00:28.129227517  5671 0xb2602ea8 DEBUG                   alsa gstalsasink.c:936:gst_alsasink_prepare:<alsasink0> Software setup: 
+  tstamp_mode  : NONE
+  tstamp_type  : MONOTONIC
+  period_step  : 1
+  avail_min    : 440
+  period_event : 0
+  start_threshold  : 8800
+  stop_threshold   : 8800
+  silence_threshold: 0
+  silence_size : 0
+  boundary     : 1153433600
+
+0:00:28.129448937  5671 0xb2602ea8 WARN                    alsa pcm_hw.c:1429:snd_pcm_hw_get_chmap: alsalib error: Cannot read Channel Map ctl: No such file or directory
+0:00:28.129574909  5671 0xb2602ea8 INFO              ringbuffer gstaudioringbuffer.c:634:gst_audio_ring_buffer_acquire:<audiosinkringbuffer8> Allocating an array for 20 timestamps
+0:00:28.129641791  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:979:gst_audio_base_sink_setcaps:<alsasink0> activate ringbuffer
+0:00:28.129690644  5671 0xb2602ea8 DEBUG              audiosink gstaudiosink.c:451:gst_audio_sink_ring_buffer_activate:<alsasink0> starting thread
+0:00:28.129902170  5671 0xb2632348 DEBUG              audiosink gstaudiosink.c:213:audioringbuffer_thread_func:<alsasink0> enter thread
+0:00:28.130005347  5671 0xb2602ea8 DEBUG              audiosink gstaudiosink.c:459:gst_audio_sink_ring_buffer_activate:<alsasink0> waiting for thread
+0:00:28.130096080  5671 0xb2632348 DEBUG              audiosink gstaudiosink.c:216:audioringbuffer_thread_func:<alsasink0> signal wait
+0:00:28.130206133  5671 0xb2602ea8 DEBUG              audiosink gstaudiosink.c:462:gst_audio_sink_ring_buffer_activate:<alsasink0> thread is started
+0:00:28.130404627  5671 0xb2632348 DEBUG              audiosink gstaudiosink.c:233:audioringbuffer_thread_func:<alsasink0> posting ENTER stream status
+0:00:28.131270172  5671 0xb2632348 DEBUG              audiosink gstaudiosink.c:279:audioringbuffer_thread_func:<alsasink0> signal wait
+0:00:28.131331396  5671 0xb2632348 DEBUG              audiosink gstaudiosink.c:281:audioringbuffer_thread_func:<alsasink0> wait for action
+0:00:28.137280727  5671 0xb2602ea8 INFO              GST_STATES gstbin.c:3405:bin_handle_async_done:<bin0> committing state from READY to PAUSED, old pending PAUSED
+0:00:28.137341586  5671 0xb2602ea8 INFO              GST_STATES gstbin.c:3428:bin_handle_async_done:<bin0> completed state change, pending VOID
+0:00:28.137394200  5671 0xb2602ea8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<bin0> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.137488773  5671 0xb2602ea8 INFO              GST_STATES gstbin.c:3405:bin_handle_async_done:<abin> committing state from READY to PAUSED, old pending PAUSED
+0:00:28.137530174  5671 0xb2602ea8 INFO              GST_STATES gstbin.c:3428:bin_handle_async_done:<abin> completed state change, pending VOID
+0:00:28.137578126  5671 0xb2602ea8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<abin> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.137671193  5671 0xb2602ea8 INFO              GST_STATES gstbin.c:3405:bin_handle_async_done:<playsink> committing state from READY to PAUSED, old pending PAUSED
+0:00:28.137710122  5671 0xb2602ea8 INFO              GST_STATES gstbin.c:3428:bin_handle_async_done:<playsink> completed state change, pending VOID
+0:00:28.137758746  5671 0xb2602ea8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<playsink> notifying about state-changed READY to PAUSED (VOID_PENDING pending)
+0:00:28.137846401  5671 0xb2602ea8 INFO              GST_STATES gstbin.c:3405:bin_handle_async_done:<play> committing state from READY to PAUSED, old pending PLAYING
+0:00:28.137891833  5671 0xb2602ea8 INFO              GST_STATES gstbin.c:3436:bin_handle_async_done:<play> continue state change, pending PLAYING
+0:00:28.137939402  5671 0xb2602ea8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<play> notifying about state-changed READY to PAUSED (PLAYING pending)
+0:00:28.138116638  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:3232:gst_bin_continue_func:<play> continue state change PAUSED to PLAYING, final PLAYING
+0:00:28.138495620  5671 0xb2631eb8 DEBUG          audiobasesink gstaudiobasesink.c:543:gst_audio_base_sink_get_time:<alsasink0> processed samples: raw 0, delay 8792, real 0, time 0:00:00.000000000
+0:00:28.138678675  5671 0xb2631eb8 DEBUG          audiobasesink gstaudiobasesink.c:430:gst_audio_base_sink_query:<alsasink0> latency query
+0:00:28.139219281  5671 0xb2631eb8 DEBUG          audiobasesink gstaudiobasesink.c:475:gst_audio_base_sink_query:<alsasink0> peer or we are not live, don't care about latency
+0:00:28.139760445  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<playsink> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.139879558  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<abin> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.139986299  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<bin0> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.140083782  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.140135340  5671 0xb2631eb8 DEBUG          audiobasesink gstaudiobasesink.c:2480:gst_audio_base_sink_change_state:<alsasink0> ringbuffer may start now
+0:00:28.140205799  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<alsasink0> completed state change to PLAYING
+0:00:28.140281772  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<alsasink0> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.140310566  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1723:gst_audio_base_sink_sync_latency:<alsasink0> we are not slaved
+0:00:28.140608529  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1906:gst_audio_base_sink_render:<alsasink0> time 0:00:00.000000000, start 0:00:00.000000000, samples 4096
+0:00:28.140673132  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'alsasink0' changed state to 4(PLAYING) successfully
+0:00:28.140697492  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1943:gst_audio_base_sink_render:<alsasink0> sync-offset +0:00:00.000000000, render-delay 0:00:00.000000000, ts-offset +0:00:00.000000000
+0:00:28.140929922  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2009:gst_audio_base_sink_render:<alsasink0> running: start 0:00:00.000000000 - stop 0:00:00.092879818
+0:00:28.140770369  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.141011985  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2032:gst_audio_base_sink_render:<alsasink0> adding base_time 0:00:17.328103170
+0:00:28.141112582  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audioconvert0> completed state change to PLAYING
+0:00:28.141155945  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2051:gst_audio_base_sink_render:<alsasink0> final timestamps: start 0:00:17.328103170 - stop 0:00:17.420982988
+0:00:28.141230346  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2077:gst_audio_base_sink_render:<alsasink0> apply time offset +0:00:17.328103170
+0:00:28.141168485  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audioconvert0> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.141431630  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 4(PLAYING) successfully
+0:00:28.141516086  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<bin0> completed state change to PLAYING
+0:00:28.141572973  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<bin0> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.141272706  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2141:gst_audio_base_sink_render:<alsasink0> resync after discont/resync
+0:00:28.141676462  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2176:gst_audio_base_sink_render:<alsasink0> rendering at 0 4096/4096
+0:00:28.141691792  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'bin0' changed state to 4(PLAYING) successfully
+0:00:28.141845490  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<aconv> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.141853506  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2188:gst_audio_base_sink_render:<alsasink0> wrote 4096 of 4096
+0:00:28.141926059  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2219:gst_audio_base_sink_render:<alsasink0> next sample expected at 4096
+0:00:28.142017770  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<volume> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.142083794  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<volume> completed state change to PLAYING
+0:00:28.142868794  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1906:gst_audio_base_sink_render:<alsasink0> time 0:00:00.092879818, start 0:00:00.000000000, samples 4096
+0:00:28.142989354  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1943:gst_audio_base_sink_render:<alsasink0> sync-offset +0:00:00.000000000, render-delay 0:00:00.000000000, ts-offset +0:00:00.000000000
+0:00:28.143091121  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2009:gst_audio_base_sink_render:<alsasink0> running: start 0:00:00.092879818 - stop 0:00:00.185759636
+0:00:28.143148853  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2032:gst_audio_base_sink_render:<alsasink0> adding base_time 0:00:17.328103170
+0:00:28.143216594  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2051:gst_audio_base_sink_render:<alsasink0> final timestamps: start 0:00:17.420982988 - stop 0:00:17.513862806
+0:00:28.143273402  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2077:gst_audio_base_sink_render:<alsasink0> apply time offset +0:00:17.328103170
+0:00:28.143321349  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1787:gst_audio_base_sink_get_alignment:<alsasink0> align with prev sample, ABS (1) < 1764
+0:00:28.143372427  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2176:gst_audio_base_sink_render:<alsasink0> rendering at 4096 4096/4096
+0:00:28.143506103  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2188:gst_audio_base_sink_render:<alsasink0> wrote 4096 of 4096
+0:00:28.143559149  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2219:gst_audio_base_sink_render:<alsasink0> next sample expected at 8192
+0:00:28.143791058  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<volume> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.144171018  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'volume' changed state to 4(PLAYING) successfully
+0:00:28.144278107  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<resample> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.144346243  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<resample> completed state change to PLAYING
+0:00:28.144402602  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<resample> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.144974378  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1906:gst_audio_base_sink_render:<alsasink0> time 0:00:00.185759637, start 0:00:00.000000000, samples 4096
+0:00:28.145081221  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1943:gst_audio_base_sink_render:<alsasink0> sync-offset +0:00:00.000000000, render-delay 0:00:00.000000000, ts-offset +0:00:00.000000000
+0:00:28.145151068  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2009:gst_audio_base_sink_render:<alsasink0> running: start 0:00:00.185759637 - stop 0:00:00.278639455
+0:00:28.145204696  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2032:gst_audio_base_sink_render:<alsasink0> adding base_time 0:00:17.328103170
+0:00:28.145272191  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2051:gst_audio_base_sink_render:<alsasink0> final timestamps: start 0:00:17.513862807 - stop 0:00:17.606742625
+0:00:28.145328279  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2077:gst_audio_base_sink_render:<alsasink0> apply time offset +0:00:17.328103170
+0:00:28.145377150  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1787:gst_audio_base_sink_get_alignment:<alsasink0> align with prev sample, ABS (1) < 1764
+0:00:28.145426260  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2176:gst_audio_base_sink_render:<alsasink0> rendering at 8192 4096/4096
+0:00:28.145485841  5671 0xb2602ea8 DEBUG              audiosink gstaudiosink.c:528:gst_audio_sink_ring_buffer_start:<alsasink0> start, sending signal
+0:00:28.145602440  5671 0xb2632348 DEBUG              audiosink gstaudiosink.c:283:audioringbuffer_thread_func:<alsasink0> got signal
+0:00:28.145655613  5671 0xb2632348 DEBUG              audiosink gstaudiosink.c:286:audioringbuffer_thread_func:<alsasink0> continue running
+0:00:28.145658943  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'resample' changed state to 4(PLAYING) successfully
+0:00:28.145830269  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.145895213  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<conv> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.145953516  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.145958754  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<conv> completed state change to PLAYING
+0:00:28.146088163  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.146095783  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<conv> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.146250687  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'conv' changed state to 4(PLAYING) successfully
+0:00:28.146547282  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<identity> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.146630083  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<identity> completed state change to PLAYING
+0:00:28.146689897  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<identity> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.146791418  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'identity' changed state to 4(PLAYING) successfully
+0:00:28.146864193  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<aconv> completed state change to PLAYING
+0:00:28.146918818  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<aconv> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.147017279  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'aconv' changed state to 4(PLAYING) successfully
+0:00:28.147105882  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<aqueue> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.147171852  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<aqueue> completed state change to PLAYING
+0:00:28.147225103  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<aqueue> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.147316700  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'aqueue' changed state to 4(PLAYING) successfully
+0:00:28.147387572  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<abin> completed state change to PLAYING
+0:00:28.147445185  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<abin> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.147535600  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'abin' changed state to 4(PLAYING) successfully
+0:00:28.147617483  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<streamsynchronizer0> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.147677873  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<streamsynchronizer0> completed state change to PLAYING
+0:00:28.147761772  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<streamsynchronizer0> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.147848479  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'streamsynchronizer0' changed state to 4(PLAYING) successfully
+0:00:28.147920894  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audiotee> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.147975668  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audiotee> completed state change to PLAYING
+0:00:28.148026543  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audiotee> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.148104868  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'audiotee' changed state to 4(PLAYING) successfully
+0:00:28.148168996  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<playsink> completed state change to PLAYING
+0:00:28.148221563  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<playsink> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.148301388  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'playsink' changed state to 4(PLAYING) successfully
+0:00:28.148377313  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<inputselector8> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.148437949  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<inputselector8> completed state change to PLAYING
+0:00:28.148489100  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<inputselector8> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.148565024  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'inputselector8' changed state to 4(PLAYING) successfully
+0:00:28.148629303  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<uridecodebin8> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.149284024  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<decodebin8> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.149415215  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<flacdec8> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.149480724  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<flacdec8> completed state change to PLAYING
+0:00:28.149533542  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<flacdec8> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.149841147  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin8> child 'flacdec8' changed state to 4(PLAYING) successfully
+0:00:28.149927392  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<flacparse8> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.149986031  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<flacparse8> completed state change to PLAYING
+0:00:28.150037421  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<flacparse8> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.150299726  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin8> child 'flacparse8' changed state to 4(PLAYING) successfully
+0:00:28.150407871  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefind> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.150474604  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefind> completed state change to PLAYING
+0:00:28.150528575  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefind> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.150650472  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.150772435  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.150947559  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.151071712  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin8> child 'typefind' changed state to 4(PLAYING) successfully
+0:00:28.151071814  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.151186151  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<decodebin8> completed state change to PLAYING
+0:00:28.151270344  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.151300038  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<decodebin8> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.151419314  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2188:gst_audio_base_sink_render:<alsasink0> wrote 4096 of 4096
+0:00:28.151429328  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.151588377  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2219:gst_audio_base_sink_render:<alsasink0> next sample expected at 12288
+0:00:28.151616296  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.151713509  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.151805142  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.151900375  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.151993519  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.152086358  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.152130201  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1906:gst_audio_base_sink_render:<alsasink0> time 0:00:00.278639455, start 0:00:00.000000000, samples 4096
+0:00:28.152176905  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.152229442  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1943:gst_audio_base_sink_render:<alsasink0> sync-offset +0:00:00.000000000, render-delay 0:00:00.000000000, ts-offset +0:00:00.000000000
+0:00:28.152262778  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.152301155  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2009:gst_audio_base_sink_render:<alsasink0> running: start 0:00:00.278639455 - stop 0:00:00.371519273
+0:00:28.152361467  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.152364545  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2032:gst_audio_base_sink_render:<alsasink0> adding base_time 0:00:17.328103170
+0:00:28.152550103  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.152583025  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2051:gst_audio_base_sink_render:<alsasink0> final timestamps: start 0:00:17.606742625 - stop 0:00:17.699622443
+0:00:28.152646698  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2077:gst_audio_base_sink_render:<alsasink0> apply time offset +0:00:17.328103170
+0:00:28.152697465  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1787:gst_audio_base_sink_get_alignment:<alsasink0> align with prev sample, ABS (1) < 1764
+0:00:28.152738319  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 440 frames out of 440
+0:00:28.152754753  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2176:gst_audio_base_sink_render:<alsasink0> rendering at 12288 4096/4096
+0:00:28.153035532  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2188:gst_audio_base_sink_render:<alsasink0> wrote 4096 of 4096
+0:00:28.153094207  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2219:gst_audio_base_sink_render:<alsasink0> next sample expected at 16384
+0:00:28.153469523  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin8> child 'decodebin8' changed state to 4(PLAYING) successfully
+0:00:28.153574776  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<queue2-8> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.153644490  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<queue2-8> completed state change to PLAYING
+0:00:28.153701071  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<queue2-8> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.153787628  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin8> child 'queue2-8' changed state to 4(PLAYING) successfully
+0:00:28.153865749  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefindelement8> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.153928245  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefindelement8> completed state change to PLAYING
+0:00:28.153982366  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefindelement8> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.154063769  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin8> child 'typefindelement8' changed state to 4(PLAYING) successfully
+0:00:28.154131377  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<source> current PAUSED pending VOID_PENDING, desired next PLAYING
+0:00:28.154193376  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<source> completed state change to PLAYING
+0:00:28.154246152  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<source> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.154324579  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin8> child 'source' changed state to 4(PLAYING) successfully
+0:00:28.154391150  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<uridecodebin8> completed state change to PLAYING
+0:00:28.154442846  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<uridecodebin8> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.154556818  5671 0xb2631eb8 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'uridecodebin8' changed state to 4(PLAYING) successfully
+0:00:28.154625044  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<play> completed state change to PLAYING
+0:00:28.154677485  5671 0xb2631eb8 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<play> notifying about state-changed PAUSED to PLAYING (VOID_PENDING pending)
+0:00:28.155674797  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1906:gst_audio_base_sink_render:<alsasink0> time 0:00:00.371519274, start 0:00:00.000000000, samples 4096
+0:00:28.155793322  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1943:gst_audio_base_sink_render:<alsasink0> sync-offset +0:00:00.000000000, render-delay 0:00:00.000000000, ts-offset +0:00:00.000000000
+0:00:28.155870699  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2009:gst_audio_base_sink_render:<alsasink0> running: start 0:00:00.371519274 - stop 0:00:00.464399092
+0:00:28.155929206  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2032:gst_audio_base_sink_render:<alsasink0> adding base_time 0:00:17.328103170
+0:00:28.156000660  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2051:gst_audio_base_sink_render:<alsasink0> final timestamps: start 0:00:17.699622444 - stop 0:00:17.792502262
+0:00:28.156058183  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2077:gst_audio_base_sink_render:<alsasink0> apply time offset +0:00:17.328103170
+0:00:28.156104965  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:1787:gst_audio_base_sink_get_alignment:<alsasink0> align with prev sample, ABS (1) < 1764
+0:00:28.156154856  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2176:gst_audio_base_sink_render:<alsasink0> rendering at 16384 4096/4096
+0:00:28.192039476  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1097:gst_alsasink_write:<alsasink0> written 200 frames out of 440
+0:00:28.192166132  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2070:gst_bin_get_state_func:<play> getting state
+0:00:28.192215038  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2070:gst_bin_get_state_func:<play> getting state
+0:00:28.192322151  5671 0xb2624d50 DEBUG          audiobasesink gstaudiobasesink.c:543:gst_audio_base_sink_get_time:<alsasink0> processed samples: raw 8800, delay 8800, real 0, time 0:00:00.000000000
+0:00:28.192458137  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<playsink> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.192589478  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<abin> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.192705843  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<bin0> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.192810010  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.192879041  5671 0xb2624d50 DEBUG              audiosink gstaudiosink.c:545:gst_audio_sink_ring_buffer_pause:<alsasink0> pause...
+0:00:28.231328616  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.231730824  5671 0xb2624d50 DEBUG                   alsa gstalsasink.c:1170:gst_alsasink_pause:<alsasink0> pause done
+0:00:28.232056669  5671 0xb2624d50 DEBUG              audiosink gstaudiosink.c:547:gst_audio_sink_ring_buffer_pause:<alsasink0> pause done
+0:00:28.232272875  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2188:gst_audio_base_sink_render:<alsasink0> wrote 1216 of 4096
+0:00:28.232403143  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<alsasink0> completed state change to PAUSED
+0:00:28.232501010  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<alsasink0> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.232876980  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'alsasink0' changed state to 3(PAUSED) successfully
+0:00:28.232973839  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audioconvert0> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.233040271  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audioconvert0> completed state change to PAUSED
+0:00:28.233093822  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audioconvert0> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.233379425  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<bin0> child 'audioconvert0' changed state to 3(PAUSED) successfully
+0:00:28.233454071  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<bin0> completed state change to PAUSED
+0:00:28.233511084  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<bin0> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.233782989  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'bin0' changed state to 3(PAUSED) successfully
+0:00:28.233871658  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<aconv> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.233999795  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<volume> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.234069192  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<volume> completed state change to PAUSED
+0:00:28.234125688  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<volume> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.234436107  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'volume' changed state to 3(PAUSED) successfully
+0:00:28.234531952  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<resample> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.234592571  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<resample> completed state change to PAUSED
+0:00:28.234647592  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<resample> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.234939081  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'resample' changed state to 3(PAUSED) successfully
+0:00:28.235025397  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<conv> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.235084600  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<conv> completed state change to PAUSED
+0:00:28.235137905  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<conv> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.235934131  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'conv' changed state to 3(PAUSED) successfully
+0:00:28.236048726  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<identity> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.236120499  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<identity> completed state change to PAUSED
+0:00:28.236216080  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<identity> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.236581063  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<aconv> child 'identity' changed state to 3(PAUSED) successfully
+0:00:28.236675894  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<aconv> completed state change to PAUSED
+0:00:28.236738097  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<aconv> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.237048882  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'aconv' changed state to 3(PAUSED) successfully
+0:00:28.237147259  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<aqueue> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.237212330  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<aqueue> completed state change to PAUSED
+0:00:28.237267236  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<aqueue> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.237574278  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<abin> child 'aqueue' changed state to 3(PAUSED) successfully
+0:00:28.237660132  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<abin> completed state change to PAUSED
+0:00:28.237715957  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<abin> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.237995470  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'abin' changed state to 3(PAUSED) successfully
+0:00:28.238085219  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<streamsynchronizer0> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.238149155  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<streamsynchronizer0> completed state change to PAUSED
+0:00:28.238201716  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<streamsynchronizer0> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.238458003  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'streamsynchronizer0' changed state to 3(PAUSED) successfully
+0:00:28.238541037  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<audiotee> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.238604944  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<audiotee> completed state change to PAUSED
+0:00:28.238659443  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<audiotee> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.238950956  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<playsink> child 'audiotee' changed state to 3(PAUSED) successfully
+0:00:28.239032622  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<playsink> completed state change to PAUSED
+0:00:28.239088783  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<playsink> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.239368026  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'playsink' changed state to 3(PAUSED) successfully
+0:00:28.239493811  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<inputselector8> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.239567630  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<inputselector8> completed state change to PAUSED
+0:00:28.239622386  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<inputselector8> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.239978730  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'inputselector8' changed state to 3(PAUSED) successfully
+0:00:28.240058591  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<uridecodebin8> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.240192080  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<decodebin8> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.240315298  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<flacdec8> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.240379078  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<flacdec8> completed state change to PAUSED
+0:00:28.240433559  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<flacdec8> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.240751040  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin8> child 'flacdec8' changed state to 3(PAUSED) successfully
+0:00:28.240932722  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<flacparse8> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.241011191  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<flacparse8> completed state change to PAUSED
+0:00:28.241066127  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<flacparse8> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.242076478  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin8> child 'flacparse8' changed state to 3(PAUSED) successfully
+0:00:28.242186921  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefind> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.242257037  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefind> completed state change to PAUSED
+0:00:28.242312538  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefind> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.242625237  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<decodebin8> child 'typefind' changed state to 3(PAUSED) successfully
+0:00:28.242713048  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<decodebin8> completed state change to PAUSED
+0:00:28.242773031  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<decodebin8> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.243059828  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin8> child 'decodebin8' changed state to 3(PAUSED) successfully
+0:00:28.243155925  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<queue2-8> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.243218301  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<queue2-8> completed state change to PAUSED
+0:00:28.243270898  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<queue2-8> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.243580951  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin8> child 'queue2-8' changed state to 3(PAUSED) successfully
+0:00:28.243671090  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<typefindelement8> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.243730718  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<typefindelement8> completed state change to PAUSED
+0:00:28.243782727  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<typefindelement8> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.244056732  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin8> child 'typefindelement8' changed state to 3(PAUSED) successfully
+0:00:28.244138753  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<source> current PLAYING pending VOID_PENDING, desired next PAUSED
+0:00:28.244215763  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<source> completed state change to PAUSED
+0:00:28.244274522  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<source> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.244579889  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<uridecodebin8> child 'source' changed state to 3(PAUSED) successfully
+0:00:28.244665744  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2816:gst_element_continue_state:<uridecodebin8> completed state change to PAUSED
+0:00:28.244724881  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<uridecodebin8> notifying about state-changed PLAYING to PAUSED (VOID_PENDING pending)
+0:00:28.245010345  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2936:gst_bin_change_state_func:<play> child 'uridecodebin8' changed state to 3(PAUSED) successfully
+0:00:28.245129561  5671 0xb2624d50 DEBUG          audiobasesink gstaudiobasesink.c:543:gst_audio_base_sink_get_time:<alsasink0> processed samples: raw 8800, delay 8800, real 0, time 0:00:00.000000000
+0:00:28.245201945  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2788:gst_element_continue_state:<play> committing state from PLAYING to PAUSED, pending NULL, next READY
+0:00:28.245257758  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2716:_priv_gst_element_state_changed:<play> notifying about state-changed PLAYING to PAUSED (NULL pending)
+0:00:28.245527815  5671 0xb2624d50 INFO              GST_STATES gstelement.c:2796:gst_element_continue_state:<play> continue state change PAUSED to READY, final NULL
+0:00:28.245670028  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<playsink> current PAUSED pending VOID_PENDING, desired next READY
+0:00:28.245821920  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<abin> current PAUSED pending VOID_PENDING, desired next READY
+0:00:28.245942041  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<bin0> current PAUSED pending VOID_PENDING, desired next READY
+0:00:28.246050282  5671 0xb2624d50 INFO              GST_STATES gstbin.c:2480:gst_bin_element_set_state:<alsasink0> current PAUSED pending VOID_PENDING, desired next READY
+0:00:28.246258964  5671 0xb2602ea8 DEBUG          audiobasesink gstaudiobasesink.c:2277:gst_audio_base_sink_render:<alsasink0> preroll got interrupted: -2 (flushing)
+0:00:28.246436008  5671 0xb2624d50 DEBUG              audiosink gstaudiosink.c:465:gst_audio_sink_ring_buffer_activate:<alsasink0> signal wait
+0:00:28.271022879  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.310296106  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.349537845  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.388763084  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.427980792  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.467218085  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.506449912  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.545684426  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.584901553  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.624114648  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.663334480  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.702586233  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.741866660  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.781150501  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.820449793  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.859715556  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.898964231  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.938216608  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:28.977475741  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.016732990  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.055992519  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.095414517  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.134672216  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.174288323  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.213550672  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.252812619  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.292420775  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.331680244  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.370939827  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.410180882  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.449420947  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.488754031  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.527995841  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.567276581  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.607328112  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.646586627  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.685829314  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.725085464  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.764363792  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.803640475  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.842870963  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.882078616  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.921343167  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.960601136  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:29.999839911  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.039055837  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.078255660  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.117463138  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.156674529  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.195887245  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.235119132  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.274369691  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.313643848  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.352905531  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.392148434  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.431367954  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.470594525  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.509824006  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.549041138  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.588260857  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.627480053  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.666689032  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.705914672  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.745145101  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.784363908  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.823607464  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.862841175  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.902094896  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.941346901  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:30.980586606  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.019813500  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.059030861  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.098235591  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.137448086  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.176660526  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.215914847  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.255150226  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.294372783  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.333665444  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.372936145  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.412174728  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.451400914  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.490633029  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.529859510  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.569079906  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.608292179  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.647504295  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.686717282  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.725938926  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.765165761  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.804379702  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.843626001  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.882875707  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.922136994  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:31.961405373  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.000667554  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.039899687  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.079135078  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.118366053  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.157602253  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.196874022  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.236116631  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.275364226  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.314603955  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.353843636  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.393093547  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.432339767  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.471578734  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.510871852  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.550136787  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.589405190  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.628636206  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.667858139  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.707081206  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.746316314  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.785551471  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.824769774  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.864049313  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.903338548  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.942602283  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:32.981848258  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.021070994  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.060292957  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.099513588  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.138730930  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.177987915  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.217226534  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.256451077  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.295669409  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.334885954  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.374104832  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.413377039  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.452645221  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.491891555  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.531114508  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.570318770  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.609538201  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.648747821  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.687961024  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.727190547  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.766411699  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.805633824  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.844849762  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.884124327  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.923418237  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:33.962679776  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.001920099  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.041153839  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.080365968  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.119604893  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.158822499  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.198026612  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.237250932  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.276473897  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.315688653  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.354906710  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.394118286  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.433383713  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.472655471  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.511916494  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.551144696  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.590370229  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.629600069  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.668849926  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.708087291  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.747328478  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.786570325  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.825796637  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.865020730  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.904271361  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.945838705  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:34.985166857  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.024416630  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.063655363  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.102922806  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.142168139  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.181403967  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.220656938  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.259904887  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.299139054  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.338375315  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.377621344  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.416862350  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.456123403  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.495389700  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.534636449  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.573899158  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.613156659  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.652392752  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.691617307  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.730894848  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)
+0:00:35.770129116  5671 0xb2632348 DEBUG                   alsa gstalsasink.c:1076:gst_alsasink_write:<alsasink0> Write error: Resource temporarily unavailable (-11)

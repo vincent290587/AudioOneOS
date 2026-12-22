@@ -1,0 +1,259 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx formatter / spdif: diagnostics for the restart splice
+
+AudioOne test patch: register traces and switchable fixes, all off by
+default (module parameters trace and fix of xlnx_formatter_pcm and
+xlnx_spdif, writable at runtime). See docs/soak-2026-12-21.md.
+Formatter fix bit 8: no hardware pause (docs/audiolib-play-queue.md).
+
+---
+diff --git a/sound/soc/xilinx/xlnx_formatter_pcm.c b/sound/soc/xilinx/xlnx_formatter_pcm.c
+index 722d44752852..7110c5b180d7 100644
+--- a/sound/soc/xilinx/xlnx_formatter_pcm.c
++++ b/sound/soc/xilinx/xlnx_formatter_pcm.c
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include <linux/clk.h>
++#include <linux/delay.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/io.h>
+ #include <linux/module.h>
+@@ -21,6 +22,24 @@
+ 
+ #include "xlnx_snd_common.h"
+ 
++/*
++ * AudioOne diagnostics (S/PDIF splice: the old stream's audio comes out after
++ * a restart). Both writable at runtime in /sys/module/xlnx_formatter_pcm/
++ * parameters/.
++ *   trace: log the DMA registers at open, hw_params, trigger and close.
++ *   fix:   test options, a bit mask:
++ *          1  soft-reset the formatter at STOP (its setup is saved and
++ *             written back, so a restart without hw_params still works)
++ *          2  soft-reset the formatter at the start of hw_params
++ *          4  at STOP, wait (up to 20 ms) until XFER_COUNT stops moving
++ */
++static bool trace;
++module_param(trace, bool, 0644);
++MODULE_PARM_DESC(trace, "log formatter registers at open/hw_params/trigger/close");
++static uint fix;
++module_param(fix, uint, 0644);
++MODULE_PARM_DESC(fix, "test options: 1 reset at stop, 2 reset in hw_params, 4 wait for DMA idle at stop, 8 no hardware pause");
++
+ #define DRV_NAME "xlnx_formatter_pcm"
+ 
+ #define XLNX_S2MM_OFFSET	0
+@@ -276,6 +295,57 @@ static int xlnx_formatter_pcm_reset(void __iomem *mmio_base)
+ 	return 0;
+ }
+ 
++static void fmt_trace(void __iomem *mmio, const char *what, int extra)
++{
++	if (!trace)
++		return;
++	pr_info("xlnx_fmt %s %s: ctrl %08x sts %08x xfer %08x addr %08x per %08x [%d]\n",
++		((unsigned long)mmio & 0x100) ? "mm2s" : "s2mm", what,
++		ioread32(mmio + XLNX_AUD_CTRL), ioread32(mmio + XLNX_AUD_STS),
++		ioread32(mmio + XLNX_AUD_XFER_COUNT),
++		ioread32(mmio + XLNX_AUD_BUFF_ADDR_LSB),
++		ioread32(mmio + XLNX_AUD_PERIOD_CONFIG), extra);
++}
++
++/* registers hw_params writes, saved across a reset (0x10 .. 0x44) */
++#define FMT_SAVE_FIRST	XLNX_AUD_CTRL
++#define FMT_SAVE_N	((XLNX_BYTES_PER_CH - XLNX_AUD_CTRL) / 4 + 1)
++
++static int fmt_reset_keep(void __iomem *mmio)
++{
++	u32 save[FMT_SAVE_N];
++	int i, ret;
++
++	for (i = 0; i < FMT_SAVE_N; i++)
++		save[i] = ioread32(mmio + FMT_SAVE_FIRST + 4 * i);
++	ret = xlnx_formatter_pcm_reset(mmio);
++	for (i = 0; i < FMT_SAVE_N; i++) {
++		u32 off = FMT_SAVE_FIRST + 4 * i;
++
++		if (off == XLNX_AUD_STS || off == XLNX_AUD_XFER_COUNT)
++			continue;	/* status / read-only */
++		if (off == XLNX_AUD_CTRL)
++			save[i] &= ~(AUD_CTRL_DMA_EN_MASK | AUD_CTRL_RESET_MASK);
++		iowrite32(save[i], mmio + off);
++	}
++	return ret;
++}
++
++static void fmt_wait_idle(void __iomem *mmio)
++{
++	u32 a, b = ioread32(mmio + XLNX_AUD_XFER_COUNT);
++	int i;
++
++	for (i = 0; i < 200; i++) {
++		udelay(100);
++		a = b;
++		b = ioread32(mmio + XLNX_AUD_XFER_COUNT);
++		if (a == b)
++			break;
++	}
++	fmt_trace(mmio, "stop-idle", i);
++}
++
+ static void xlnx_formatter_disable_irqs(void __iomem *mmio_base, int stream)
+ {
+ 	u32 val;
+@@ -395,6 +465,10 @@ static int xlnx_formatter_pcm_open(struct snd_soc_component *component,
+ 		 stream_data->xfer_mode, stream_data->ch_limit);
+ 
+ 	snd_soc_set_runtime_hwparams(substream, &xlnx_pcm_hardware);
++	if (fix & 8)
++		/* no hardware pause: GStreamer's alsasink spins on -EAGAIN
++		 * when a full buffer is paused under its writer */
++		runtime->hw.info &= ~SNDRV_PCM_INFO_PAUSE;
+ 	runtime->private_data = stream_data;
+ 
+ 	/* Resize the period bytes as divisible by 64 */
+@@ -444,7 +518,9 @@ static int xlnx_formatter_pcm_close(struct snd_soc_component *component,
+ 	if (!component)
+ 		return -ENODEV;
+ 
++	fmt_trace(stream_data->mmio, "close", 0);
+ 	ret = xlnx_formatter_pcm_reset(stream_data->mmio);
++	fmt_trace(stream_data->mmio, "close-reset", ret);
+ 	if (ret) {
+ 		dev_err(component->dev, "audio formatter reset failed\n");
+ 		goto err_reset;
+@@ -586,6 +662,17 @@ static int xlnx_formatter_pcm_hw_params(struct snd_soc_component *component,
+ 		}
+ 	}
+ 
++	fmt_trace(stream_data->mmio, "hw_params", fix);
++	if (fix & 2) {
++		int r = xlnx_formatter_pcm_reset(stream_data->mmio);
++
++		/* the reset clears the IOC irq enable set at open */
++		val = ioread32(stream_data->mmio + XLNX_AUD_CTRL);
++		val |= AUD_CTRL_IOC_IRQ_MASK;
++		iowrite32(val, stream_data->mmio + XLNX_AUD_CTRL);
++		fmt_trace(stream_data->mmio, "hw_params-reset", r);
++	}
++
+ 	size = params_buffer_bytes(params);
+ 	status = snd_pcm_lib_malloc_pages(substream, size);
+ 	if (status < 0)
+@@ -638,6 +725,7 @@ static int xlnx_formatter_pcm_hw_params(struct snd_soc_component *component,
+ 						  params_rate(params),
+ 						  bits_per_sample);
+ 	}
++	fmt_trace(stream_data->mmio, "hw_params-done", params_rate(params));
+ 
+ 	return 0;
+ }
+@@ -659,6 +747,7 @@ static int xlnx_formatter_pcm_trigger(struct snd_soc_component *component,
+ 	case SNDRV_PCM_TRIGGER_START:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
+ 	case SNDRV_PCM_TRIGGER_RESUME:
++		fmt_trace(stream_data->mmio, "start", cmd);
+ 		val = ioread32(stream_data->mmio + XLNX_AUD_CTRL);
+ 		val |= AUD_CTRL_DMA_EN_MASK;
+ 		iowrite32(val, stream_data->mmio + XLNX_AUD_CTRL);
+@@ -666,9 +755,17 @@ static int xlnx_formatter_pcm_trigger(struct snd_soc_component *component,
+ 	case SNDRV_PCM_TRIGGER_STOP:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
+ 	case SNDRV_PCM_TRIGGER_SUSPEND:
++		fmt_trace(stream_data->mmio, "stop", cmd);
+ 		val = ioread32(stream_data->mmio + XLNX_AUD_CTRL);
+ 		val &= ~AUD_CTRL_DMA_EN_MASK;
+ 		iowrite32(val, stream_data->mmio + XLNX_AUD_CTRL);
++		if (fix & 4)
++			fmt_wait_idle(stream_data->mmio);
++		if (fix & 1)
++			fmt_trace(stream_data->mmio, "stop-reset",
++				  fmt_reset_keep(stream_data->mmio));
++		else
++			fmt_trace(stream_data->mmio, "stopped", 0);
+ 		break;
+ 	}
+ 
+diff --git a/sound/soc/xilinx/xlnx_spdif.c b/sound/soc/xilinx/xlnx_spdif.c
+index 327361e3733d..190f0e8af08e 100644
+--- a/sound/soc/xilinx/xlnx_spdif.c
++++ b/sound/soc/xilinx/xlnx_spdif.c
+@@ -38,6 +38,25 @@
+ #define XSPDIF_GLOBAL_IRQ_ENABLE_MASK	BIT(31)
+ #define XSPDIF_CH_A_USER_DATA_REG_0	0x64
+ 
++/*
++ * AudioOne diagnostics, writable in /sys/module/xlnx_spdif/parameters/:
++ *   trace: log CONTROL at startup, trigger and shutdown.
++ *   fix:   1 pulse the TX FIFO flush at STOP
++ *          2 soft-reset the core at STOP (CONTROL written back)
++ *          4 soft-reset the core at startup, before the flush
++ */
++static bool trace;
++module_param(trace, bool, 0644);
++MODULE_PARM_DESC(trace, "log CONTROL at startup/trigger/shutdown");
++static uint fix;
++module_param(fix, uint, 0644);
++MODULE_PARM_DESC(fix, "test options: 1 flush at stop, 2 reset at stop, 4 reset at startup");
++
++#define spdif_trace(ctx, what, x) do { if (trace) \
++	pr_info("xlnx_spdif %s: control %08x irq_sts %08x [%d]\n", what, \
++		ioread32((ctx)->base + XSPDIF_CONTROL_REG), \
++		ioread32((ctx)->base + XSPDIF_IRQ_STS_REG), (int)(x)); } while (0)
++
+ #define XSPDIF_MAX_CHANNELS		2
+ #define XSPDIF_AES_SAMPLE_WIDTH		32
+ #define XSPDIF_CH_STS_UPDATE_TIMEOUT	40
+@@ -91,6 +110,14 @@ static int xlnx_spdif_startup(struct snd_pcm_substream *substream,
+ 	u32 val;
+ 	struct spdif_dev_data *ctx = dev_get_drvdata(dai->dev);
+ 
++	spdif_trace(ctx, "startup", substream->stream);
++	if (fix & 4) {
++		u32 keep = ioread32(ctx->base + XSPDIF_CONTROL_REG);
++
++		writel(XSPDIF_SOFT_RESET_VAL, ctx->base + XSPDIF_SOFT_RESET_REG);
++		writel(keep & ~XSPDIF_CONTROL_ENABLE_MASK, ctx->base + XSPDIF_CONTROL_REG);
++		spdif_trace(ctx, "startup-reset", 0);
++	}
+ 	val = ioread32(ctx->base + XSPDIF_CONTROL_REG);
+ 	val |= XSPDIF_CONTROL_FIFO_FLUSH_MASK;
+ 	writel(val, ctx->base + XSPDIF_CONTROL_REG);
+@@ -117,7 +144,9 @@ static void xlnx_spdif_shutdown(struct snd_pcm_substream *substream,
+ {
+ 	struct spdif_dev_data *ctx = dev_get_drvdata(dai->dev);
+ 
++	spdif_trace(ctx, "shutdown", substream->stream);
+ 	writel(XSPDIF_SOFT_RESET_VAL, ctx->base + XSPDIF_SOFT_RESET_REG);
++	spdif_trace(ctx, "shutdown-reset", 0);
+ }
+ 
+ static int xlnx_spdif_hw_params(struct snd_pcm_substream *substream,
+@@ -229,14 +258,26 @@ static int xlnx_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
+ 	case SNDRV_PCM_TRIGGER_START:
+ 	case SNDRV_PCM_TRIGGER_RESUME:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
++		spdif_trace(ctx, "start", cmd);
+ 		val |= XSPDIF_CONTROL_ENABLE_MASK;
+ 		writel(val, ctx->base + XSPDIF_CONTROL_REG);
+ 		break;
+ 	case SNDRV_PCM_TRIGGER_STOP:
+ 	case SNDRV_PCM_TRIGGER_SUSPEND:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
++		spdif_trace(ctx, "stop", cmd);
+ 		val &= ~XSPDIF_CONTROL_ENABLE_MASK;
+ 		writel(val, ctx->base + XSPDIF_CONTROL_REG);
++		if (fix & 1) {
++			writel(val | XSPDIF_CONTROL_FIFO_FLUSH_MASK,
++			       ctx->base + XSPDIF_CONTROL_REG);
++			writel(val, ctx->base + XSPDIF_CONTROL_REG);
++		}
++		if (fix & 2) {
++			writel(XSPDIF_SOFT_RESET_VAL, ctx->base + XSPDIF_SOFT_RESET_REG);
++			writel(val, ctx->base + XSPDIF_CONTROL_REG);
++		}
++		spdif_trace(ctx, "stopped", fix);
+ 		break;
+ 	default:
+ 		ret = -EINVAL;

@@ -1,0 +1,4 @@
+11:24:25 #0 1$7$D2$4 wait 3.0s PLAYING hw_ptr [139040, 161584]
+11:24:29 #1 1$7$124$1 wait 2.6s PLAYING hw_ptr [125560, 148088]
+11:24:39 STALL: burst of 3: ["TimeoutError('timed out')", "TimeoutError('timed out')"]
+

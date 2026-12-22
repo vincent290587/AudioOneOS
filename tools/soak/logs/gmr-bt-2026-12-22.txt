@@ -1,0 +1,171 @@
+[New LWP 753]
+[New LWP 758]
+[New LWP 759]
+[New LWP 760]
+[New LWP 762]
+[New LWP 789]
+[New LWP 2959]
+[New LWP 2960]
+[New LWP 2962]
+[New LWP 3729]
+[New LWP 24803]
+[New LWP 24812]
+[New LWP 24815]
+[New LWP 26052]
+[New LWP 26062]
+[New LWP 26063]
+[New LWP 26064]
+[New LWP 26070]
+[New LWP 26071]
+[New LWP 26072]
+[New LWP 26074]
+[New LWP 26075]
+[New LWP 27046]
+[New LWP 27117]
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/libthread_db.so.1".
+0xb6c075e4 in ?? () from /lib/libc.so.6
+
+Thread 25 (Thread 0xab7ff420 (LWP 27117) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40d2a in ?? () from /lib/libc.so.6
+#2  0xb6c42eb6 in __pthread_cond_timedwait64 () from /lib/libc.so.6
+#3  0xb6d45f7e in ?? () from /usr/lib/libupnp.so.17
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 24 (Thread 0xa9ffc420 (LWP 27046) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40d2a in ?? () from /lib/libc.so.6
+#2  0xb6c42eb6 in __pthread_cond_timedwait64 () from /lib/libc.so.6
+#3  0xb6d45f7e in ?? () from /usr/lib/libupnp.so.17
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 23 (Thread 0xa4ff2420 (LWP 26075) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 22 (Thread 0xa57f3420 (LWP 26074) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 21 (Thread 0xa5ff4420 (LWP 26072) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 20 (Thread 0xa67f5420 (LWP 26071) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 19 (Thread 0xa6ff6420 (LWP 26070) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 18 (Thread 0xa97fb420 (LWP 26064) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 17 (Thread 0xa77f7420 (LWP 26063) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 16 (Thread 0xaa7fd420 (LWP 26062) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 15 (Thread 0xa8ffa420 (LWP 26052) "aqueue:src"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c89a10 in poll () from /lib/libc.so.6
+#2  0xb684e214 in ?? () from /usr/lib/libasound.so.2
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 14 (Thread 0xa7ff8420 (LWP 24815) "aqueue:src"):
+#0  0xb6c8f390 in syscall () from /lib/libc.so.6
+#1  0xb6f0ca22 in g_cond_wait () from /usr/lib/libglib-2.0.so.0
+#2  0xb6e35950 in ?? () from /usr/lib/libgstreamer-1.0.so.0
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 13 (Thread 0xa87f9420 (LWP 24812) "queue2-177:src"):
+#0  0xb6c8f390 in syscall () from /lib/libc.so.6
+#1  0xb6f0ca22 in g_cond_wait () from /usr/lib/libglib-2.0.so.0
+#2  0xb6e35950 in ?? () from /usr/lib/libgstreamer-1.0.so.0
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 12 (Thread 0xadfff420 (LWP 24803) "source:src"):
+#0  0xb6c8f390 in syscall () from /lib/libc.so.6
+#1  0xb6f0ca22 in g_cond_wait () from /usr/lib/libglib-2.0.so.0
+#2  0xb6e35950 in ?? () from /usr/lib/libgstreamer-1.0.so.0
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 11 (Thread 0xad1ff420 (LWP 3729) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 10 (Thread 0xae933420 (LWP 2962) "gmain"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c89a10 in poll () from /lib/libc.so.6
+#2  0xb6ecbfde in ?? () from /usr/lib/libglib-2.0.so.0
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 9 (Thread 0xb5806420 (LWP 2960) "pool-spawner"):
+#0  0xb6c8f390 in syscall () from /lib/libc.so.6
+#1  0xb6f0ca22 in g_cond_wait () from /usr/lib/libglib-2.0.so.0
+#2  0xb6ea3fee in ?? () from /usr/lib/libglib-2.0.so.0
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 8 (Thread 0xb5005420 (LWP 2959) "souphttpsrc"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c89a10 in poll () from /lib/libc.so.6
+#2  0xb6ecbfde in ?? () from /usr/lib/libglib-2.0.so.0
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 7 (Thread 0xb24ff420 (LWP 789) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 6 (Thread 0xb3001420 (LWP 762) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c8efc2 in __select64 () from /lib/libc.so.6
+#2  0xb6d4b81e in ?? () from /usr/lib/libupnp.so.17
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 5 (Thread 0xb3802420 (LWP 760) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40d2a in ?? () from /lib/libc.so.6
+#2  0xb6c42eb6 in __pthread_cond_timedwait64 () from /lib/libc.so.6
+#3  0xb6d46bc0 in ?? () from /usr/lib/libupnp.so.17
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 4 (Thread 0xb4003420 (LWP 759) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40d2a in ?? () from /lib/libc.so.6
+#2  0xb6c4470a in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 3 (Thread 0xb4804420 (LWP 758) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40ee6 in ?? () from /lib/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 2 (Thread 0xb6808420 (LWP 753) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c40d2a in ?? () from /lib/libc.so.6
+#2  0xb6c42eb6 in __pthread_cond_timedwait64 () from /lib/libc.so.6
+#3  0xb6d45f7e in ?? () from /usr/lib/libupnp.so.17
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 1 (Thread 0xb6b74be0 (LWP 726) "gmediarender"):
+#0  0xb6c075e4 in ?? () from /lib/libc.so.6
+#1  0xb6c89a10 in poll () from /lib/libc.so.6
+#2  0xb6ecbfde in ?? () from /usr/lib/libglib-2.0.so.0
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+[Inferior 1 (process 726) detached]

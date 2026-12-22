@@ -14,6 +14,7 @@ SRC_URI = " \
     file://audioone-dev \
     file://fw_env.config \
     file://sudoers-bringup \
+    file://sudoers-diag \
 "
 S = "${WORKDIR}"
 
@@ -32,6 +33,7 @@ do_install() {
     install -m 0644 ${S}/fw_env.config ${D}${sysconfdir}/fw_env.config
     install -d -m 0750 ${D}${sysconfdir}/sudoers.d
     install -m 0440 ${S}/sudoers-bringup ${D}${sysconfdir}/sudoers.d/bringup
+    install -m 0440 ${S}/sudoers-diag ${D}${sysconfdir}/sudoers.d/diag
     # mark-good runs last in the multi-user runlevels
     install -d ${D}${sysconfdir}/rc2.d ${D}${sysconfdir}/rc3.d ${D}${sysconfdir}/rc4.d ${D}${sysconfdir}/rc5.d
     for r in 2 3 4 5; do

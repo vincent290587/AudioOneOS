@@ -33,6 +33,9 @@ resting mid-stream, or a parity error), the samples around it are saved in
   spdifmon --status       print /run/spdifmon.json
   spdifmon --watch        print live readings once a second (root)
   spdifmon --hash SRC     pcmhash of a file or URL
+  spdifmon --trace SECONDS
+                          root: record the counters every ~250 us into
+                          /tmp/spdifmon-trace-<epoch>.bin (daemon paused)
   spdifmon --capture-on EVENTS
                           what the capture waits for: a comma list of
                           acquired, lost, break, click, gap, parity, or
@@ -87,6 +90,7 @@ SNAP_S = 0.1            # snapshot period (a gap between tracks must hold one)
 RUN_DIR = "/run/spdifmon"
 CAP_DIR = RUN_DIR + "/captures"
 CAP_REQ = RUN_DIR + "/capture-on"
+TRACE_LOCK = RUN_DIR + "/trace"          # a trace runs: the daemon pauses
 CAP_KEEP = 8
 CONF = ("/etc/spdifmon.conf", "/data/etc/spdifmon.conf")
 EVENTS = ("software", "acquired", "lost", "break", "click", "gap", "parity")
@@ -121,21 +125,25 @@ class Monitor:
                                    mmap.PROT_READ, offset=ROUTE)
         finally:
             os.close(fd)
+        # every register access must be one 32-bit load/store: struct's "<I"
+        # packs byte by byte, and spdif_mon ignores the byte strobes, so a
+        # byte store latches whatever the other lanes carry (stray CTRL
+        # clears of the counters)
+        self.words = memoryview(self.mm).cast("I")
         if self.r(0x00) != ID:
             raise OSError("spdif_mon: bad ID 0x%08x" % self.r(0x00))
         self.rate_log = self.r(0x40)
         self.clk_hz = self.r(0x44) or 200000000
         self.version = self.r(0xFC) or 1
-        self.words = memoryview(self.mm).cast("I")   # single 32-bit accesses
 
     def present(self):
         return os.path.exists(self.node)
 
     def r(self, off):
-        return struct.unpack_from("<I", self.mm, off)[0]
+        return self.words[off >> 2]
 
     def w(self, off, v):
-        struct.pack_into("<I", self.mm, off, v)
+        self.words[off >> 2] = v & 0xFFFFFFFF
 
     def r64(self, off):
         return self.r(off) | self.r(off + 4) << 32
@@ -171,7 +179,7 @@ class Monitor:
 
     def tx_clock(self):
         """The clock the kernel chose for the TX (route bits 2 and 3)."""
-        v = struct.unpack_from("<I", self.route, 0)[0]
+        v = memoryview(self.route).cast("I")[0]
         return ("cr49" if v & 8 else "cr45") if v & 4 else "mmcm"
 
     def set_preroll(self, ms):
@@ -722,6 +730,12 @@ def daemon():
     ver = Verifier(UPNP)
     next_sec = 0.0
     while running[0]:
+        if os.path.exists(TRACE_LOCK):
+            # spdifmon --trace latches the counters at its own pace: reading
+            # them now could tear a 64-bit pair
+            snaps.clear()
+            time.sleep(0.1)
+            continue
         if mon is None or not mon.present():
             mon = None
             snaps.clear()
@@ -834,6 +848,53 @@ def watch():
         time.sleep(1.0)
 
 
+def trace(seconds):
+    """Record the counters every ~250 us for SECONDS (1-120): records of
+    (CLOCK_MONOTONIC ns, sum, non-zero count, frames), little-endian u64,
+    in /tmp/spdifmon-trace-<epoch>.bin. A line in the kernel log at the start
+    and the end gives the monotonic time, to line it up with driver traces.
+    The daemon pauses meanwhile."""
+    if not 1 <= seconds <= 120:
+        raise SystemExit("seconds: 1-120")
+    mon = Monitor()
+    out = "/tmp/spdifmon-trace-%d.bin" % int(time.time())
+    os.makedirs(RUN_DIR, exist_ok=True)
+    open(TRACE_LOCK, "w").close()
+    rec = struct.Struct("<QQQQ")
+    buf = bytearray()
+
+    def mark(what):
+        t = time.monotonic_ns()
+        try:
+            with open("/dev/kmsg", "w") as k:
+                k.write("spdifmon trace %s mono_ns=%d epoch=%.6f\n" % (what, t, time.time()))
+        except OSError:
+            pass
+        return t
+
+    try:
+        time.sleep(0.15)                 # let the daemon see the lock
+        t0 = mark("start")
+        end = t0 + seconds * 1_000_000_000
+        nxt = t0
+        while True:
+            t = time.monotonic_ns()
+            if t >= end:
+                break
+            if t < nxt:
+                continue
+            nxt = t + 250_000
+            mon.w(0x08, 1)
+            buf += rec.pack(t, mon.r64(0x10), mon.r64(0x18), mon.r64(0x20))
+        mark("end")
+    finally:
+        os.unlink(TRACE_LOCK)
+    with open(out, "wb") as f:
+        f.write(buf)
+    os.chmod(out, 0o644)
+    print(out, len(buf) // rec.size, "records")
+
+
 def main():
     a = sys.argv[1:]
     if not a:
@@ -854,6 +915,8 @@ def main():
             print(os.path.join(CAP_DIR, name))
     elif a[0] == "--show" and len(a) in (2, 3):
         show_capture(a[1], int(a[2]) if len(a) == 3 else 8)
+    elif a[0] == "--trace" and len(a) == 2:
+        trace(int(a[1]))
     elif a[0] == "--hash" and len(a) == 2:
         print(json.dumps(pcmhash(a[1])))
     else:

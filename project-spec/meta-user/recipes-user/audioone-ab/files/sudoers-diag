@@ -1,0 +1,12 @@
+# AudioOne: diagnostics for the S/PDIF restart splice (2026-12-22,
+# docs/soak-2026-12-21.md): the counter tracer and the driver test switches.
+# devmem and these don't go to syslog: a sampler would flush
+# /var/log/messages within seconds.
+Cmnd_Alias AUDIOONE_DIAG = /usr/bin/spdifmon --trace *, \
+	/usr/bin/tee /sys/module/snd_soc_xlnx_formatter_pcm/parameters/trace, \
+	/usr/bin/tee /sys/module/snd_soc_xlnx_formatter_pcm/parameters/fix, \
+	/usr/bin/tee /sys/module/snd_soc_xlnx_spdif/parameters/trace, \
+	/usr/bin/tee /sys/module/snd_soc_xlnx_spdif/parameters/fix
+Defaults!AUDIOONE_DIAG !syslog
+Defaults!/sbin/devmem !syslog
+petalinux ALL=(root) NOPASSWD: AUDIOONE_DIAG
