@@ -566,22 +566,31 @@ def decode_entry(e):
 
 
 def save_capture(mon, rate):
+    """Read the frozen buffer; a thread writes the file. Writing takes ~0.5 s,
+    longer than the silence between two tracks: in the sampling loop it hid
+    that silence from the verifier (false mismatch, 2026-12-22)."""
     entries, trig = mon.cap_read()
     cause = event_names(mon.cap_state()["cause"])
-    os.makedirs(CAP_DIR, exist_ok=True)
     t = time.time()
     name = "%s-%s.json" % (time.strftime("%Y%m%d-%H%M%S", time.localtime(t)),
                            "+".join(cause) or "none")
-    with open(os.path.join(CAP_DIR, name), "w") as f:
-        json.dump({"time": int(t), "cause": cause, "rate": rate,
-                   "trigger": trig,
-                   "entries": entries}, f)
-    for old in sorted(os.listdir(CAP_DIR))[:-CAP_KEEP]:
-        try:
-            os.unlink(os.path.join(CAP_DIR, old))
-        except OSError:
-            pass
+    threading.Thread(target=write_capture, daemon=True, args=(
+        name, {"time": int(t), "cause": cause, "rate": rate, "trigger": trig,
+               "entries": entries})).start()
     return name, len(entries), trig
+
+
+def write_capture(name, data):
+    try:
+        os.makedirs(CAP_DIR, exist_ok=True)
+        path = os.path.join(CAP_DIR, name)
+        with open(path + ".tmp", "w") as f:
+            json.dump(data, f)
+        os.replace(path + ".tmp", path)
+        for old in sorted(n for n in os.listdir(CAP_DIR) if n.endswith(".json"))[:-CAP_KEEP]:
+            os.unlink(os.path.join(CAP_DIR, old))
+    except OSError as e:
+        log.warning("capture %s: %s", name, e)
 
 
 class ClockWatch:

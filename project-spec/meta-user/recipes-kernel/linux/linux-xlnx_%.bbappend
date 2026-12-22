@@ -14,6 +14,7 @@ SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch \
             file://0006-xlnx_formatter_pcm-real-channel-status.patch \
             file://0007-xlnx-formatter-spdif-restart-diagnostics.patch \
             file://0008-xlnx-formatter-no-hardware-pause.patch \
+            file://0009-xlnx_spdif-flush-tx-fifo-at-stop.patch \
             "
 
 # Audio board: 8250 UART for the nRF52

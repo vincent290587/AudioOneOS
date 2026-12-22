@@ -1,0 +1,28 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx_spdif: flush the TX FIFO at stop
+
+A stream restarted without a close (gapless rate change, pause and resume)
+started behind the rest of a cut block still in the FIFO: its channel status
+went out shifted against the block preambles, so the receiver was told
+44.1 kHz at 96 kHz. Found by tests/board/check.py; confirmed with the
+diagnostic switch fix=1 of patch 0007.
+
+---
+--- a/sound/soc/xilinx/xlnx_spdif.c	2026-12-22 13:28:34.643262406 +0100
++++ b/sound/soc/xilinx/xlnx_spdif.c	2026-12-22 13:28:34.666248731 +0100
+@@ -268,7 +268,14 @@
+ 		spdif_trace(ctx, "stop", cmd);
+ 		val &= ~XSPDIF_CONTROL_ENABLE_MASK;
+ 		writel(val, ctx->base + XSPDIF_CONTROL_REG);
+-		if (fix & 1) {
++		/*
++		 * Playback: drop what the FIFO still holds. A stream restarted
++		 * without a close (a gapless rate change, pause and resume)
++		 * otherwise starts behind the rest of a cut block, and its
++		 * channel status goes out shifted against the block preambles:
++		 * the receiver is told a wrong rate and word length.
++		 */
++		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK || (fix & 1)) {
+ 			writel(val | XSPDIF_CONTROL_FIFO_FLUSH_MASK,
+ 			       ctx->base + XSPDIF_CONTROL_REG);
+ 			writel(val, ctx->base + XSPDIF_CONTROL_REG);

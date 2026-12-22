@@ -134,6 +134,7 @@ class Board:
             s.connect((host, 9))
             self.me = s.getsockname()[0]
         self.http = http.server.ThreadingHTTPServer((self.me, 0), Files)
+        self.http.handle_error = lambda *a: None    # the player hung up: normal
         self.http.daemon_threads = True
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.base = f"http://{self.me}:{self.http.server_port}"
@@ -397,6 +398,24 @@ def perfect_dop(b):
     return "DSD64 markers and data intact"
 
 
+def perfect_resume(b):
+    """The channel status must survive a restart without a close (kernel 0009)."""
+    s = tone(5, 10, 96000, 24)
+    b.guard()
+    b.play(s)
+    b.wait("sound", lambda: b.monitor().get("nominal") == s.rate, 10)
+    for _ in range(2):
+        b.soap("Pause")
+        time.sleep(0.5)
+        b.soap("Play", ("Speed", 1))
+        time.sleep(2.5)
+        m = b.monitor()
+        if not m.get("announced_ok") or (m.get("announced") or {}).get("bits") != 24:
+            raise Fail(f"after a resume the channel status is {m.get('channel_status')}")
+    b.stop()
+    return "rate and word length still announced"
+
+
 # ---------------------------------------------------------------- trust ---
 
 def trust_altered(b):
@@ -622,7 +641,7 @@ GROUPS = {
                [("WAV 44.1 / 16", exact((44100, 16), kind="wav")),
                 ("gapless 44.1/16 -> 96/24", exact((44100, 16), (96000, 24))),
                 ("gapless 96/24 -> 192/24", exact((96000, 24), (192000, 24))),
-                ("DoP", perfect_dop)],
+                ("DoP", perfect_dop), ("channel status after a pause", perfect_resume)],
     "journeys": [("click to sound and screen", journey_click), ("controls", journey_controls)],
     "stress": [("impatient clicks", stress_clicks(15)), ("end-of-track race", stress_race)],
     "spotify": [("Spotify on the wire", spotify)],

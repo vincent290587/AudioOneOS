@@ -206,6 +206,31 @@ class DecodeTest(unittest.TestCase):
         self.assertNotIn("unpack_from", cls)
 
 
+class CaptureTest(unittest.TestCase):
+    def test_saving_does_not_hold_up_the_sampling(self):
+        m = common.load("spdifmon")
+        with tempfile.TemporaryDirectory() as d:
+            m.CAP_DIR = d
+            real, done = m.write_capture, []
+
+            def slow(*a):
+                time.sleep(0.4)
+                real(*a)
+                done.append(1)
+            m.write_capture = slow
+
+            class Mon:
+                cap_read = lambda s: ([1, 2, 3], 1)
+                cap_state = lambda s: {"cause": 8}
+            t = time.monotonic()
+            name, n, trig = m.save_capture(Mon(), 44100)
+            self.assertLess(time.monotonic() - t, 0.1)
+            while not done and time.monotonic() - t < 5:
+                time.sleep(0.02)
+            with open(os.path.join(d, name)) as f:
+                self.assertEqual(json.load(f)["entries"], [1, 2, 3])
+
+
 @unittest.skipUnless(os.path.exists("/usr/include/FLAC/stream_decoder.h") and shutil.which("gcc"),
                      "needs gcc and libflac-dev")
 class PcmhashTest(unittest.TestCase):
