@@ -1,0 +1,30 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx formatter: no hardware pause
+
+GStreamer 1.22 alsasink spins on -EAGAIN when a full PCM is paused under
+its writer, and the pipeline state change then waits for that writer
+forever (gmrender hangs; probably also the stale-audio "splice" when the
+pause is released later). Without hardware pause alsasink implements pause as drop +
+prepare. See docs/audiolib-play-queue.md.
+
+---
+--- a/sound/soc/xilinx/xlnx_formatter_pcm.c	2026-12-22 11:33:09.803967515 +0100
++++ b/sound/soc/xilinx/xlnx_formatter_pcm.c	2026-12-22 11:33:09.829656926 +0100
+@@ -134,9 +134,15 @@
+ };
+ 
+ static const struct snd_pcm_hardware xlnx_pcm_hardware = {
++	/*
++	 * No SNDRV_PCM_INFO_PAUSE (AudioOne): GStreamer 1.22's alsasink pauses
++	 * the PCM on PLAYING -> PAUSED while its writer may be blocked on a full
++	 * buffer; on a paused non-blocking PCM writei returns -EAGAIN forever
++	 * and the next state change waits for that writer (gmrender hangs).
++	 * Without hardware pause alsasink drops + prepares instead.
++	 */
+ 	.info = SNDRV_PCM_INFO_INTERLEAVED | SNDRV_PCM_INFO_BLOCK_TRANSFER |
+-		SNDRV_PCM_INFO_BATCH | SNDRV_PCM_INFO_PAUSE |
+-		SNDRV_PCM_INFO_RESUME,
++		SNDRV_PCM_INFO_BATCH | SNDRV_PCM_INFO_RESUME,
+ 	.formats = SNDRV_PCM_FMTBIT_S8 | SNDRV_PCM_FMTBIT_S16_LE |
+ 		   SNDRV_PCM_FMTBIT_S24_LE,
+ 	.channels_min = 2,
