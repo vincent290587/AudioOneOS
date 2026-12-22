@@ -13,10 +13,12 @@ Standard library only. Serves on [http] port (default 8080).
 """
 
 import calendar
+import collections
 import configparser
 import csv
 import html
 import io
+import itertools
 import json
 import logging
 import logging.handlers
@@ -308,10 +310,22 @@ class Radio:
 # ------------------------------------------------------------- library ---
 
 class Library:
+    """The media server's ContentDirectory, with two caches so a click on a
+    track starts it at once (docs/audiolib-play-queue.md):
+    - every item seen in a listing, by id (to play it without a fetch);
+    - complete listings (a container's children, a search) for LIST_TTL s,
+      to build the play queue from."""
+
+    LIST_TTL = 600
+    MAX_ITEMS = 20000
+
     def __init__(self, name, fallback):
         self.name, self.fallback = name, fallback
         self.base = self.ctl = None
         self.lock = threading.Lock()
+        self.clock = threading.Lock()    # guards the caches
+        self.items = collections.OrderedDict()
+        self.lists = {}                  # key -> (monotonic, items)
 
     def control(self):
         with self.lock:
@@ -340,13 +354,56 @@ class Library:
     def _result(self, r):
         out = parse_didl(field(r, "Result"))
         out["total"] = int(field(r, "TotalMatches") or 0)
+        with self.clock:
+            for it in out["items"]:
+                self.items[it["id"]] = it
+                self.items.move_to_end(it["id"])
+            while len(self.items) > self.MAX_ITEMS:
+                self.items.popitem(last=False)
         return out
 
-    def browse(self, oid, start=0, count=200):
-        out = self._result(self.call("Browse", [
+    def _keep(self, key, items):
+        with self.clock:
+            now = time.monotonic()
+            self.lists = {k: v for k, v in self.lists.items()
+                          if now - v[0] < self.LIST_TTL}
+            self.lists[key] = (now, items)
+
+    def cached(self, key):
+        """A complete listing seen in the last LIST_TTL s, or None.
+        key: ("c", container id) or ("s", search text)."""
+        with self.clock:
+            v = self.lists.get(key)
+        return v[1] if v and time.monotonic() - v[0] < self.LIST_TTL else None
+
+    def item(self, iid):
+        """An item by id: from the cache, else one BrowseMetadata."""
+        with self.clock:
+            it = self.items.get(iid)
+        if it:
+            return it
+        got = self._result(self.call("Browse", [
+            ("ObjectID", iid), ("BrowseFlag", "BrowseMetadata"),
+            ("Filter", "*"), ("StartingIndex", 0), ("RequestedCount", 1),
+            ("SortCriteria", "")]))["items"]
+        return got[0] if got else None
+
+    def fetch(self, key):
+        """The complete listing for key, from the server (and cached)."""
+        if key[0] == "s":
+            return self.search(key[1], 0, 1000)["items"]
+        return self.all_items(key[1])
+
+    def _children(self, oid, start, count):
+        return self._result(self.call("Browse", [
             ("ObjectID", oid), ("BrowseFlag", "BrowseDirectChildren"),
             ("Filter", "*"), ("StartingIndex", start),
             ("RequestedCount", count), ("SortCriteria", "")]))
+
+    def browse(self, oid, start=0, count=200):
+        out = self._children(oid, start, count)
+        if start == 0 and len(out["items"]) + len(out["containers"]) >= out["total"]:
+            self._keep(("c", oid), out["items"])     # all of it in one page
         meta = self.call("Browse", [
             ("ObjectID", oid), ("BrowseFlag", "BrowseMetadata"),
             ("Filter", "*"), ("StartingIndex", 0), ("RequestedCount", 1),
@@ -358,6 +415,7 @@ class Library:
         return out
 
     def search(self, q, start=0, count=200):
+        q0 = q
         q = q.replace("\\", "\\\\").replace('"', '\\"')
         crit = (f'(dc:title contains "{q}" or upnp:artist contains "{q}" or '
                 f'upnp:album contains "{q}") and '
@@ -367,15 +425,18 @@ class Library:
             ("StartingIndex", start), ("RequestedCount", count),
             ("SortCriteria", "")]))
         out.update(id=None, start=start, parent=None, title=f"Search: {q}")
+        if start == 0 and len(out["items"]) >= out["total"]:
+            self._keep(("s", q0), out["items"])
         return out
 
     def all_items(self, oid):
         items, start = [], 0
         while True:
-            r = self.browse(oid, start, 500)
+            r = self._children(oid, start, 500)
             items += r["items"]
             start += 500
             if start >= r["total"]:
+                self._keep(("c", oid), items)
                 return items
 
 
@@ -391,7 +452,20 @@ class Player:
         self.current = None             # the item we asked gmrender to play
         self.lock = threading.Lock()
         self.last_state = None
+        # impatient clicks: each play request takes a ticket before its
+        # (possibly slow) container fetch; only the newest one plays, and
+        # the same track asked again within REPEAT_S isn't restarted
+        self.tickets = itertools.count(1)
+        self.newest = 0
+        self.started_at = 0.0
         threading.Thread(target=self._watch, daemon=True).start()
+
+    REPEAT_S = 5.0
+
+    def ticket(self):
+        with self.lock:
+            self.newest = next(self.tickets)
+            return self.newest
 
     def ctl(self):
         return f"http://{lan_ip()}:{self.port}/upnp/control/rendertransport1"
@@ -409,14 +483,50 @@ class Player:
                                        ("CurrentURIMetaData", meta)])
         self.avt("Play", [("Speed", 1)])
         self.current = item
+        self.started_at = time.monotonic()
         self.last_state = "PLAYING"
         log.info("play %s - %s (%s Hz)", item["artist"], item["title"],
                  item["rate"])
 
-    def play(self, items, index):
+    def play(self, items, index, ticket=None):
+        """False if a newer request came in meanwhile, or this track was
+        started just now."""
         with self.lock:
+            if ticket is not None and ticket != self.newest:
+                log.info("play request superseded by a newer one")
+                return False
+            it = items[index]
+            if (self.current and self.current.get("url") == it["url"]
+                    and time.monotonic() - self.started_at < self.REPEAT_S):
+                log.info("%s already starting: repeat ignored", it["title"])
+                if len(items) > len(self.queue):
+                    self.queue, self.pos = items, index
+                return False
             self.queue, self.pos = items, index
-            self._start(items[index])
+            self._start(it)
+            return True
+
+    def attach_queue(self, lib, key, item):
+        """Fetch the listing a track was started from and make it the queue,
+        if that track is still the one playing on its own."""
+        try:
+            items = lib.fetch(key)
+        except OSError as e:
+            log.warning("queue for %s: %s", item["title"], e)
+            return
+        with self.lock:
+            if self.current is not item or len(self.queue) > 1:
+                return                  # something else plays now
+            idx = next((i for i, it in enumerate(items)
+                        if it["id"] == item["id"]), None)
+            if idx is None:
+                return
+            # keep the queue even if the track ended meanwhile: the watcher
+            # dropped a 1-item queue; put the position back on it
+            if not self.queue:
+                self.last_state = "PLAYING"
+            self.queue, self.pos = items, idx
+            log.info("queue: %d tracks", len(items))
 
     def play_radio(self, sid):
         with self.lock:
@@ -1566,16 +1676,33 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(404, {"error": "unknown station"})
                     player.play_radio(body["radio"])
                     return self.send(200, {"ok": True})
-                if "search" in body:
-                    items = lib.search(body["search"])["items"]
-                else:
-                    items = lib.all_items(body["container"])
+                ticket = player.ticket()
+                key = (("s", body["search"]) if "search" in body
+                       else ("c", body["container"]))
+                items = lib.cached(key)
+                if items is None and body.get("item"):
+                    # not listed lately: start the track now, build the
+                    # queue in the background (docs/audiolib-play-queue.md)
+                    item = lib.item(body["item"])
+                    if not item:
+                        return self.send(404, {"error": "no such track"})
+                    started = player.play([item], 0, ticket)
+                    if started:
+                        threading.Thread(target=player.attach_queue,
+                                         args=(lib, key, item), daemon=True).start()
+                    return self.send(200, {"ok": True, "started": started})
+                if items is None:
+                    t0 = time.monotonic()
+                    items = lib.fetch(key)
+                    dt = time.monotonic() - t0
+                    if dt > 2:
+                        log.info("listing for play took %.1f s (%d items)", dt, len(items))
                 idx = next((i for i, it in enumerate(items)
                             if it["id"] == body.get("item")), 0)
                 if not items:
                     return self.send(404, {"error": "nothing to play"})
-                player.play(items, idx)
-                return self.send(200, {"ok": True})
+                started = player.play(items, idx, ticket)
+                return self.send(200, {"ok": True, "started": started})
             if u.path == "/api/star":
                 # star what plays now (a radio entry keeps the song before
                 # in "previous" when it changed under a minute ago)

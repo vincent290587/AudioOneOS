@@ -309,13 +309,20 @@ $("#view").onclick = async e => {
     stack.push({id: x.id, title: x.title}); load(); return;
   }
   const x = cur.items[+el.dataset.t], top = stack[stack.length - 1];
+  // one play request at a time: more clicks while it's on the way are
+  // ignored (each would refetch the list and restart the track)
+  if (playPending) return;
+  playPending = true;
   el.classList.add("playing");
+  document.body.style.cursor = "progress";
   try {
     await api("/api/play", top.search !== undefined ? {search: top.search, item: x.id}
                                                    : {container: top.id, item: x.id});
     setTimeout(status, 800);
   } catch (err) { alert("Could not play: " + err.message); }
+  finally { playPending = false; document.body.style.cursor = ""; }
 };
+let playPending = false;
 
 let qt;
 $("#q").oninput = e => { clearTimeout(qt); const q = e.target.value.trim();
