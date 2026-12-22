@@ -40,6 +40,7 @@ import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CONF = "/etc/audiolib.conf"
+CONF_LOCAL = "/data/etc/audiolib.conf"     # this box's own; outlives updates
 PAGE = os.environ.get("AUDIOLIB_PAGE", "/usr/share/audiolib/index.html")
 STATUS_PAGE = os.path.join(os.path.dirname(PAGE), "status.html")
 # Starred songs: on /data, so they survive updates. nowplaying publishes
@@ -1784,7 +1785,7 @@ def main():
                                 "fallback": ""},
                     "renderer": {"port": "49494"},
                     "http": {"port": "8080", "debug": "no"}})
-    conf.read(sys.argv[1] if len(sys.argv) > 1 else CONF)
+    conf.read(sys.argv[1] if len(sys.argv) > 1 else (CONF, CONF_LOCAL))
     log.setLevel(logging.DEBUG if conf["http"].getboolean("debug")
                  else logging.INFO)
     if os.path.exists("/dev/log") and not sys.stderr.isatty():
