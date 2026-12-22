@@ -46,6 +46,12 @@ resting mid-stream, or a parity error), the samples around it are saved in
 Settings: /etc/spdifmon.conf, then /data/etc/spdifmon.conf (key = value):
   preroll_ms   silence before each TX stream (default 200, 0 = off)
   capture_on   events for the capture buffer (default break,parity)
+  click_threshold
+               click when |s[n] - 2 s[n-1] + s[n-2]| exceeds this many
+               times full scale (default 4; the PL's reset value is 1).
+               A full-scale sine reaches 4 sin^2(pi f / fs): 1.7 at
+               10 kHz and 3.1 at 15 kHz (44.1k), so below 4 loud treble
+               in normal music counts as clicks.
 """
 
 import collections
@@ -728,10 +734,14 @@ def daemon():
                     conf = read_conf()
                     pre = int(conf.get("preroll_ms", "200"))
                     mon.set_preroll(pre)
+                    # CLICK_TH counts 2^19, i.e. 1/16 of full scale (2^23)
+                    cth = float(conf.get("click_threshold", "4"))
+                    mon.w(0x70, max(1, min(255, round(cth * 16))))
                     cap_mask = event_mask(conf.get("capture_on", CAP_DEFAULT))
                     mon.cap_arm(cap_mask)
                     integ, clocks = Integrity(mon), ClockWatch()
-                    log.info("preroll %d ms; capture on %s", pre,
+                    log.info("preroll %d ms; click threshold %.2f x FS; capture on %s",
+                             pre, mon.r(0x70) / 16,
                              ",".join(event_names(cap_mask)) or "nothing")
             except OSError as e:
                 write_status({"time": int(time.time()), "error": str(e)})
