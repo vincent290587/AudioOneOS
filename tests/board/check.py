@@ -517,11 +517,12 @@ def album(b, n=3):
     """A random album of the library with at least n lossless tracks."""
     if not _albums:
         _albums.extend(c["id"] for c in b.api("/api/browse?id=1$7")["containers"])
-    for a in random.sample(_albums, min(12, len(_albums))):
+    for a in random.sample(_albums, len(_albums)):
         items = [i for i in b.api("/api/browse?id=" + urllib.parse.quote(a))["items"]
                  if "flac" in i["mime"]]
         if len(items) >= n:
             return a, items
+        _albums.remove(a)       # mostly MP3: don't ask again
     raise Skip("no album with enough FLAC tracks found")
 
 
