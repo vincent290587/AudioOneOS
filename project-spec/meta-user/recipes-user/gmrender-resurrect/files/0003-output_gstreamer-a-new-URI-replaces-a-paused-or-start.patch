@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AudioOne <audioone@localhost>
+Date: Tue, 22 Dec 2026 23:45:03 +0100
+Subject: [PATCH] output_gstreamer: a new URI replaces a paused or starting
+ stream
+
+SetAVTransportURI while a stream was still starting only stored the URI: the
+Play that follows does nothing (the transport is already PLAYING), so the
+old track played under the new title. While paused, Play resumed the old
+stream, again under the new title.
+---
+ src/output_gstreamer.c | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/src/output_gstreamer.c b/src/output_gstreamer.c
+index b89b4d1..3eb3364 100644
+--- a/src/output_gstreamer.c
++++ b/src/output_gstreamer.c
+@@ -171,6 +171,11 @@ static gboolean eos_close(gpointer data) {
+ 
+ static gboolean retry_sink(gpointer data);
+ 
++// Set when gsuri_ is newer than what the pipeline was given: the next play
++// has to start it, also from PAUSED, where it would otherwise resume the
++// old stream.
++static int uri_changed_ = 0;
++
+ static GstState get_current_player_state() {
+ 	GstState state = GST_STATE_PLAYING;
+ 	GstState pending = GST_STATE_NULL;
+@@ -182,13 +187,14 @@ static int output_gstreamer_play(output_transition_cb_t callback) {
+ 	play_trans_callback_ = callback;
+ 	cancel_sink_retry();
+ 	sink_retries_ = 0;
+-	if (get_current_player_state() != GST_STATE_PAUSED) {
++	if (uri_changed_ || get_current_player_state() != GST_STATE_PAUSED) {
+ 		if (gst_element_set_state(player_, GST_STATE_NULL) ==
+ 		    GST_STATE_CHANGE_FAILURE) {
+ 			Log_error("gstreamer", "setting play state failed (1)");
+ 			// Error, but continue; can't get worse :)
+ 		}
+ 		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++		uri_changed_ = 0;
+ 	}
+ 	if (gst_element_set_state(player_, GST_STATE_PLAYING) ==
+ 	    GST_STATE_CHANGE_FAILURE) {
+@@ -250,11 +256,14 @@ static void output_gstreamer_set_uri(const char *uri,
+ 	Log_info("gstreamer", "Set uri to '%s'", uri);
+ 	free(gsuri_);
+ 	gsuri_ = (uri && *uri) ? strdup(uri) : NULL;
++	uri_changed_ = 1;
+ 	meta_update_callback_ = meta_cb;
+ 	SongMetaData_clear(&song_meta_);
+ 
+-	// If already playing, update the playbin's URI
+-	if (get_current_player_state() == GST_STATE_PLAYING)
++	// If already playing, update the playbin's URI. Also while it is still
++	// starting (the target state, not the current one): the Play that
++	// follows does nothing, as the transport is already PLAYING.
++	if (GST_STATE_TARGET(player_) == GST_STATE_PLAYING)
+ 		output_gstreamer_play(play_trans_callback_);
+ }
+ 
+@@ -319,6 +328,7 @@ static gboolean retry_sink(gpointer data) {
+ 	sink_retry_id_ = 0;
+ 	if (gsuri_ != NULL) {
+ 		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++		uri_changed_ = 0;
+ 		gst_element_set_state(player_, GST_STATE_PLAYING);
+ 	}
+ 	return FALSE;
+@@ -583,6 +593,7 @@ static void prepare_next_stream(GstElement *obj, gpointer userdata) {
+ 	gs_next_uri_ = NULL;
+ 	if (gsuri_ != NULL) {
+ 		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++		uri_changed_ = 0;
+ 		if (play_trans_callback_) {
+ 			// TODO(hzeller): can we figure out when we _actually_
+ 			// start playing this ? there are probably a couple
+-- 
+2.43.0
+

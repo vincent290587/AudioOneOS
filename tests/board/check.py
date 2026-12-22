@@ -9,7 +9,8 @@ Groups (default: all but spotify):
   trust     the monitor catches one altered sample; byte writes don't clear it
   perfect   bit-perfect UPnP playback per rate and depth, rate changes, DoP
   journeys  click to sound, screen, pause/resume, next, stop (audiolib)
-  stress    impatient clicks; a new track right after a queue advance
+  stress    impatient clicks; a new track right after a queue advance;
+              another track chosen while one starts or is paused
   spotify   soloist-wirecheck; Spotify must be the active, paused device
 
 Test tracks are quiet noise (-40 dBFS), served from this PC. The run refuses
@@ -634,6 +635,32 @@ def stress_race(b):
     return "4 races clean"
 
 
+def stress_choice(b):
+    """The listener changes their mind: the track shown must be the one that
+    plays, also when the first was paused or still starting."""
+    x, y = tone(1, 10, 44100, 16), tone(2, 10, 96000, 24)
+    bad = []
+    for d in (0.0, 0.02, 0.05, 0.15, None):
+        b.guard()
+        b.stop()
+        b.rest()
+        b.play(x)
+        if d is None:
+            b.wait("start", b.output_moves, 10)
+            b.soap("Pause")
+            b.wait("pause", lambda: b.state() == "PAUSED_PLAYBACK", 5)
+            time.sleep(1)
+        else:
+            time.sleep(d)
+        b.play(y)
+        v = verdict(b, b.titles[y.name])
+        if v["state"] != "verified":
+            bad.append(f"{'paused' if d is None else f'{d} s'}: {v['state']}")
+    if bad:
+        raise Fail("another track than the one shown? " + ", ".join(bad))
+    return "5 second choices, each played whole"
+
+
 def spotify(b):
     s = b.api("/api/system").get("spotify") or {}
     if not s.get("active") or s.get("status") != "paused":
@@ -661,7 +688,8 @@ GROUPS = {
                 ("gapless, 9 short pairs", gapless_soak),
                 ("DoP", perfect_dop), ("channel status after a pause", perfect_resume)],
     "journeys": [("click to sound and screen", journey_click), ("controls", journey_controls)],
-    "stress": [("impatient clicks", stress_clicks(15)), ("end-of-track race", stress_race)],
+    "stress": [("impatient clicks", stress_clicks(15)), ("end-of-track race", stress_race),
+               ("second choice", stress_choice)],
     "spotify": [("Spotify on the wire", spotify)],
 }
 
@@ -742,6 +770,7 @@ def soak(run, hours):
         if time.time() >= hourly:
             hourly = time.time() + 3600
             run.one("stress", "end-of-track race", stress_race)
+            run.one("stress", "second choice", stress_choice)
             for name, fn in GROUPS["health"][:1] + GROUPS["health"][4:5]:
                 run.one("health", name, fn)
         run.one("soak", "library track", library)
