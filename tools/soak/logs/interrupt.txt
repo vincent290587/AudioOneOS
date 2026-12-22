@@ -1,0 +1,73 @@
+22:05:56 #1 interrupt 'Where's Your Head/Grunge' after 15.6s with 'Organ Song' (44100 audio/x-flac 0:02:22)
+22:08:20    -> verified  
+22:08:49 #2 interrupt 'Please Hurt Me' after 12.6s with 'Omen Reprise' (44100 audio/x-flac 0:02:14)
+22:11:05    -> verified  
+22:11:33 #3 interrupt 'No Past Lives' after 11.2s with 'Fitter Happier' (44100 audio/x-flac 0:01:57)
+22:13:33    -> verified  
+22:13:52 #4 interrupt 'Ramble On' after 3.1s with 'The Moon Song' (44100 audio/x-flac 0:01:54)
+22:15:46    -> verified  
+22:16:22 #5 interrupt 'Screaming Bloody Murder' after 19.7s with 'Fountains' (44100 audio/x-flac 0:01:21)
+22:17:46    -> verified  
+22:18:20 #6 interrupt 'Gambang' after 18.0s with '117Raise Your Hand' (44100 audio/x-flac 0:02:17)
+22:20:40    -> verified  
+22:21:14 #7 interrupt '118Maybe' after 17.6s with 'Requiem' (44100 audio/x-flac 0:02:09)
+22:23:25    -> verified  
+22:24:07 #8 interrupt 'Six Shooter' after 5.2s with 'Aha! (Instrumental)' (44100 audio/x-flac 0:02:28)
+22:26:36    -> verified  
+22:26:57 #9 interrupt 'Antenna' after 4.9s with '111Interview' (44100 audio/x-flac 0:01:35)
+22:28:37    -> verified  
+22:29:05 #10 interrupt 'C'mon Girl' after 11.1s with 'Dream Is Collapsing' (48000 audio/x-flac 0:02:23)
+22:35:30    -> timeout  {"state": "timeout"}
+22:35:58 #11 interrupt 'Fool For You' after 12.0s with 'Julia Brightly' (44100 audio/x-flac 0:02:03)
+22:38:02    -> verified  
+22:38:22 #12 interrupt 'Just' after 3.2s with 'Lightning Song' (44100 audio/x-flac 0:02:07)
+22:40:33    -> verified  
+22:41:08 #13 interrupt 'I Think I Lost My Headache' after 18.0s with 'If I Could Build My Whole World Around You - With Tammi Terrell' (44100 audio/x-flac 0:02:23)
+22:43:30    -> verified  
+22:44:05 #14 interrupt 'Inertia Creeps' after 18.3s with '17Mary Jane' (44100 audio/x-flac 0:02:29)
+22:46:36    -> verified  
+22:47:11 #15 interrupt 'Speaking In Tongues' after 18.9s with 'First Day' (44100 audio/x-flac 0:01:41)
+22:48:53    -> verified  
+22:49:22 #16 interrupt 'Hallways' after 13.7s with 'Ghost Town' (44100 audio/x-flac 0:02:21)
+22:51:47    -> verified  
+22:52:21 #17 interrupt 'Give It All Back' after 18.3s with '27No Reason For Livin'' (44100 audio/x-flac 0:01:59)
+22:54:22    -> verified  
+22:54:45 #18 interrupt '28Talk & Tuning' after 7.5s with '17.Curtain Call' (44100 audio/x-flac 0:02:03)
+22:56:52    -> verified  
+22:57:12 #19 interrupt '170One Night Stand - Mix 2' after 4.3s with 'sunshineshapedbulletholes' (44100 audio/x-wav 0:01:50)
+22:59:06    -> verified  
+22:59:36 #20 interrupt 'Cosmic Trip' after 13.9s with 'The Fire' (44100 audio/x-flac 0:01:59)
+23:01:38    -> verified  
+23:02:02 #21 interrupt 'The Fire (Instrumental)' after 7.9s with '14 - Totally Trashed (Live Daydream)' (44100 audio/x-flac 0:01:57)
+23:04:00    -> verified  
+23:04:30 #22 interrupt '14 - Trilogy- Z) Eliminator Jr.' after 13.4s with 'Emergency Contraception Blues' (44100 audio/x-flac 0:01:26)
+23:06:00    -> verified  
+23:06:28 #23 interrupt 'Enough' after 12.6s with 'Ain't Nothing Like The Real Thing - With Tammi Terrell' (44100 audio/x-flac 0:02:16)
+23:08:45    -> verified  
+23:09:13 #24 interrupt 'Amanita' after 12.5s with 'U.F.O.' (44100 audio/x-flac 0:02:17)
+23:11:34    -> verified  
+23:11:54 #25 interrupt 'Man Made Machine' after 4.5s with 'sunshineshapedbulletholes' (44100 audio/x-wav 0:01:50)
+23:13:55    -> incomplete skipped, stopped or seeked {"title": "sunshineshapedbulletholes", "state": "incomplete", "reason": "skipped, stopped or seeked", "source": {"format": "wav", "rate": 44100, "bits": 16, "md5": "n/a"}}
+23:14:27 #26 interrupt 'Cosmic Trip' after 16.7s with 'Bron-Yr-Aur' (44100 audio/x-flac 0:02:06)
+23:16:34    -> verified  
+23:17:03 #27 interrupt 'Chained' after 12.9s with 'Happiness, Missouri' (96000 audio/x-flac 0:02:01)
+23:19:07    -> verified  
+23:19:32 #28 interrupt 'Inside' after 8.5s with 'The Sundowners - Theme' (48000 audio/x-flac 0:02:15)
+23:21:51    -> verified  
+23:22:12 #29 interrupt 'Darkness' after 5.7s with 'Peking Saint' (44100 audio/x-flac 0:02:24)
+23:24:39    -> verified  
+23:25:05 #30 interrupt 'Everybody Loves A Carnival - By Earl de Darkwood' after 9.8s with 'Where's Your Head/Grunge' (44100 audio/x-flac 0:01:58)
+23:27:06    -> verified  
+23:27:38 #31 interrupt 'L'Amour/Let the Bass Kick In Miami, Bitch' after 15.7s with 'Black Mountain Side' (44100 audio/x-flac 0:02:12)
+23:29:54    -> verified  
+23:30:18 #32 interrupt 'Californication' after 7.6s with 'Hardship Acres' (48000 audio/x-flac 0:02:25)
+23:32:47    -> incomplete skipped, stopped or seeked {"title": "Hardship Acres", "state": "incomplete", "reason": "skipped, stopped or seeked", "source": {"format": "flac", "rate": 48000, "bits": 24, "md5": "ok"}}
+23:33:15 #33 interrupt 'Harmonium' after 11.7s with '05I'll Drown In My Own Tears' (44100 audio/x-flac 0:01:37)
+23:34:54    -> verified  
+23:35:28 #34 interrupt 'Us Against The World' after 16.6s with 'Décollage' (44100 audio/x-flac 0:01:37)
+23:37:07    -> verified  
+23:37:30 #35 interrupt 'Love Of My Life' after 6.4s with 'Lines of Light' (44100 audio/x-flac 0:02:12)
+23:43:55    -> timeout  {"state": "timeout"}
+23:44:22 #36 interrupt 'Lost Someone' after 10.4s with '15 - Eric's Trip (Home Demo)' (44100 audio/x-flac 0:02:27)
+23:46:59    -> incomplete skipped, stopped or seeked {"title": "15 - Eric's Trip (Home Demo)", "state": "incomplete", "reason": "skipped, stopped or seeked", "source": {"format": "flac", "rate": 44100, "bits": 16, "md5": "ok"}}
+23:46:59 END 36 interrupts {'verified': 31, 'timeout': 2, 'incomplete': 3}

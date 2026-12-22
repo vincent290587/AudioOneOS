@@ -1,0 +1,117 @@
+19:10:14 start: 320 albums, 2.0 h
+19:10:14 baseline {'breaks': 9, 'gaps': 1290, 'clicks': 3423, 'locks': 0, 'parity': 0}
+19:10:14 PLAY #1 album 1$7$67 track 9/9: Little blue mailbox
+19:10:17   now: Fink - Little blue mailbox [44100/0 -> tx 44100 S24_LE]
+19:10:17   INTEGRITY {'breaks': 2, 'gaps': 5} recent: [{"time": 1797876615, "kind": "breaks", "n": 2, "rate": 44100}, {"time": 1797876615, "kind": "gaps", "n": 5, "rate": 44100}]
+19:10:17   VERDICT incomplete: Worried About (flac 44100/16) skipped, stopped or seeked clicks during track 19
+19:14:24   INTEGRITY {'gaps': 38} recent: [{"time": 1797876615, "kind": "gaps", "n": 5, "rate": 44100}, {"time": 1797876862, "kind": "gaps", "n": 23, "rate": 44100}, {"time": 1797876863, "kind": "gaps", "n": 15, "rate": 44100}]
+19:14:26   INTEGRITY {'breaks': 1, 'gaps': 10} recent: [{"time": 1797876864, "kind": "gaps", "n": 6, "rate": 44100}, {"time": 1797876865, "kind": "breaks", "n": 1, "rate": null}, {"time": 1797876865, "kind": "gaps", "n": 4, "rate": null}]
+19:14:28 PLAY #2 album 1$7$26 track 4/17: Josie
+19:14:31   now: Blink-182 - Josie [44100/0 -> tx 44100 S24_LE]
+19:14:31   INTEGRITY {'breaks': 1, 'gaps': 49} recent: [{"time": 1797876868, "kind": "breaks", "n": 1, "rate": 48000}, {"time": 1797876868, "kind": "gaps", "n": 1, "rate": 48000}, {"time": 1797876869, "kind": "gaps", "n": 48, "rate": 44100}]
+19:14:35   VERDICT mismatch: Little blue mailbox (flac 44100/16) the output differs from the file clicks during track 23
+19:17:34   INTEGRITY {'gaps': 6} recent: [{"time": 1797877054, "kind": "gaps", "n": 6, "rate": 44100}]
+19:17:34   VERDICT verified: Josie (flac 44100/16)  clicks during track 574
+19:17:37 PLAY #3 album 1$7$138 track 8/8: Almanac
+19:17:40   now: Volcano Choir - Almanac [44100/0 -> tx 44100 S24_LE]
+19:17:40   INTEGRITY {'breaks': 5, 'gaps': 195} recent: [{"time": 1797877055, "kind": "gaps", "n": 194, "rate": 44100}, {"time": 1797877057, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797877057, "kind": "gaps", "n": 1, "rate": null}]
+19:17:40   VERDICT incomplete: What's My Age Again? (None None/None) file not hashed in time clicks during track 0
+19:24:07   VERDICT verified: Almanac (flac 44100/16)  clicks during track 0
+19:24:09 PLAY #4 album 1$7$EC track 7/10: Wonder Years
+19:24:12   now: Real Estate - Wonder Years [44100/0 -> tx 44100 S24_LE]
+19:24:12   INTEGRITY {'breaks': 2, 'gaps': 37} recent: [{"time": 1797877447, "kind": "breaks", "n": 1, "rate": 48000}, {"time": 1797877449, "kind": "breaks", "n": 1, "rate": null}, {"time": 1797877449, "kind": "gaps", "n": 37, "rate": null}]
+19:26:45   now: Real Estate - Three Blocks [44100/0 -> tx 44100 S24_LE]
+19:26:45   INTEGRITY {'gaps': 174} recent: [{"time": 1797877449, "kind": "breaks", "n": 1, "rate": null}, {"time": 1797877449, "kind": "gaps", "n": 37, "rate": null}, {"time": 1797877603, "kind": "gaps", "n": 174, "rate": 44100}]
+19:26:45   VERDICT verified: Wonder Years (flac 44100/16)  clicks during track 0
+19:26:47 PLAY #5 album 1$7$133 track 8/12: Morphine
+19:26:50   now: Trentemøller - Morphine [44100/0 -> tx 44100 S24_LE]
+19:26:50   INTEGRITY {'breaks': 4, 'gaps': 34} recent: [{"time": 1797877607, "kind": "breaks", "n": 1, "rate": 44100}, {"time": 1797877608, "kind": "breaks", "n": 1, "rate": 44100}, {"time": 1797877608, "kind": "gaps", "n": 33, "rate": 44100}]
+19:26:50   VERDICT incomplete: Three Blocks (None None/None) file not hashed in time clicks during track 0
+19:33:01   INTEGRITY {'gaps': 40} recent: [{"time": 1797877608, "kind": "breaks", "n": 1, "rate": 44100}, {"time": 1797877608, "kind": "gaps", "n": 33, "rate": 44100}, {"time": 1797877980, "kind": "gaps", "n": 40, "rate": 44100}]
+19:33:01   VERDICT verified: Morphine (flac 44100/16)  clicks during track 21
+19:33:03 PLAY #6 album 1$7$103 track 6/12: Combat Disco Music
+19:33:06   now: Apparatjik - Combat Disco Music [44100/0 -> tx 44100 S24_LE]
+19:33:06   INTEGRITY {'breaks': 4, 'gaps': 84} recent: [{"time": 1797877982, "kind": "gaps", "n": 83, "rate": 44100}, {"time": 1797877983, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797877984, "kind": "gaps", "n": 1, "rate": 44100}]
+19:33:06   VERDICT incomplete: Come Undone (feat. Kazu Makino) (None None/None) file not hashed in time clicks during track 0
+19:36:46   now: Apparatjik - Do It Myself [44100/0 -> tx 44100 S24_LE]
+19:36:46   INTEGRITY {'breaks': 1} recent: [{"time": 1797877983, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797877984, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797878205, "kind": "breaks", "n": 1, "rate": 44100}]
+19:36:46   VERDICT verified: Combat Disco Music (flac 44100/24)  clicks during track 29
+19:36:48 PLAY #7 album 1$7$101 track 4/10: Nowhere
+19:36:51   now: Skye - Nowhere [44100/0 -> tx 44100 S24_LE]
+19:36:51   INTEGRITY {'breaks': 3, 'gaps': 4} recent: [{"time": 1797878206, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797878208, "kind": "breaks", "n": 2, "rate": 44100}, {"time": 1797878209, "kind": "gaps", "n": 3, "rate": 44100}]
+19:36:51   VERDICT incomplete: Do It Myself (None None/None) file not hashed in time clicks during track 0
+19:40:07   INTEGRITY {'gaps': 52} recent: [{"time": 1797878208, "kind": "breaks", "n": 2, "rate": 44100}, {"time": 1797878209, "kind": "gaps", "n": 3, "rate": 44100}, {"time": 1797878406, "kind": "gaps", "n": 52, "rate": 44100}]
+19:40:07   VERDICT verified: Nowhere (flac 44100/16)  clicks during track 11
+19:40:11 PLAY #8 album 1$7$113 track 5/11: Why Won't You Make Up Your Mind?
+19:40:14   now: Tame Impala - Why Won't You Make Up Your Mind? [44100/0 -> tx 44100 S24_LE]
+19:40:14   INTEGRITY {'breaks': 4, 'gaps': 4} recent: [{"time": 1797878410, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797878411, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797878413, "kind": "gaps", "n": 3, "rate": 44100}]
+19:40:14   VERDICT incomplete: Little Bit Lost (None None/None) file not hashed in time clicks during track 0
+19:43:32   now: Tame Impala - Solitude is Bliss [44100/0 -> tx 44100 S24_LE]
+19:43:32   INTEGRITY {'gaps': 640} recent: [{"time": 1797878610, "kind": "gaps", "n": 32, "rate": 44100}, {"time": 1797878611, "kind": "gaps", "n": 608, "rate": 44100}]
+19:43:32   VERDICT verified: Why Won't You Make Up Your Mind? (flac 44100/16)  clicks during track 64
+19:43:34 PLAY #9 album 1$7$90 track 10/13: Hollow Hero
+19:43:37   now: Le Prince Miiaou - Hollow Hero [44100/0 -> tx 44100 S24_LE]
+19:43:37   INTEGRITY {'breaks': 4, 'gaps': 252} recent: [{"time": 1797878612, "kind": "gaps", "n": 22, "rate": 44100}, {"time": 1797878614, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797878615, "kind": "gaps", "n": 230, "rate": 44100}]
+19:43:37   VERDICT incomplete: Solitude is Bliss (None None/None) file not hashed in time clicks during track 0
+19:47:32 PLAY #10 album 1$7$128 track 1/13: Invaders Must Die
+19:47:35   now: The Prodigy - Invaders Must Die [44100/0 -> tx 44100 S24_LE]
+19:47:35   INTEGRITY {'breaks': 4, 'gaps': 4} recent: [{"time": 1797878851, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797878852, "kind": "breaks", "n": 2, "rate": 44100}, {"time": 1797878853, "kind": "gaps", "n": 3, "rate": 44100}]
+19:47:35   VERDICT incomplete: Down in the well (None None/None) file not hashed in time clicks during track 0
+19:52:28   now: The Prodigy - Piranha [44100/0 -> tx 44100 S24_LE]
+19:52:30 PLAY #11 album 1$7$134 track 13/25: Undercover Martyn
+19:52:34   now: Two Door Cinema Club - Undercover Martyn [44100/0 -> tx 44100 S24_LE]
+19:52:34   INTEGRITY {'breaks': 4, 'gaps': 2} recent: [{"time": 1797879148, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797879151, "kind": "breaks", "n": 2, "rate": 44100}, {"time": 1797879152, "kind": "gaps", "n": 1, "rate": 44100}]
+19:52:34   VERDICT incomplete: Piranha (None None/None) file not hashed in time clicks during track 1404
+19:55:37   now: Two Door Cinema Club - Do You Want It All? [44100/0 -> tx 44100 S24_LE]
+19:55:39 PLAY #12 album 1$7$B3 track 16/18: Embers
+19:55:42   now: Max Richter - Embers [44100/0 -> tx 44100 S24_LE]
+19:55:42   INTEGRITY {'breaks': 4, 'gaps': 2} recent: [{"time": 1797879337, "kind": "gaps", "n": 1, "rate": null}, {"time": 1797879340, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797879340, "kind": "gaps", "n": 1, "rate": null}]
+19:55:42   VERDICT incomplete: Do You Want It All? (None None/None) file not hashed in time clicks during track 91
+19:55:44   VERDICT incomplete: Undercover Martyn (flac 44100/16) skipped, stopped or seeked clicks during track 0
+19:59:20 PLAY #13 album 1$7$58 track 1/1: Disk1
+19:59:23   now: David Bowie - Disk1 [44100/0 -> tx 44100 S24_LE]
+19:59:23   INTEGRITY {'breaks': 4, 'gaps': 8} recent: [{"time": 1797879560, "kind": "gaps", "n": 5, "rate": 44100}, {"time": 1797879561, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797879562, "kind": "gaps", "n": 2, "rate": 44100}]
+20:02:40   INTEGRITY {'gaps': 1349} recent: [{"time": 1797879561, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797879562, "kind": "gaps", "n": 2, "rate": 44100}, {"time": 1797879760, "kind": "gaps", "n": 1349, "rate": 44100}]
+20:02:42   INTEGRITY {'gaps': 38} recent: [{"time": 1797879562, "kind": "gaps", "n": 2, "rate": 44100}, {"time": 1797879760, "kind": "gaps", "n": 1349, "rate": 44100}, {"time": 1797879761, "kind": "gaps", "n": 38, "rate": 44100}]
+20:07:52   INTEGRITY {'gaps': 61} recent: [{"time": 1797879760, "kind": "gaps", "n": 1349, "rate": 44100}, {"time": 1797879761, "kind": "gaps", "n": 38, "rate": 44100}, {"time": 1797880071, "kind": "gaps", "n": 61, "rate": 44100}]
+20:11:58   INTEGRITY {'gaps': 1} recent: [{"time": 1797879761, "kind": "gaps", "n": 38, "rate": 44100}, {"time": 1797880071, "kind": "gaps", "n": 61, "rate": 44100}, {"time": 1797880318, "kind": "gaps", "n": 1, "rate": 44100}]
+20:24:18   INTEGRITY {'gaps': 1317} recent: [{"time": 1797880318, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797881057, "kind": "gaps", "n": 284, "rate": 44100}, {"time": 1797881058, "kind": "gaps", "n": 1033, "rate": 44100}]
+20:36:52   INTEGRITY {'gaps': 2} recent: [{"time": 1797881810, "kind": "gaps", "n": 2, "rate": 44100}]
+20:36:56   INTEGRITY {'gaps': 1} recent: [{"time": 1797881810, "kind": "gaps", "n": 2, "rate": 44100}, {"time": 1797881814, "kind": "gaps", "n": 1, "rate": 44100}]
+20:40:28   INTEGRITY {'gaps': 2} recent: [{"time": 1797881810, "kind": "gaps", "n": 2, "rate": 44100}, {"time": 1797881814, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797882027, "kind": "gaps", "n": 2, "rate": 44100}]
+20:40:30   INTEGRITY {'gaps': 153} recent: [{"time": 1797881814, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797882027, "kind": "gaps", "n": 2, "rate": 44100}, {"time": 1797882028, "kind": "gaps", "n": 153, "rate": 44100}]
+20:44:08   INTEGRITY {'gaps': 1} recent: [{"time": 1797882027, "kind": "gaps", "n": 2, "rate": 44100}, {"time": 1797882028, "kind": "gaps", "n": 153, "rate": 44100}, {"time": 1797882247, "kind": "gaps", "n": 1, "rate": 44100}]
+20:48:30   INTEGRITY {'gaps': 79} recent: [{"time": 1797882028, "kind": "gaps", "n": 153, "rate": 44100}, {"time": 1797882247, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797882509, "kind": "gaps", "n": 79, "rate": 44100}]
+20:48:32   INTEGRITY {'breaks': 1} recent: [{"time": 1797882247, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797882509, "kind": "gaps", "n": 79, "rate": 44100}, {"time": 1797882511, "kind": "breaks", "n": 1, "rate": 44100}]
+20:48:35 PLAY #14 album 1$7$F8 track 7/11: Mílanó
+20:48:38   now: Sigur Rós - Mílanó [44100/0 -> tx 44100 S24_LE]
+20:48:38   INTEGRITY {'breaks': 1, 'gaps': 5} recent: [{"time": 1797882515, "kind": "breaks", "n": 1, "rate": 44100}, {"time": 1797882515, "kind": "gaps", "n": 4, "rate": 44100}, {"time": 1797882518, "kind": "gaps", "n": 1, "rate": 44100}]
+20:48:40   VERDICT mismatch: Disk1 (flac 44100/16) the output differs from the file clicks during track 67
+20:58:37   INTEGRITY {'gaps': 1} recent: [{"time": 1797882515, "kind": "gaps", "n": 4, "rate": 44100}, {"time": 1797882518, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797883116, "kind": "gaps", "n": 1, "rate": 44100}]
+20:58:39   INTEGRITY {'gaps': 1} recent: [{"time": 1797882518, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797883116, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797883117, "kind": "gaps", "n": 1, "rate": 44100}]
+20:58:41   INTEGRITY {'gaps': 7} recent: [{"time": 1797883117, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797883119, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797883120, "kind": "gaps", "n": 6, "rate": 44100}]
+20:58:43   INTEGRITY {'gaps': 111} recent: [{"time": 1797883120, "kind": "gaps", "n": 6, "rate": 44100}, {"time": 1797883122, "kind": "gaps", "n": 23, "rate": 44100}, {"time": 1797883123, "kind": "gaps", "n": 88, "rate": 44100}]
+20:58:45   INTEGRITY {'gaps': 13} recent: [{"time": 1797883123, "kind": "gaps", "n": 88, "rate": 44100}, {"time": 1797883124, "kind": "gaps", "n": 12, "rate": 44100}, {"time": 1797883125, "kind": "gaps", "n": 1, "rate": 44100}]
+20:59:01   now: Sigur Rós - Gong [44100/0 -> tx 44100 S24_LE]
+20:59:01   INTEGRITY {'breaks': 1} recent: [{"time": 1797883124, "kind": "gaps", "n": 12, "rate": 44100}, {"time": 1797883125, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797883141, "kind": "breaks", "n": 1, "rate": 44100}]
+20:59:01   VERDICT verified: Mílanó (flac 44100/16)  clicks during track 21
+20:59:03 PLAY #15 album 1$7$CE track 4/10: Jules and Jim
+20:59:06   now: Nada Surf - Jules and Jim [44100/0 -> tx 44100 S24_LE]
+20:59:06   INTEGRITY {'breaks': 3, 'gaps': 62} recent: [{"time": 1797883142, "kind": "gaps", "n": 1, "rate": 44100}, {"time": 1797883144, "kind": "breaks", "n": 2, "rate": null}, {"time": 1797883145, "kind": "gaps", "n": 61, "rate": 44100}]
+20:59:06   VERDICT incomplete: Gong (None None/None) file not hashed in time clicks during track 0
+21:03:29   now: Nada Surf - The Moon Is Calling [44100/0 -> tx 44100 S24_LE]
+21:03:29   INTEGRITY {'breaks': 2, 'gaps': 2362} recent: [{"time": 1797883408, "kind": "gaps", "n": 1438, "rate": 44100}, {"time": 1797883409, "kind": "breaks", "n": 2, "rate": 44100}, {"time": 1797883409, "kind": "gaps", "n": 924, "rate": 44100}]
+21:03:29   VERDICT verified: Jules and Jim (flac 44100/16)  clicks during track 0
+21:03:31 PLAY #16 album 1$7$71 track 11/12: The Dumbing Down Of Love
+21:03:35   now: Frou Frou - The Dumbing Down Of Love  [44100/0 -> tx 44100 S24_LE]
+21:03:35   INTEGRITY {'breaks': 2, 'gaps': 248} recent: [{"time": 1797883410, "kind": "gaps", "n": 203, "rate": 44100}, {"time": 1797883412, "kind": "breaks", "n": 2, "rate": 44100}, {"time": 1797883413, "kind": "gaps", "n": 45, "rate": 44100}]
+21:03:35   VERDICT incomplete: The Moon Is Calling (None None/None) file not hashed in time clicks during track 0
+21:08:14   INTEGRITY {'gaps': 220} recent: [{"time": 1797883412, "kind": "breaks", "n": 2, "rate": 44100}, {"time": 1797883413, "kind": "gaps", "n": 45, "rate": 44100}, {"time": 1797883694, "kind": "gaps", "n": 220, "rate": 44100}]
+21:08:14   VERDICT verified: The Dumbing Down Of Love  (flac 44100/16)  clicks during track 0
+21:08:30   now: Frou Frou - Old Piano [44100/0 -> tx 44100 S24_LE]
+21:08:30   INTEGRITY {'breaks': 2} recent: [{"time": 1797883413, "kind": "gaps", "n": 45, "rate": 44100}, {"time": 1797883694, "kind": "gaps", "n": 220, "rate": 44100}, {"time": 1797883709, "kind": "breaks", "n": 2, "rate": 44100}]
+21:08:32 PLAY #17 album 1$7$9C track 6/8: Four Sticks
+21:08:35   now: Led Zeppelin - Four Sticks [96000/0 -> tx 96000 S24_LE]
+21:08:35   INTEGRITY {'breaks': 2, 'gaps': 5} recent: [{"time": 1797883712, "kind": "breaks", "n": 1, "rate": 44100}, {"time": 1797883713, "kind": "breaks", "n": 1, "rate": 96000}, {"time": 1797883713, "kind": "gaps", "n": 1, "rate": 96000}]
+21:08:35   VERDICT incomplete: Old Piano (None None/None) file not hashed in time clicks during track 0
+21:10:15 END: 17 picks, 0 failed plays, 24 natural transitions, integrity delta {'breaks': 61, 'gaps': 7679, 'clicks': 2324, 'locks': 0, 'parity': 0}, verdicts {'incomplete': 14, 'mismatch': 2, 'verified': 10}

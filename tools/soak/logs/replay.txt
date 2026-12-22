@@ -1,0 +1,4 @@
+21:10:42 PLAY Little blue mailbox 0:04:09 44100 audio/x-flac
+21:14:54 VERDICT verified  {"format": "flac", "rate": 44100, "bits": 16, "md5": "ok"} integrity delta {'breaks': 3, 'gaps': 53, 'clicks': 23, 'locks': 0, 'parity': 0}
+21:15:00 PLAY Disk1 0:49:09 44100 audio/x-flac
+22:04:09 VERDICT verified  {"format": "flac", "rate": 44100, "bits": 16, "md5": "ok"} integrity delta {'breaks': 1, 'gaps': 3006, 'clicks': 67, 'locks': 0, 'parity': 0}

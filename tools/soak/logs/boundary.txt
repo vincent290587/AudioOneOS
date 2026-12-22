@@ -1,0 +1,6 @@
+00:10:04 #1 'Outer' (0:01:12) end+1.41s -> play '08Leavin' This Mornin'' (44100 0:02:01)
+00:12:07    -> verified  
+00:13:26 #2 'Train to Pluton' (0:01:15) end+1.44s -> play 'Vigipirate' (44100 0:02:14)
+00:15:52    -> mismatch the output differs from the file {"title": "Vigipirate", "state": "mismatch", "reason": "the output differs from the file", "source": {"format": "flac", "rate": 44100, "bits": 16, "md5": "ok"}}
+00:15:52 STOP on mismatch for analysis
+00:15:52 END 2 boundary plays {'verified': 1, 'mismatch': 1}

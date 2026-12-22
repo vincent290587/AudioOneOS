@@ -1,0 +1,7 @@
+23:56:12 #1 'Instrumental II' (0:01:36) end+0.70s -> play '19San Francisco Blues' (44100 0:01:50)
+23:58:13    -> mismatch the output differs from the file {"title": "19San Francisco Blues", "state": "mismatch", "reason": "the output differs from the file", "source": {"format": "flac", "rate": 44100, "bits": 16, "md5": "ok"}}
+23:59:22 #2 'Garden Of England â Interlude' (0:01:07) end+1.15s -> play 'Six Shooter' (44100 0:01:19)
+00:00:44    -> incomplete skipped, stopped or seeked {"title": "Six Shooter", "state": "incomplete", "reason": "skipped, stopped or seeked", "source": {"format": "flac", "rate": 44100, "bits": 16, "md5": "ok"}}
+00:02:14 #3 'Housing (in)' (0:01:30) end-1.11s -> play 'Always On My Own' (44100 0:02:23)
+00:04:38    -> verified  
+00:06:13 #4 'Infinite ♡ Without Fulfillment' (0:01:34) end-0.82s -> play 'Sink Ships' (44100 0:02:23)
