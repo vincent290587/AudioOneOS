@@ -133,7 +133,8 @@ SSH_OPTS = ["-o", "BatchMode=yes", "-o", "HostKeyAlias=192.168.1.47"]
 
 class Board:
     def __init__(self, host):
-        self.host = host
+        # by address: gmrender's libupnp drops requests whose Host header is a name
+        self.host = host = socket.gethostbyname(host)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect((host, 9))
             self.me = s.getsockname()[0]
