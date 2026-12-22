@@ -161,3 +161,13 @@ Permanent: kernel patch 0008 (`.info` without SNDRV_PCM_INFO_PAUSE). fix=8
 set live on the board until the 0008 build is installed. Still to check
 with 0008: user pause/resume from a phone (should resume, <= 200 ms
 skip), the end-of-track race / boundary test (the splice), the soak.
+
+### Kernel 0008 installed (slot A, 2026-12-22 12:09)
+
+- Burst hunt, runtime switch 0 (the fix is now in the driver): 150/150, no
+  stall (`logs/ab-0008.txt`; before 0008 the same stalled at round 3).
+- UPnP Pause / Play on the main gmrender: paused = PCM PREPARED (dropped),
+  resumed RUNNING; two quick pause/play pairs fine. Wire trace: paused at
+  Y 3.550 s, resumed at Y 3.749 s: **~0.2 s skipped** (the dropped ALSA
+  buffer), after a 2 ms fragment and the TX preroll's 200 ms of silence.
+  gmrender's RelTime after resume reads ~2 s ahead (display only).
