@@ -19,11 +19,10 @@ started it again: now and then its first milliseconds came out twice, or an
 error of the stream being torn down stopped the player.
 
 Also lock what the UPnP threads and the main loop share: the player's
-start/stop/retry, the song's metadata and the transport's variables.
+start/stop/retry and the song's metadata.
 ---
  src/output_gstreamer.c | 133 ++++++++++++++++++++++++++++++++++-------
- src/upnp_transport.c   |   2 +-
- 2 files changed, 113 insertions(+), 22 deletions(-)
+ 1 file changed, 112 insertions(+), 21 deletions(-)
 
 diff --git a/src/output_gstreamer.c b/src/output_gstreamer.c
 index b89b4d1..b9b6d25 100644
@@ -266,21 +265,6 @@ index b89b4d1..b9b6d25 100644
  		if (play_trans_callback_) {
  			// TODO(hzeller): can we figure out when we _actually_
  			// start playing this ? there are probably a couple
-diff --git a/src/upnp_transport.c b/src/upnp_transport.c
-index 558ff5e..73a4077 100644
---- a/src/upnp_transport.c
-+++ b/src/upnp_transport.c
-@@ -539,9 +539,9 @@ static void update_meta_from_stream(const struct SongMetaData *meta) {
- 	if (meta->title == NULL || strlen(meta->title) == 0) {
- 		return;
- 	}
-+	service_lock();	// get_var() points into what a new URI frees
- 	const char *original_xml = get_var(TRANSPORT_VAR_AV_URI_META);
- 	char *didl = SongMetaData_to_DIDL(meta, original_xml);
--	service_lock();
- 	replace_var(TRANSPORT_VAR_AV_URI_META, didl);
- 	replace_var(TRANSPORT_VAR_CUR_TRACK_META, didl);
- 	service_unlock();
 -- 
 2.43.0
 
