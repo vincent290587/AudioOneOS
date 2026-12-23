@@ -407,6 +407,16 @@ def gapless_soak(b, rounds=9):
     return f"{rounds} rate changes, nothing lost"
 
 
+def gapless_chain(b):
+    """Many rate changes in one go: a clock a little off at each one used to
+    add up, until the end of a track was cut (and, one time in 50, the clock
+    jumped and the start of the next track was dropped)."""
+    rates = ((44100, 16), (96000, 24), (192000, 24))
+    play_exact(b, [tone(40 + i % 5, 1.8 + i % 5 * .013, *rates[k])
+                   for i, k in enumerate((2, 1, 2, 1, 0, 1) * 4)])
+    return "24 tracks, 23 rate changes, nothing lost"
+
+
 def perfect_dop(b):
     s = Sig("check-dop64", signals.dop(8), 176400, 24, "wav")
     m = play_exact(b, [s])[0]
@@ -711,6 +721,7 @@ GROUPS = {
                 ("gapless 44.1/16 -> 96/24", exact((44100, 16), (96000, 24))),
                 ("gapless 96/24 -> 192/24", exact((96000, 24), (192000, 24))),
                 ("gapless, 9 short pairs", gapless_soak),
+                ("gapless, a chain of 24", gapless_chain),
                 ("DoP", perfect_dop), ("channel status after a pause", perfect_resume)],
     "journeys": [("click to sound and screen", journey_click), ("controls", journey_controls)],
     "stress": [("impatient clicks", stress_clicks(15)), ("end-of-track race", stress_race),
@@ -809,6 +820,7 @@ def soak(run, hours):
             run.one("stress", "end-of-track race", stress_race)
             run.one("stress", "second choice", stress_choice)
             run.one("stress", "track after track", stress_album)
+            run.one("perfect", "gapless, a chain of 24", gapless_chain)
             for name, fn in GROUPS["health"][:1] + GROUPS["health"][4:5]:
                 run.one("health", name, fn)
         run.one("soak", "library track", library)

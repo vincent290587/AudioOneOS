@@ -1,0 +1,106 @@
+From: AudioOne
+Subject: [PATCH] audiobasesink: hold the clock during a format change
+
+A gapless switch to another rate closes the device and opens it again. A
+thread asking for the time in between got a position without the device's
+delay (0 once closed): the clock jumped ahead by up to a whole buffer, its
+restart kept that offset, and the start of the next stream was dropped as
+late (0.2 s, about once in 80 changes; tests/board/check.py, "gapless").
+
+Give no position from the release of the ringbuffer until the clock has
+been reset; GstAudioClock then repeats its last time. Also in 1.28.10.
+
+Upstream-Status: Pending
+---
+--- a/gst-libs/gst/audio/gstaudiobasesink.c
++++ b/gst-libs/gst/audio/gstaudiobasesink.c
+@@ -58,6 +58,10 @@
+   GstClockTime eos_time;
+   /* the format changed after a drain: see gst_audio_base_sink_render */
+   gboolean caps_drained;
++  /* the ringbuffer is being released and acquired again in a new format: its
++   * position means nothing, see gst_audio_base_sink_get_time */
++  GMutex position_lock;
++  gboolean position_invalid;
+ 
+   /* number of microseconds we allow clock slaving to drift
+    * before resyncing */
+@@ -287,6 +291,7 @@
+   audiobasesink->buffer_time = DEFAULT_BUFFER_TIME;
+   audiobasesink->latency_time = DEFAULT_LATENCY_TIME;
+   audiobasesink->priv->slave_method = DEFAULT_SLAVE_METHOD;
++  g_mutex_init (&audiobasesink->priv->position_lock);
+   audiobasesink->priv->drift_tolerance = DEFAULT_DRIFT_TOLERANCE;
+   audiobasesink->priv->alignment_threshold = DEFAULT_ALIGNMENT_THRESHOLD;
+   audiobasesink->priv->discont_wait = DEFAULT_DISCONT_WAIT;
+@@ -526,12 +531,22 @@
+   if ((rate = ringbuffer->spec.info.rate) == 0)
+     return GST_CLOCK_TIME_NONE;
+ 
++  /* Not while the format changes: once the device is closed its delay is 0,
++   * and the samples dropped from it would count as played. The clock would
++   * jump ahead, and the start of the next stream be dropped as late. */
++  g_mutex_lock (&sink->priv->position_lock);
++  if (sink->priv->position_invalid) {
++    g_mutex_unlock (&sink->priv->position_lock);
++    return GST_CLOCK_TIME_NONE; /* the clock stands still */
++  }
++
+   /* our processed samples are always increasing */
+   raw = samples = gst_audio_ring_buffer_samples_done (ringbuffer);
+ 
+   /* the number of samples not yet processed, this is still queued in the
+    * device (not played for playback). */
+   delay = gst_audio_ring_buffer_delay (ringbuffer);
++  g_mutex_unlock (&sink->priv->position_lock);
+ 
+   if (G_LIKELY (samples >= delay))
+     samples -= delay;
+@@ -905,6 +920,15 @@
+   }
+ }
+ 
++static void
++gst_audio_base_sink_set_position_invalid (GstAudioBaseSink * sink,
++    gboolean invalid)
++{
++  g_mutex_lock (&sink->priv->position_lock);
++  sink->priv->position_invalid = invalid;
++  g_mutex_unlock (&sink->priv->position_lock);
++}
++
+ static gboolean
+ gst_audio_base_sink_setcaps (GstBaseSink * bsink, GstCaps * caps)
+ {
+@@ -945,6 +969,7 @@
+   GST_DEBUG_OBJECT (sink, "time was %" GST_TIME_FORMAT, GST_TIME_ARGS (now));
+ 
+   /* release old ringbuffer */
++  gst_audio_base_sink_set_position_invalid (sink, TRUE);
+   gst_audio_ring_buffer_pause (sink->ringbuffer);
+   gst_audio_ring_buffer_activate (sink->ringbuffer, FALSE);
+   gst_audio_ring_buffer_release (sink->ringbuffer);
+@@ -968,6 +993,7 @@
+    * restart from zero */
+   if (gst_audio_base_sink_is_self_provided_clock (sink))
+     gst_audio_clock_reset (GST_AUDIO_CLOCK (sink->provided_clock), 0);
++  gst_audio_base_sink_set_position_invalid (sink, FALSE);
+ 
+   /* We need to resync since the ringbuffer restarted */
+   gst_audio_base_sink_reset_sync (sink);
+@@ -1003,6 +1029,7 @@
+   /* ERRORS */
+ parse_error:
+   {
++    gst_audio_base_sink_set_position_invalid (sink, FALSE);
+     GST_DEBUG_OBJECT (sink, "could not parse caps");
+     GST_ELEMENT_ERROR (sink, STREAM, FORMAT,
+         (NULL), ("cannot parse audio format."));
+@@ -1010,6 +1037,7 @@
+   }
+ acquire_error:
+   {
++    gst_audio_base_sink_set_position_invalid (sink, FALSE);
+     GST_DEBUG_OBJECT (sink, "could not acquire ringbuffer");
+     return FALSE;
+   }
