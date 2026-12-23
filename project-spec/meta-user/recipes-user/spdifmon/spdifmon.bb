@@ -2,7 +2,7 @@ SUMMARY = "S/PDIF output monitor and bit-perfect check"
 DESCRIPTION = "Reads audio_fpga's spdif_mon block (measured rate, effective \
 bit depth, peaks, DoP, a hash of every sample on the wire) and checks UPnP \
 tracks against their FLAC/WAV files (pcmhash)."
-PR = "r1"
+PR = "r2"
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 

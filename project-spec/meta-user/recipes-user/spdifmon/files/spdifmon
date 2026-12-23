@@ -86,7 +86,8 @@ AVT = "urn:schemas-upnp-org:service:AVTransport:1"
 RATES = (32000, 44100, 48000, 88200, 96000, 176400, 192000)
 VERIFY_MIME = ("audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav",
                "audio/wave", "audio/vnd.wave")
-SNAP_S = 0.1            # snapshot period (a gap between tracks must hold one)
+SNAP_S = 0.05           # snapshot period: the silence before a track must hold
+                        # two, and after a quick skip it is the 0.2 s preroll
 RUN_DIR = "/run/spdifmon"
 CAP_DIR = RUN_DIR + "/captures"
 CAP_REQ = RUN_DIR + "/capture-on"
@@ -477,7 +478,7 @@ class Verifier:
             elif not tr.targets:
                 tr.state, tr.reason = "incomplete", "no silence before the track"
             elif tr.advanced and not any(
-                    a[2] == b[2] for a, b in zip(snaps, snaps[1:])
+                    a[2] == b[2] for a, b in zip(snaps, snaps[2:])
                     if tr.ended - 2.5 <= a[0] <= tr.ended + 1.5):
                 # gapless: the sum was never seen at rest at the track's end
                 tr.state, tr.reason = "incomplete", "no silence after the track"
@@ -490,6 +491,27 @@ class Verifier:
         with self.lock:
             return {"track": self.track.info() if self.track else None,
                     "last": self.last}
+
+
+class Poller:
+    """Runs Verifier.poll beside the sampling: gmrender can take 0.6 s to
+    answer while it switches tracks, and a silence of 0.2 s missed meanwhile
+    made the next track a false mismatch (2026-12-23)."""
+
+    def __init__(self, ver):
+        self.ver, self.thread = ver, None
+
+    def tick(self, hist):
+        if self.thread and self.thread.is_alive():
+            return                       # the player is slow: next second
+        self.thread = threading.Thread(target=self.run, args=(list(hist),), daemon=True)
+        self.thread.start()
+
+    def run(self, hist):
+        try:
+            self.ver.poll(hist)
+        except Exception as e:           # never let a bad reply kill it
+            log.warning("verify: %s", e)
 
 
 # ------------------------------------------------------------- daemon ---
@@ -758,6 +780,7 @@ def daemon():
     snaps = collections.deque(maxlen=int(6 / SNAP_S))       # full, 6 s
     hist = collections.deque(maxlen=int(1800 / SNAP_S))     # (t, sum, count), 30 min
     ver = Verifier(UPNP)
+    poller = Poller(ver)
     next_sec = 0.0
     while running[0]:
         if os.path.exists(TRACE_LOCK):
@@ -797,10 +820,7 @@ def daemon():
         now = time.monotonic()
         if now >= next_sec:
             next_sec = now + 1.0
-            try:
-                ver.poll(list(hist))
-            except Exception as e:          # never let a bad reply kill it
-                log.warning("verify: %s", e)
+            poller.tick(hist)
             d = summary(mon, snaps)
             d.update(ver.info())
             if mon.version >= 2:

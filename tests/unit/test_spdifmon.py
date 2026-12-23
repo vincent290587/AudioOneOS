@@ -49,7 +49,7 @@ class Track:
 
 
 class VerifierTest(unittest.TestCase):
-    def run_sim(self, tracks, renderer, until, polls=1.0):
+    def run_sim(self, tracks, renderer, until, polls=1.0, unseen=lambda t: False):
         """renderer(t) -> (state, uri, pos, dur) as gmrender reports it."""
         m = common.load("spdifmon")
         clock = m.time = common.Clock(time, 0.0)
@@ -73,7 +73,8 @@ class VerifierTest(unittest.TestCase):
         for i in range(int(until * 10)):
             clock.t = i / 10
             parts = [t.at(clock.t) for t in tracks]
-            hist.append((clock.t, sum(p[0] for p in parts) & M64, sum(p[1] for p in parts)))
+            if not unseen(clock.t):
+                hist.append((clock.t, sum(p[0] for p in parts) & M64, sum(p[1] for p in parts)))
             if i % int(polls * 10) == 3:
                 v.poll(list(hist))
                 LateThread.run_all()
@@ -180,6 +181,43 @@ class VerifierTest(unittest.TestCase):
         a.at = lambda t, at=a.at: at(min(t, 19.5))
         got = self.run_sim([a, b], self.play(a, b), 60)
         self.assertEqual(sorted(got), [("a", "incomplete"), ("b", "verified")])
+
+
+    def quick_skip(self, **kw):
+        """20 ms of x still come out under y's title, then 0.25 s of silence."""
+        x, y = Track("x", 5, 0.02), Track("y", 5.27, 20)
+        return self.run_sim([x, y], self.play(y), 50, **kw)
+
+    def test_quick_skip_is_verified(self):
+        self.assertEqual(self.quick_skip(), [("y", "verified")])
+
+    def test_silence_not_sampled_is_why(self):
+        """The false mismatch of 2026-12-23, and the reason for Poller."""
+        self.assertEqual(self.quick_skip(unseen=lambda t: 5.0 < t < 5.25), [("y", "mismatch")])
+
+
+class PollerTest(unittest.TestCase):
+    def test_a_slow_player_does_not_hold_up_the_sampling(self):
+        import threading
+        m = common.load("spdifmon")
+        m.log.disabled = True
+        go, calls = threading.Event(), []
+
+        class Slow:
+            def poll(self, hist):
+                calls.append(hist)
+                go.wait(5)
+                raise ValueError("a bad reply")
+        p = m.Poller(Slow())
+        t = time.monotonic()
+        p.tick([1])
+        p.tick([2])                      # the first is still waiting
+        self.assertLess(time.monotonic() - t, 1)
+        go.set()
+        p.thread.join(5)
+        p.tick([3])                      # survived the bad reply
+        p.thread.join(5)
+        self.assertEqual(calls, [[1], [3]])
 
 
 class DecodeTest(unittest.TestCase):
