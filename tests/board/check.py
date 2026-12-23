@@ -792,7 +792,7 @@ def soak(run, hours):
         a, items = album(b)
         short = [i for i in items if i["duration"][:4] in ("0:01", "0:02", "0:03", "0:04")]
         it = random.choice(short or items)
-        click(b, a, it)
+        snd, scr = click(b, a, it)
         h, m, s = (int(x) for x in it["duration"].split(":"))
         v = verdict(b, it["title"], h * 3600 + m * 60 + s + 60)
         # audiolib moves on to the album's next track a moment after the
@@ -808,7 +808,9 @@ def soak(run, hours):
             raise Skip(f"{it['title']}: {v.get('reason')}")
         if v["state"] != "verified":
             raise Fail(f"{it['id']} {it['title']}: {v['state']} ({v.get('reason')})")
-        return it["title"]
+        if snd is None or snd > CLICK_TO_SOUND or scr is None or scr > SCREEN:
+            raise Fail(f"{it['title']}: bit-perfect, but slow: sound {snd}, screen {scr} s")
+        return f"{it['title']}: sound {snd:.2f} s, screen {scr:.2f} s"
     hourly = 0
     while time.time() < end:
         if time.time() >= hourly:
