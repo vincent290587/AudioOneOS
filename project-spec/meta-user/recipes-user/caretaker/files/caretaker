@@ -25,6 +25,10 @@ panic comes back from RAM (ramoops) at the next boot.
   caretaker hold MINUTES   no restarts or reboots for a while (0: go on)
   caretaker selftest [NAME..]    kill and freeze each service (root)
   caretaker selftest panic       crash the kernel on purpose (root)
+  caretaker selftest reboot      a fault that a reboot repairs (root, 7 min)
+  caretaker selftest lasting     a fault that stays: reboots until the slot
+                           has no tries left (root, 30 min)...
+  caretaker selftest lasting-end     ...and its end
 """
 
 import collections
@@ -747,7 +751,11 @@ class Caretaker:
 
     # - checks -
     def fast(self):
-        return os.path.exists(REQ + "/fast")
+        """A selftest runs (one that was cut off counts for 30 minutes)."""
+        try:
+            return abs(time.time() - os.stat(REQ + "/fast").st_mtime) < 1800
+        except OSError:
+            return False
 
     def look_at_output(self):
         now, pos = time.monotonic(), output_position()
@@ -1064,10 +1072,48 @@ def request(name, text=""):
 
 # ------------------------------------------------------------- selftest ---
 
+BROKEN_CONF = "/data/etc/shairport-sync.conf"
+BROKEN = "// caretaker selftest: broken on purpose\ngeneral = {\n"
+
+
+def selftest_reboot(what):
+    """Faults that no restart repairs. The daemon does the rest at its normal
+    pace; what it did is in the report."""
+    svc = {s.name: s for s in services()}
+    if what == "reboot":                # the mount is gone after a reboot
+        s = svc["nqptp"]
+        ok, out = run(["mount", "--bind", "/bin/false", "/usr/bin/nqptp"], 5)
+        if not ok:
+            sys.exit("mount: " + out)
+    else:
+        s = svc["shairport-sync"]
+        ours = read(BROKEN_CONF) == BROKEN
+        if what == "lasting-end":
+            if not ours:
+                sys.exit("no lasting fault is set")
+            os.unlink(BROKEN_CONF)
+            print(s.restart()[1])
+            print("repaired; within 2 minutes the report says so")
+            return 0
+        if os.path.exists(BROKEN_CONF):
+            sys.exit(BROKEN_CONF + " exists already: not touched")
+        with open(BROKEN_CONF, "w") as f:
+            f.write(BROKEN)
+            f.flush()
+            os.fsync(f.fileno())
+    for p in s.processes():
+        os.kill(p, signal.SIGKILL)
+    print(f"{s.name} is broken now. 3 restarts will fail (6 minutes), then the box "
+          "reboots if nothing plays")
+    return 0
+
+
 def selftest(names):
     """Kill, then freeze each service; the daemon must bring it back."""
     if os.geteuid() != 0:
         sys.exit("selftest needs root")
+    if names in (["reboot"], ["lasting"], ["lasting-end"]):
+        return selftest_reboot(names[0])
     if names == ["panic"]:
         print("crashing the kernel; the box restarts by itself", flush=True)
         os.sync()

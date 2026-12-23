@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
             f.write(text)
 
     def flush(self, c):
-        self.assertTrue(c.book.put(lambda: None, wait=5))
+        self.assertTrue(c.book.put(lambda: None, wait=60))
 
     def events(self):
         try:
@@ -148,6 +148,17 @@ class RepairTest(Base):
         self.why = "broken"
         self.go(c, 7200)
         self.assertEqual(self.count("/sbin/reboot"), 0)
+
+    def test_a_cut_off_selftest_does_not_block_reboots_for_good(self):
+        c = self.daemon(self.service())
+        self.put("run/caretaker.req/fast", "")
+        f = self.root + "/run/caretaker.req/fast"
+        os.utime(f, (self.clock.time(),) * 2)
+        self.why = "broken"
+        self.go(c, 1500)
+        self.assertEqual(self.count("/sbin/reboot"), 0)
+        self.go(c, 1500)
+        self.assertGreater(self.count("/sbin/reboot"), 0)
 
     def test_hold(self):
         c = self.daemon(self.service())

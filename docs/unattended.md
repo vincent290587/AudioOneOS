@@ -53,3 +53,6 @@ While working on the box: `caretaker hold 60` (minutes) stops the repairs.
 `sudo caretaker selftest` kills, then freezes each service and waits for it
 to come back; `sudo caretaker selftest panic` crashes the kernel, after which
 the report must say "kernel crash" and have its last words.
+`selftest reboot` breaks a service until the next reboot, `selftest lasting`
+one until `selftest lasting-end`: the box must reboot once and be well, or
+reboot while the slot has tries and then stay up asking for attention.
