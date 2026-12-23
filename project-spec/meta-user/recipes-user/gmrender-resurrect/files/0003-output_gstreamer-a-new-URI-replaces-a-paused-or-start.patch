@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: AudioOne <audioone@localhost>
-Date: Tue, 22 Dec 2026 23:45:03 +0100
+Date: Wed, 23 Dec 2026 00:34:20 +0100
 Subject: [PATCH] output_gstreamer: a new URI replaces a paused or starting
  stream
 
@@ -8,31 +8,81 @@ SetAVTransportURI while a stream was still starting only stored the URI: the
 Play that follows does nothing (the transport is already PLAYING), so the
 old track played under the new title. While paused, Play resumed the old
 stream, again under the new title.
+
+A starting stream isn't torn down at once: aborting souphttpsrc while it
+sends its request can hang it for good (libsoup 3). The newest URI starts
+as soon as the pipeline is ready, before the old one is heard.
+
+Also lock what the UPnP threads and the main loop share: the player's
+start/stop/retry, the song's metadata and the transport's variables.
 ---
- src/output_gstreamer.c | 17 ++++++++++++++---
- 1 file changed, 14 insertions(+), 3 deletions(-)
+ src/output_gstreamer.c | 124 ++++++++++++++++++++++++++++++++++-------
+ src/upnp_transport.c   |   2 +-
+ 2 files changed, 104 insertions(+), 22 deletions(-)
 
 diff --git a/src/output_gstreamer.c b/src/output_gstreamer.c
-index b89b4d1..3eb3364 100644
+index b89b4d1..2e1fe29 100644
 --- a/src/output_gstreamer.c
 +++ b/src/output_gstreamer.c
-@@ -171,6 +171,11 @@ static gboolean eos_close(gpointer data) {
+@@ -151,6 +151,18 @@ static int sink_retries_ = 0;
+ #define EOS_CLOSE_MS 500
+ static guint eos_close_id_ = 0;
  
- static gboolean retry_sink(gpointer data);
- 
-+// Set when gsuri_ is newer than what the pipeline was given: the next play
-+// has to start it, also from PAUSED, where it would otherwise resume the
-+// old stream.
-+static int uri_changed_ = 0;
++// Guards the start, stop and switch of streams below: UPnP actions run in
++// libupnp's threads, retries and bus messages in the main loop. Never held
++// while calling play_trans_callback_, which takes the transport's lock (held
++// by the UPnP actions while they call us).
++static GMutex player_mutex_;
 +
- static GstState get_current_player_state() {
- 	GstState state = GST_STATE_PLAYING;
- 	GstState pending = GST_STATE_NULL;
-@@ -182,13 +187,14 @@ static int output_gstreamer_play(output_transition_cb_t callback) {
- 	play_trans_callback_ = callback;
++// Set when gsuri_ is newer than what the pipeline was given.
++static int uri_changed_ = 0;
++// The metadata belongs to an older URI. Cleared in the main loop, the only
++// thread that uses song_meta_.
++static gint song_meta_stale_ = 0;
++
+ static void cancel_sink_retry(void) {
+ 	if (sink_retry_id_) {
+ 		g_source_remove(sink_retry_id_);
+@@ -164,8 +176,12 @@ static void cancel_sink_retry(void) {
+ 
+ static gboolean eos_close(gpointer data) {
+ 	(void)data;
+-	eos_close_id_ = 0;
+-	gst_element_set_state(player_, GST_STATE_NULL);
++	g_mutex_lock(&player_mutex_);
++	if (eos_close_id_) {	// not cancelled while we waited for the lock
++		eos_close_id_ = 0;
++		gst_element_set_state(player_, GST_STATE_NULL);
++	}
++	g_mutex_unlock(&player_mutex_);
+ 	return FALSE;
+ }
+ 
+@@ -178,17 +194,32 @@ static GstState get_current_player_state() {
+ 	return state;
+ }
+ 
+-static int output_gstreamer_play(output_transition_cb_t callback) {
+-	play_trans_callback_ = callback;
++// Still between a set_state() and the state it asked for.
++static int is_starting(void) {
++	return gst_element_get_state(player_, NULL, NULL, 0) ==
++		GST_STATE_CHANGE_ASYNC;
++}
++
++static int play_locked(void) {
++	if (uri_changed_ && is_starting()) {
++		// Don't tear down a stream that is just starting: aborting
++		// souphttpsrc while it sends its request can hang it for good
++		// (libsoup 3). switch_if_changed() starts the new one as soon
++		// as this one is ready, before it is heard.
++		gst_element_set_state(player_, GST_STATE_PLAYING);
++		return 0;
++	}
  	cancel_sink_retry();
  	sink_retries_ = 0;
 -	if (get_current_player_state() != GST_STATE_PAUSED) {
++	// PAUSED with a new URI: start that, don't resume the old stream.
 +	if (uri_changed_ || get_current_player_state() != GST_STATE_PAUSED) {
  		if (gst_element_set_state(player_, GST_STATE_NULL) ==
  		    GST_STATE_CHANGE_FAILURE) {
@@ -44,32 +94,157 @@ index b89b4d1..3eb3364 100644
  	}
  	if (gst_element_set_state(player_, GST_STATE_PLAYING) ==
  	    GST_STATE_CHANGE_FAILURE) {
-@@ -250,11 +256,14 @@ static void output_gstreamer_set_uri(const char *uri,
+@@ -211,14 +242,34 @@ static int output_gstreamer_play(output_transition_cb_t callback) {
+ 	return 0;
+ }
+ 
++static int output_gstreamer_play(output_transition_cb_t callback) {
++	g_mutex_lock(&player_mutex_);
++	play_trans_callback_ = callback;
++	const int rc = play_locked();
++	g_mutex_unlock(&player_mutex_);
++	return rc;
++}
++
++// Main loop: the pipeline got a step further. If another URI was chosen while
++// it started, play that one now.
++static void switch_if_changed(void) {
++	g_mutex_lock(&player_mutex_);
++	if (uri_changed_ && gsuri_ != NULL &&
++	    GST_STATE_TARGET(player_) == GST_STATE_PLAYING) {
++		Log_info("gstreamer", "newer uri: switching to %s", gsuri_);
++		gst_element_set_state(player_, GST_STATE_NULL);
++		play_locked();
++	}
++	g_mutex_unlock(&player_mutex_);
++}
++
+ static int output_gstreamer_stop(void) {
++	g_mutex_lock(&player_mutex_);
+ 	cancel_sink_retry();
+-	if (gst_element_set_state(player_, GST_STATE_NULL) ==
+-	    GST_STATE_CHANGE_FAILURE) {
+-		return -1;
+-	} else {
+-		return 0;
+-	}
++	const int rc = gst_element_set_state(player_, GST_STATE_NULL) ==
++		GST_STATE_CHANGE_FAILURE ? -1 : 0;
++	g_mutex_unlock(&player_mutex_);
++	return rc;
+ }
+ 
+ static int output_gstreamer_pause(void) {
+@@ -248,14 +299,19 @@ static void output_gstreamer_set_next_uri(const char *uri) {
+ static void output_gstreamer_set_uri(const char *uri,
+ 				     output_update_meta_cb_t meta_cb) {
  	Log_info("gstreamer", "Set uri to '%s'", uri);
++	g_mutex_lock(&player_mutex_);
  	free(gsuri_);
  	gsuri_ = (uri && *uri) ? strdup(uri) : NULL;
 +	uri_changed_ = 1;
  	meta_update_callback_ = meta_cb;
- 	SongMetaData_clear(&song_meta_);
- 
+-	SongMetaData_clear(&song_meta_);
+-
 -	// If already playing, update the playbin's URI
 -	if (get_current_player_state() == GST_STATE_PLAYING)
+-		output_gstreamer_play(play_trans_callback_);
++	g_atomic_int_set(&song_meta_stale_, 1);
++
 +	// If already playing, update the playbin's URI. Also while it is still
 +	// starting (the target state, not the current one): the Play that
 +	// follows does nothing, as the transport is already PLAYING.
 +	if (GST_STATE_TARGET(player_) == GST_STATE_PLAYING)
- 		output_gstreamer_play(play_trans_callback_);
++		play_locked();
++	g_mutex_unlock(&player_mutex_);
  }
  
-@@ -319,6 +328,7 @@ static gboolean retry_sink(gpointer data) {
- 	sink_retry_id_ = 0;
- 	if (gsuri_ != NULL) {
- 		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
-+		uri_changed_ = 0;
- 		gst_element_set_state(player_, GST_STATE_PLAYING);
+ #if 0
+@@ -316,11 +372,18 @@ static void MetaModify_add_tag(const GstTagList *list, const gchar *tag,
+ 
+ static gboolean retry_sink(gpointer data) {
+ 	(void)data;
+-	sink_retry_id_ = 0;
+-	if (gsuri_ != NULL) {
+-		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
+-		gst_element_set_state(player_, GST_STATE_PLAYING);
++	g_mutex_lock(&player_mutex_);
++	if (sink_retry_id_) {	// not cancelled while we waited for the lock
++		sink_retry_id_ = 0;
++		if (gsuri_ != NULL) {
++			// "uri" can only be set below PAUSED
++			gst_element_set_state(player_, GST_STATE_NULL);
++			g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++			uri_changed_ = 0;
++			gst_element_set_state(player_, GST_STATE_PLAYING);
++		}
  	}
++	g_mutex_unlock(&player_mutex_);
  	return FALSE;
-@@ -583,6 +593,7 @@ static void prepare_next_stream(GstElement *obj, gpointer userdata) {
+ }
+ 
+@@ -354,9 +417,11 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 				play_trans_callback_(PLAY_STARTED_NEXT_STREAM);
+ 			}
+ 		} else {
++			g_mutex_lock(&player_mutex_);
+ 			cancel_sink_retry();
+ 			eos_close_id_ = g_timeout_add(EOS_CLOSE_MS, eos_close,
+ 						      NULL);
++			g_mutex_unlock(&player_mutex_);
+ 			if (play_trans_callback_) {
+ 				play_trans_callback_(PLAY_STOPPED);
+ 			}
+@@ -378,8 +443,13 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 		g_error_free(err);
+ 		g_free(debug);
+ 
++		g_mutex_lock(&player_mutex_);
++		// A newer URI waits for this start to end: it gets its try,
++		// whatever stopped this one.
++		const int newer = uri_changed_ && gsuri_ != NULL &&
++			GST_STATE_TARGET(player_) == GST_STATE_PLAYING;
+ 		gst_element_set_state(player_, GST_STATE_NULL);
+-		if (sink_error && gsuri_ != NULL &&
++		if ((sink_error || newer) && gsuri_ != NULL &&
+ 		    sink_retries_ < SINK_RETRIES) {
+ 			if (!sink_retry_id_) {
+ 				sink_retries_++;
+@@ -389,8 +459,10 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 				sink_retry_id_ = g_timeout_add(
+ 					SINK_RETRY_MS, retry_sink, NULL);
+ 			}
++			g_mutex_unlock(&player_mutex_);
+ 		} else {
+ 			cancel_sink_retry();
++			g_mutex_unlock(&player_mutex_);
+ 			if (play_trans_callback_) {
+ 				play_trans_callback_(PLAY_STOPPED);
+ 			}
+@@ -405,6 +477,11 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 		    newstate == GST_STATE_PLAYING) {
+ 			sink_retries_ = 0;
+ 		}
++		if (msgSrc == GST_OBJECT(player_) &&
++		    (newstate == GST_STATE_PAUSED ||
++		     newstate == GST_STATE_PLAYING)) {
++			switch_if_changed();
++		}
+ 		/*
+ 		g_print("GStreamer: %s: State change: '%s' -> '%s', "
+ 			"PENDING: '%s'\n", msgSrcName,
+@@ -419,6 +496,10 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 		GstTagList *tags = NULL;
+ 
+ 		if (meta_update_callback_ != NULL) {
++			if (g_atomic_int_compare_and_exchange(
++				    &song_meta_stale_, 1, 0)) {
++				SongMetaData_clear(&song_meta_);
++			}
+ 			gst_message_parse_tag(msg, &tags);
+ 			/*g_print("GStreamer: Got tags from element %s\n",
+ 				GST_OBJECT_NAME (msg->src));
+@@ -583,6 +664,7 @@ static void prepare_next_stream(GstElement *obj, gpointer userdata) {
  	gs_next_uri_ = NULL;
  	if (gsuri_ != NULL) {
  		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
@@ -77,6 +252,21 @@ index b89b4d1..3eb3364 100644
  		if (play_trans_callback_) {
  			// TODO(hzeller): can we figure out when we _actually_
  			// start playing this ? there are probably a couple
+diff --git a/src/upnp_transport.c b/src/upnp_transport.c
+index 558ff5e..73a4077 100644
+--- a/src/upnp_transport.c
++++ b/src/upnp_transport.c
+@@ -539,9 +539,9 @@ static void update_meta_from_stream(const struct SongMetaData *meta) {
+ 	if (meta->title == NULL || strlen(meta->title) == 0) {
+ 		return;
+ 	}
++	service_lock();	// get_var() points into what a new URI frees
+ 	const char *original_xml = get_var(TRANSPORT_VAR_AV_URI_META);
+ 	char *didl = SongMetaData_to_DIDL(meta, original_xml);
+-	service_lock();
+ 	replace_var(TRANSPORT_VAR_AV_URI_META, didl);
+ 	replace_var(TRANSPORT_VAR_CUR_TRACK_META, didl);
+ 	service_unlock();
 -- 
 2.43.0
 
