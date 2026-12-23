@@ -176,6 +176,19 @@ class RepairTest(Base):
         self.go(c, 120)
         self.assertFalse(os.path.exists(self.root + "/data/rauc/pending"))
         self.assertEqual(self.count("/etc/init.d/audioone-mark-good", "start"), 1)
+        self.assertEqual(self.events()[-1]["kind"], "reboot helped")
+
+    def test_a_reboot_that_did_not_help_is_not_praised(self):
+        self.put("data/rauc/pending", '{"slot": "A", "service": "player"}')
+        c = self.daemon(self.service())
+        self.why = "still broken"
+        self.go(c, 200)
+        self.why = None                 # somebody repaired it
+        self.go(c, 200)
+        kinds = [e["kind"] for e in self.events()]
+        self.assertIn("repaired", kinds)
+        self.assertNotIn("reboot helped", kinds)
+        self.assertFalse(os.path.exists(self.root + "/data/rauc/pending"))
 
     def test_a_real_frozen_process_and_its_child_are_replaced(self):
         """Not simulated: a program stopped dead, whose init script can't

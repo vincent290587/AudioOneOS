@@ -849,7 +849,10 @@ class Caretaker:
             os.unlink(PENDING)
         except OSError:
             return
-        self.book.event("reboot helped", s.name)
+        if s.restarts:                  # it failed after the reboot as well
+            self.book.event("repaired", f"{s.name}: works again, but the reboot hadn't helped")
+        else:
+            self.book.event("reboot helped", s.name)
         if read("/run/audioone-mark-good").startswith("bad"):
             run(["/etc/init.d/audioone-mark-good", "start"], 10)
 
@@ -1025,7 +1028,7 @@ def events_since(t0):
     return out
 
 
-GOOD = ("boot", "start errors", "works again", "reboot helped", "caretaker", "hold")
+GOOD = ("boot", "start errors", "works again", "reboot helped", "repaired", "caretaker", "hold")
 
 
 def report(as_json=False):
