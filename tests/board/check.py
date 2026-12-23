@@ -758,8 +758,15 @@ def soak(run, hours):
         click(b, a, it)
         h, m, s = (int(x) for x in it["duration"].split(":"))
         v = verdict(b, it["title"], h * 3600 + m * 60 + s + 60)
-        # the queue moved on: that track is ours too
-        b.ours.add(b.field("GetMediaInfo", "CurrentURI"))
+        # audiolib moves on to the album's next track a moment after the
+        # verdict: that one is ours too, not somebody using the box
+        end = time.monotonic() + 6
+        while time.monotonic() < end:
+            u = b.field("GetMediaInfo", "CurrentURI")
+            if u and u not in b.ours:
+                b.ours.add(u)
+                break
+            time.sleep(0.3)
         if v["state"] == "n/a":
             raise Skip(f"{it['title']}: {v.get('reason')}")
         if v["state"] != "verified":
