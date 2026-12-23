@@ -703,7 +703,11 @@ class Caretaker:
             cause = boot_cause(prev, reset, any("dmesg" in d for d in dumps))
             kw = {}
             if prev and not prev.get("end") and prev.get("alive"):
-                kw["last_sign_of_life"] = prev["alive"]
+                # the hourly note, or an event since then; not one of this boot
+                start = time.time() - float((read("/proc/uptime").split() or [0])[0])
+                kw["last_sign_of_life"] = max(
+                    [prev["alive"]] + [int(e["t"]) for e in events_since(prev["alive"])
+                                       if e.get("t") and e["t"] < start])
             self.book.event("boot", f"{cause}, slot {slot() or '-'}",
                             tries_left=tries_left(slot()) if slot() else None,
                             version=version(), reset=reset, **kw)

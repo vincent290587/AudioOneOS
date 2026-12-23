@@ -215,12 +215,16 @@ class LogbookTest(Base):
         os.makedirs(self.root + "/data/log/caretaker")
         self.put("data/log/caretaker/state.json",
                  '{"boot": "boot0", "end": null, "alive": 1799990000, "reset": 4194304}')
+        self.put("data/log/caretaker/events.jsonl",
+                 '{"t": 1799995000, "kind": "restart", "text": "x"}\n'
+                 '{"t": null, "kind": "kernel error", "text": "clock not set"}\n'
+                 '{"t": 1800000700, "kind": "kernel error", "text": "of this boot"}\n')
         self.put("sys/fs/pstore/dmesg-ramoops-0", "Kernel panic - not syncing: hung_task")
         c = self.daemon()
         self.go(c, 10)
         e = self.events()[-1]
         self.assertIn("kernel crash", e["text"])
-        self.assertEqual(e["last_sign_of_life"], 1799990000)
+        self.assertEqual(e["last_sign_of_life"], 1799995000)    # the event, not the note
         d = self.root + "/data/log/caretaker/incidents/"
         self.assertIn("hung_task", gzip.open(d + os.listdir(d)[0], "rt").read())
         self.assertEqual(os.listdir(self.root + "/sys/fs/pstore"), [])
