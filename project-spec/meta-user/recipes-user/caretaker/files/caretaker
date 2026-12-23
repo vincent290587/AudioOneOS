@@ -317,11 +317,24 @@ def lan_ip():
     return m.group(1) if ok and m else None
 
 
-def listening(port):
-    want = f":{port:04X}"
-    return any(len(f) > 3 and f[1].endswith(want) and f[3] == "0A"
-               for t in ("/proc/net/tcp", "/proc/net/tcp6")
-               for f in map(str.split, read(t).splitlines()))
+class PortProbe:
+    """Something must listen on the port and take its callers: some left
+    waiting (the socket's receive queue) at two checks in a row is a hang.
+    Only looks, so an AirPlay sender's session isn't disturbed."""
+
+    def __init__(self, port, when=lambda: True):
+        self.port, self.when, self.waiting = f":{port:04X}", when, 0
+
+    def __call__(self):
+        if not self.when():
+            return None
+        q = [int(f[4].split(":")[1], 16) for t in ("/proc/net/tcp", "/proc/net/tcp6")
+             for f in map(str.split, read(t).splitlines())
+             if len(f) > 4 and f[1].endswith(self.port) and f[3] == "0A"]
+        before, self.waiting = self.waiting, sum(q)
+        if not q:
+            return "doesn't listen"
+        return "leaves its callers waiting" if before and self.waiting else None
 
 
 def output_position():
@@ -381,12 +394,6 @@ def probe_web():
     return None
 
 
-def probe_soloist():
-    if read("/run/soloist/state").strip() == "running" and not listening(8765):
-        return "Spotify's program doesn't listen"
-    return None
-
-
 class Service:
     def __init__(self, name, init=None, pidfile=None, exe=None, probe=None, fresh=None,
                  reboot=True, needs=None, kin=True):
@@ -422,8 +429,11 @@ class Service:
 
     def check(self):
         """None, or what is wrong."""
-        if not self.main_pids():
+        main = self.main_pids()
+        if not main:
             return "not running"
+        if any((stat_of(p) or " ")[0] in "Tt" for p in main):
+            return "frozen"
         return (self.fresh and self.fresh.why()) or (self.probe and self.probe())
 
     def processes(self, st=None):
@@ -465,11 +475,11 @@ def services():
         Service("audiolib", pidfile=r("audiolib"), probe=probe_web),
         Service("nowplaying", pidfile=r("nowplaying"), needs="/sys/class/graphics/fb0",
                 fresh=Fresh("/run/nowplaying.json", 25)),
-        Service("shairport-sync", pidfile=r("shairport-sync"),
-                probe=lambda: None if listening(5000) else "doesn't listen"),
+        Service("shairport-sync", pidfile=r("shairport-sync"), probe=PortProbe(5000)),
         Service("nqptp", pidfile=r("nqptp")),
         # not worth a reboot: Spotify's own program, and what isn't sound
-        Service("soloist", pidfile=r("soloist"), probe=probe_soloist, reboot=False),
+        Service("soloist", pidfile=r("soloist"), reboot=False, probe=PortProbe(
+            8765, lambda: read("/run/soloist/state").strip() == "running")),
         Service("avahi-daemon", exe="/usr/sbin/avahi-daemon", reboot=False),
         Service("sshd", pidfile=r("sshd"), reboot=False, kin=False),
     ]
@@ -519,6 +529,10 @@ class Watch:
 
     def __init__(self, book):
         self.book, self.said = book, {}
+        # every start has the same few harmless errors (sensors that aren't
+        # fitted, drivers waiting for the FPGA): only a new one is news
+        # (known None: the first start with a logbook, all are taken as normal)
+        self.known, self.starting = set(), None
 
     def once(self, key, every=HOUR):
         """True the first time, then once per `every` seconds."""
@@ -547,8 +561,13 @@ class Watch:
         elif OOPS.search(s) or KERNEL.search(s):
             m = KERNEL.search(s)
             msg = m.group(1) if m else s.split("kernel: ", 1)[1]
+            key = re.sub(r"0x\w+|\d+", "N", msg)[:80]
+            if self.starting is not None:
+                self.starting.add(key)
+                if not OOPS.search(s) and (self.known is None or key in self.known):
+                    return
             b.count("kernel error lines")
-            if self.once(re.sub(r"0x\w+|\d+", "N", msg)[:80]):
+            if self.once(key):
                 b.event("kernel error", msg[:200])
                 if self.once("kernel snapshot", 600):
                     b.incident("kernel", snapshot(s))
@@ -645,14 +664,20 @@ class Caretaker:
         self.book = Book()
         self.svcs = [s for s in services() if s.installed()]
         self.watch = Watch(self.book)
-        self.log = LogFollower(skip=(load(BOOK + "/state.json") or {}).get("boot")
-                               == read("/proc/sys/kernel/random/boot_id").strip())
+        prev = load(BOOK + "/state.json") or {}
+        again = prev.get("boot") == read("/proc/sys/kernel/random/boot_id").strip()
+        self.log = LogFollower(skip=again)
+        self.start_errors = prev.get("start_errors")
+        if not again:                   # the log so far, and 2 minutes more
+            self.watch.starting = set()
+            self.watch.known = None if self.start_errors is None else set(self.start_errors)
         self.state = {}
         self.out, self.out_at, self.idle_since = None, 0.0, None
         self.stuck, self.stuck_saved = {}, set()
         self.rss0 = {}
         self.hold_until = 0.0
         self.booted, self.procs = False, None
+        self.start_ends = time.monotonic() + 120
         self.next = {"check": 0.0, "stuck": 0.0, "hour": time.monotonic() + HOUR}
 
     # - state kept over boots -
@@ -682,7 +707,20 @@ class Caretaker:
                              "power cut") and prev:
                 self.book.count("unexpected restarts")
         self.state = {"boot": boot, "reset": reset, "end": None}
+        if self.start_errors is not None:
+            self.state["start_errors"] = self.start_errors
         self.save_state()
+
+    def start_over(self):
+        """The start is over: remember its errors for the next one."""
+        w = self.watch
+        if self.booted and w.starting is not None and time.monotonic() >= self.start_ends:
+            if w.known is None and w.starting:
+                self.book.event("start errors", f"{len(w.starting)} kinds of kernel errors at "
+                                                "the start, taken as normal from now on")
+            self.start_errors = sorted(w.starting | (w.known or set()))[:200]
+            w.starting = None
+            self.save_state(start_errors=self.start_errors)
 
     def collect_dumps(self):
         """The kernel's last words, kept in RAM over a restart (ramoops)."""
@@ -904,6 +942,7 @@ class Caretaker:
                 s.fresh.look()
         for x in self.log.lines():
             self.watch.line(x)
+        self.start_over()
         self.look_at_output()
         if now >= self.next["stuck"]:
             self.next["stuck"] = now + STUCK_CHECK_S
@@ -974,7 +1013,7 @@ def events_since(t0):
     return out
 
 
-GOOD = ("boot", "works again", "reboot helped", "caretaker", "hold")
+GOOD = ("boot", "start errors", "works again", "reboot helped", "caretaker", "hold")
 
 
 def report(as_json=False):
@@ -1042,9 +1081,6 @@ def selftest(names):
     try:
         for how, sig in (("killed", signal.SIGKILL), ("frozen", signal.SIGSTOP)):
             for s in todo:
-                if how == "frozen" and not (s.probe or s.fresh) or \
-                        how == "frozen" and s.name == "soloist":
-                    continue            # only its process is looked at
                 old = s.processes()
                 n0 = ((load(STATUS) or {}).get("services") or {}).get(s.name, {}).get("restarts")
                 if not old or n0 is None:
@@ -1062,6 +1098,8 @@ def selftest(names):
                         break
                 else:
                     print(f"FAIL  {s.name} {how}: not back after 120 s ({d})", flush=True)
+                    for p in s.main_pids():
+                        os.kill(p, signal.SIGCONT)      # don't leave it frozen
                     bad += 1
                     continue
                 left = [p for p, st in old.items() if alive(p, st)]

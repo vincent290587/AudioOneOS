@@ -226,6 +226,7 @@ class LogbookTest(Base):
             "kern.err kernel:  xilinx: ASoC: error at snd_soc_link_hw_params on x: -16",
             "kern.err kernel: mmc0: error 1 in 77",
             "kern.err kernel: mmc0: error 2 in 78")) + "\n")
+        c.watch.starting = None         # not at the start
         self.go(c, 10)
         n = c.book.totals["count"]
         self.assertEqual((n["tracks verified"], n["not bit-perfect"], n["tracks chosen"],
@@ -234,6 +235,23 @@ class LogbookTest(Base):
         text = open(self.root + "/data/log/caretaker/events.jsonl").read()
         self.assertIn("Bad Song", text)
         self.assertNotIn("A Song", text)
+
+    def test_errors_of_every_start_are_no_news(self):
+        line = "Dec 23 15:00:00 AudioOne kern.err kernel: %s\n"
+        kinds = lambda: [e["kind"] for e in self.events()]
+        self.put("var/log/messages", line % "lm75 0-0049: probe failed with error -110")
+        self.go(self.daemon(), 200)
+        self.assertEqual(kinds(), ["boot", "start errors"])
+        self.put("proc/sys/kernel/random/boot_id", "boot2")
+        self.put("var/log/messages", line % "lm75 0-0048: probe failed with error -110"
+                 + line % "mmc0: something new")
+        c = self.daemon()
+        self.go(c, 200)
+        self.assertEqual(kinds()[2:], ["boot", "kernel error"])
+        with open(self.root + "/var/log/messages", "a") as f:
+            f.write(line % "lm75 0-0049: probe failed with error -110")
+        self.go(c, 10)                  # hours later it is news
+        self.assertEqual(kinds()[4:], ["kernel error"])
 
     def test_rotation_loses_no_line(self):
         f = self.m.LogFollower()
@@ -308,6 +326,17 @@ class LogbookTest(Base):
         self.go(c, 10)
         self.assertEqual(c.book.totals["count"], {})
         self.assertNotIn("player: gone", self.m.report())
+
+    def test_port_that_leaves_callers_waiting(self):
+        row = "  0: 00000000:1388 00000000:0000 %s 00000000:%08X 00:0 0\n"
+        p = self.m.PortProbe(5000)
+        self.assertEqual(p(), "doesn't listen")
+        for queue, want in ((0, None), (1, None), (0, None), (1, None),
+                            (2, "leaves its callers waiting")):
+            self.put("proc/net/tcp", "head\n" + row % ("0A", queue))
+            self.assertEqual(p(), want)
+        self.put("proc/net/tcp", "head\n" + row % ("01", 0))
+        self.assertEqual(p(), "doesn't listen")
 
     def test_output_standing_still(self):
         """Its status has the time of day: only the frames count."""
