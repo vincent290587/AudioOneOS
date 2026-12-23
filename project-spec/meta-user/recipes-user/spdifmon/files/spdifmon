@@ -98,6 +98,8 @@ EVENTS = ("software", "acquired", "lost", "break", "click", "gap", "parity")
 CAP_DEFAULT = "break,parity"
 # the clocks the meters count, and their nominal rates
 CLOCKS = (("cr45", 0x94, 45158400), ("cr49", 0x98, 49152000))
+FETCH_BPS = 1500000     # a file is fetched no faster (192/24 FLAC needs 0.8 MB/s), to
+                        # leave the line to the player when the next track starts
 GRACE_S = 8.0           # after a track ends: buffers drain, then judge
 STALE_S = 5.0           # after a URI change: gmrender's position may be the old one
 M64 = (1 << 64) - 1
@@ -293,8 +295,9 @@ def renderer_state(url):
             seconds(field(pos, "RelTime")), seconds(field(pos, "TrackDuration")))
 
 
-def pcmhash(src, timeout=900):
-    """Run pcmhash on a file or a URL (streamed into it)."""
+def pcmhash(src, timeout=900, unwanted=lambda: False):
+    """Run pcmhash on a file or a URL (streamed into it, at FETCH_BPS at
+    most). Gives up, with None, once unwanted() says so."""
     cmd = ["nice", "-n", "19", PCMHASH]
     if not re.match(r"https?://", src):
         out = subprocess.run(cmd + [src], capture_output=True, timeout=timeout)
@@ -302,11 +305,19 @@ def pcmhash(src, timeout=900):
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
         with urllib.request.urlopen(src, timeout=20) as r:
+            due = time.monotonic()
             while True:
-                b = r.read(256 * 1024)
+                if unwanted():
+                    p.kill()
+                    p.wait()
+                    return None
+                b = r.read(64 * 1024)
                 if not b:
                     break
                 p.stdin.write(b)
+                # after a stall it goes on at the same pace, no catching up
+                due = max(due + len(b) / FETCH_BPS, time.monotonic() - 0.1)
+                time.sleep(max(0, due - time.monotonic()))
         p.stdin.close()
     except (OSError, BrokenPipeError) as e:
         p.kill()
@@ -428,12 +439,24 @@ class Verifier:
             return
         log.info("track: %s (%s)", tr.title, tr.state)
 
+    @staticmethod
+    def skipped(tr):
+        """Judged already, or left well before its end: no use for its hash."""
+        return tr.state != "hashing" or bool(
+            tr.ended and tr.duration and tr.last_pos is not None
+            and tr.last_pos < tr.duration - 10)
+
     def hash_source(self, tr):
         try:
-            res = pcmhash(tr.uri)
+            res = pcmhash(tr.uri, unwanted=lambda: self.skipped(tr))
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             res = {"error": str(e)}
         with self.lock:
+            if res is None:
+                if tr.state == "hashing":
+                    tr.state, tr.reason = "incomplete", "skipped, stopped or seeked"
+                    self.last = tr.info()
+                return
             tr.source = res
             if "error" in res:
                 tr.state, tr.reason = "n/a", res["error"]

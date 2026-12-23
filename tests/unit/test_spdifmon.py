@@ -1,4 +1,5 @@
 """spdifmon: the verdicts must be right, or no other sound test means much."""
+import http.server
 import json
 import os
 import random
@@ -7,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -59,7 +61,7 @@ class VerifierTest(unittest.TestCase):
             Thread = LateThread
             Lock = staticmethod(__import__("threading").Lock)
         m.threading = T
-        m.pcmhash = lambda uri: {"hash": "0x%016x" % by_uri[uri].h, "nonzero": by_uri[uri].n,
+        m.pcmhash = lambda uri, **kw: {"hash": "0x%016x" % by_uri[uri].h, "nonzero": by_uri[uri].n,
                                  "format": "flac", "rate": 44100, "bits": 16, "md5": "ok"}
         m.lan_url = lambda u: u
 
@@ -271,6 +273,71 @@ class CaptureTest(unittest.TestCase):
 
 @unittest.skipUnless(os.path.exists("/usr/include/FLAC/stream_decoder.h") and shutil.which("gcc"),
                      "needs gcc and libflac-dev")
+class FetchTest(unittest.TestCase):
+    """The monitor's download must leave the line to the player."""
+
+    def fetch(self, size, **kw):
+        m = common.load("spdifmon")
+        got = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(h):
+                h.send_response(200)
+                h.send_header("Content-Length", str(size))
+                h.end_headers()
+                try:
+                    h.wfile.write(bytes(size))
+                    got.append(size)
+                except OSError:
+                    pass
+
+            def log_message(h, *a):
+                pass
+        with tempfile.TemporaryDirectory() as d:
+            m.PCMHASH = os.path.join(d, "count")
+            with open(m.PCMHASH, "w") as f:
+                f.write("#!/bin/sh\necho \"{\\\"bytes\\\": $(wc -c)}\"\n")
+            os.chmod(m.PCMHASH, 0o755)
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+            srv.daemon_threads = True
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            t = time.monotonic()
+            try:
+                res = m.pcmhash(f"http://127.0.0.1:{srv.server_port}/x", **kw)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+            return res, time.monotonic() - t, m
+
+    def test_whole_file_at_the_set_pace(self):
+        res, t, m = self.fetch(1500000)
+        self.assertEqual(res, {"bytes": 1500000})
+        self.assertGreater(t, 1500000 / m.FETCH_BPS - 0.2)
+
+    def test_gives_up_when_unwanted(self):
+        end = time.monotonic() + 0.4
+        res, t, m = self.fetch(30000000, unwanted=lambda: time.monotonic() > end)
+        self.assertIsNone(res)
+        self.assertLess(t, 3)
+
+    def test_only_a_track_left_early_is_given_up(self):
+        m = common.load("spdifmon")
+        for ended, pos, state, want in ((None, 5, "hashing", False), (9, 5, "hashing", True),
+                                        (9, 199, "hashing", False), (9, None, "hashing", False),
+                                        (9, 199, "incomplete", True)):
+            t = m.Track("u", "audio/flac", "t", 200, 0)
+            t.ended, t.last_pos, t.state = ended, pos, state
+            self.assertEqual(m.Verifier.skipped(t), want, (ended, pos, state))
+
+    def test_given_up_is_incomplete(self):
+        m = common.load("spdifmon")
+        m.log.disabled = True
+        v, t = m.Verifier("x"), m.Track("u", "audio/flac", "t", 200, 0)
+        m.pcmhash = lambda uri, **kw: None
+        v.hash_source(t)
+        self.assertEqual((t.state, v.last["state"]), ("incomplete", "incomplete"))
+
+
 class PcmhashTest(unittest.TestCase):
     """pcmhash against the independent Python hash of tests/board/signals."""
 
