@@ -13,15 +13,20 @@ A starting stream isn't torn down at once: aborting souphttpsrc while it
 sends its request can hang it for good (libsoup 3). The newest URI starts
 as soon as the pipeline is ready, before the old one is heard.
 
+Up to EOS_CLOSE_MS after the end of a track the pipeline is still PLAYING,
+so SetAVTransportURI started the new stream and the Play that follows
+started it again: now and then its first milliseconds came out twice, or an
+error of the stream being torn down stopped the player.
+
 Also lock what the UPnP threads and the main loop share: the player's
 start/stop/retry, the song's metadata and the transport's variables.
 ---
- src/output_gstreamer.c | 124 ++++++++++++++++++++++++++++++++++-------
+ src/output_gstreamer.c | 133 ++++++++++++++++++++++++++++++++++-------
  src/upnp_transport.c   |   2 +-
- 2 files changed, 104 insertions(+), 22 deletions(-)
+ 2 files changed, 113 insertions(+), 22 deletions(-)
 
 diff --git a/src/output_gstreamer.c b/src/output_gstreamer.c
-index b89b4d1..2e1fe29 100644
+index b89b4d1..b9b6d25 100644
 --- a/src/output_gstreamer.c
 +++ b/src/output_gstreamer.c
 @@ -151,6 +151,18 @@ static int sink_retries_ = 0;
@@ -58,7 +63,7 @@ index b89b4d1..2e1fe29 100644
  	return FALSE;
  }
  
-@@ -178,17 +194,32 @@ static GstState get_current_player_state() {
+@@ -178,17 +194,41 @@ static GstState get_current_player_state() {
  	return state;
  }
  
@@ -79,6 +84,15 @@ index b89b4d1..2e1fe29 100644
 +		gst_element_set_state(player_, GST_STATE_PLAYING);
 +		return 0;
 +	}
++	if (!uri_changed_ && GST_STATE_TARGET(player_) == GST_STATE_PLAYING &&
++	    !eos_close_id_ && !sink_retry_id_) {
++		// It plays already: right after the end of a track, set_uri()
++		// finds the pipeline still PLAYING and starts the new stream;
++		// this is the Play that follows. Starting it again would let
++		// its first milliseconds out twice, or fail on the stream
++		// being torn down and stop.
++		return 0;
++	}
  	cancel_sink_retry();
  	sink_retries_ = 0;
 -	if (get_current_player_state() != GST_STATE_PAUSED) {
@@ -94,7 +108,7 @@ index b89b4d1..2e1fe29 100644
  	}
  	if (gst_element_set_state(player_, GST_STATE_PLAYING) ==
  	    GST_STATE_CHANGE_FAILURE) {
-@@ -211,14 +242,34 @@ static int output_gstreamer_play(output_transition_cb_t callback) {
+@@ -211,14 +251,34 @@ static int output_gstreamer_play(output_transition_cb_t callback) {
  	return 0;
  }
  
@@ -135,7 +149,7 @@ index b89b4d1..2e1fe29 100644
  }
  
  static int output_gstreamer_pause(void) {
-@@ -248,14 +299,19 @@ static void output_gstreamer_set_next_uri(const char *uri) {
+@@ -248,14 +308,19 @@ static void output_gstreamer_set_next_uri(const char *uri) {
  static void output_gstreamer_set_uri(const char *uri,
  				     output_update_meta_cb_t meta_cb) {
  	Log_info("gstreamer", "Set uri to '%s'", uri);
@@ -160,7 +174,7 @@ index b89b4d1..2e1fe29 100644
  }
  
  #if 0
-@@ -316,11 +372,18 @@ static void MetaModify_add_tag(const GstTagList *list, const gchar *tag,
+@@ -316,11 +381,18 @@ static void MetaModify_add_tag(const GstTagList *list, const gchar *tag,
  
  static gboolean retry_sink(gpointer data) {
  	(void)data;
@@ -183,7 +197,7 @@ index b89b4d1..2e1fe29 100644
  	return FALSE;
  }
  
-@@ -354,9 +417,11 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+@@ -354,9 +426,11 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
  				play_trans_callback_(PLAY_STARTED_NEXT_STREAM);
  			}
  		} else {
@@ -195,7 +209,7 @@ index b89b4d1..2e1fe29 100644
  			if (play_trans_callback_) {
  				play_trans_callback_(PLAY_STOPPED);
  			}
-@@ -378,8 +443,13 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+@@ -378,8 +452,13 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
  		g_error_free(err);
  		g_free(debug);
  
@@ -210,7 +224,7 @@ index b89b4d1..2e1fe29 100644
  		    sink_retries_ < SINK_RETRIES) {
  			if (!sink_retry_id_) {
  				sink_retries_++;
-@@ -389,8 +459,10 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+@@ -389,8 +468,10 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
  				sink_retry_id_ = g_timeout_add(
  					SINK_RETRY_MS, retry_sink, NULL);
  			}
@@ -221,7 +235,7 @@ index b89b4d1..2e1fe29 100644
  			if (play_trans_callback_) {
  				play_trans_callback_(PLAY_STOPPED);
  			}
-@@ -405,6 +477,11 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+@@ -405,6 +486,11 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
  		    newstate == GST_STATE_PLAYING) {
  			sink_retries_ = 0;
  		}
@@ -233,7 +247,7 @@ index b89b4d1..2e1fe29 100644
  		/*
  		g_print("GStreamer: %s: State change: '%s' -> '%s', "
  			"PENDING: '%s'\n", msgSrcName,
-@@ -419,6 +496,10 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+@@ -419,6 +505,10 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
  		GstTagList *tags = NULL;
  
  		if (meta_update_callback_ != NULL) {
@@ -244,7 +258,7 @@ index b89b4d1..2e1fe29 100644
  			gst_message_parse_tag(msg, &tags);
  			/*g_print("GStreamer: Got tags from element %s\n",
  				GST_OBJECT_NAME (msg->src));
-@@ -583,6 +664,7 @@ static void prepare_next_stream(GstElement *obj, gpointer userdata) {
+@@ -583,6 +673,7 @@ static void prepare_next_stream(GstElement *obj, gpointer userdata) {
  	gs_next_uri_ = NULL;
  	if (gsuri_ != NULL) {
  		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);

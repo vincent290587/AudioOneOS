@@ -635,6 +635,31 @@ def stress_race(b):
     return "4 races clean"
 
 
+def stress_album(b):
+    """Track after track, as in an album: each starts, and starts once (the
+    output opened twice let the first milliseconds out twice, or stopped)."""
+    sigs = [tone(i, 2.5, 44100, 16) for i in (1, 2, 3, 4)]
+    opened = "cat /var/log/messages.0 /var/log/messages 2>/dev/null | grep -c 'stream 0 : format'"
+    b.guard()
+    b.stop()
+    base = b.rest()
+    before = int(b.ssh(opened))
+    for i in range(12):
+        b.play(sigs[i % 4])
+        t = time.monotonic()
+        b.wait("the end of the track", lambda: b.state() == "STOPPED", 20, 0.05)
+        if time.monotonic() - t < 2:
+            raise Fail(f"track {i + 1} did not play")
+    got = delta(base, b.rest())
+    n = int(b.ssh(opened)) - before
+    exp = 3 * sum(s.sum for s in sigs) & M64, 3 * sum(s.n for s in sigs)
+    if got != exp:
+        raise Fail(f"the wire is not the 12 tracks ({got[1] - exp[1]:+d} samples)")
+    if n > 12:
+        raise Fail(f"12 tracks opened the output {n} times: started twice")
+    return "12 tracks, each started once"
+
+
 def stress_choice(b):
     """The listener changes their mind: the track shown must be the one that
     plays, also when the first was paused or still starting."""
@@ -689,7 +714,8 @@ GROUPS = {
                 ("DoP", perfect_dop), ("channel status after a pause", perfect_resume)],
     "journeys": [("click to sound and screen", journey_click), ("controls", journey_controls)],
     "stress": [("impatient clicks", stress_clicks(15)), ("end-of-track race", stress_race),
-               ("second choice", stress_choice)],
+               ("second choice", stress_choice),
+               ("track after track", stress_album)],
     "spotify": [("Spotify on the wire", spotify)],
 }
 
@@ -782,6 +808,7 @@ def soak(run, hours):
             run.b.api("/api/control", {"action": "stop"})
             run.one("stress", "end-of-track race", stress_race)
             run.one("stress", "second choice", stress_choice)
+            run.one("stress", "track after track", stress_album)
             for name, fn in GROUPS["health"][:1] + GROUPS["health"][4:5]:
                 run.one("health", name, fn)
         run.one("soak", "library track", library)

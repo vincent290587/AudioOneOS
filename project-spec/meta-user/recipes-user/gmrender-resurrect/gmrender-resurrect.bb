@@ -1,7 +1,7 @@
 SUMMARY = "GMediaRenderer Resurrect - DLNA renderer for Linux using GStreamer"
 DESCRIPTION = "A DLNA/UPnP audio renderer built on top of GStreamer."
 HOMEPAGE = "https://github.com/hzeller/gmrender-resurrect"
-PR = "r7"
+PR = "r8"
 LICENSE = "GPL-2.0-or-later"
 LIC_FILES_CHKSUM = "file://COPYING;md5=4325afd396febcb659c36b49533135d4"
 
