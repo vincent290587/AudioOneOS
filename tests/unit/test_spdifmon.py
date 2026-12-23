@@ -115,6 +115,19 @@ class VerifierTest(unittest.TestCase):
         a.at = lambda t, at=a.at: at(min(t, 15))
         self.assertEqual(self.run_sim([a], r, 45), [("a", "incomplete")])
 
+    def test_stopped_before_a_position_was_read(self):
+        """2026-12-23: stopped about 1 s after its start, a 3-minute track
+        was called NOT bit-perfect."""
+        for last in (0.6, 0.9, 1.2, 1.6):
+            a = Track("a", 5, 60)
+            a.at = lambda t, at=a.at: at(min(t, 5 + last))
+
+            def r(t):
+                if 4.7 <= t < 5 + last:
+                    return "PLAYING", "a", 0, 60
+                return "STOPPED", "a" if t > 4 else "", 0, 60 if t > 4 else 0
+            self.assertEqual(self.run_sim([a], r, 40), [("a", "incomplete")], last)
+
     def test_seek_is_incomplete(self):
         a = Track("a", 5, 40)
         full = a.at

@@ -387,8 +387,9 @@ class Verifier:
                         self.decide(tr, mime, dur, now)
                     if not playing and state != "PAUSED_PLAYBACK":
                         tr.ended = now
-                        if tr.last_pos is not None and tr.duration and \
-                                tr.last_pos < tr.duration - 3:
+                        # stopped before a position was read: the time says
+                        pos = tr.last_pos if tr.last_pos is not None else now - tr.t0
+                        if tr.duration and pos < tr.duration - 3:
                             tr.complete = False
                     elif playing:
                         # right after a URI change gmrender still gives the
