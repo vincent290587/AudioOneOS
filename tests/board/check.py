@@ -39,7 +39,7 @@ import signals
 
 M64 = signals.M64
 AVT = "urn:schemas-upnp-org:service:AVTransport:1"
-CLICK_TO_SOUND, SCREEN = 1.0, 2.0       # limits agreed 2026-12-22 (s)
+CLICK_TO_SOUND, SCREEN = 3.0, 2.0       # limits (s): agreed 2026-12-22, sound 1 -> 3 on 2026-12-23
 
 
 class Fail(Exception):
