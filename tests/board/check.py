@@ -322,6 +322,23 @@ def health_kernel(b):
     return "no kernel errors"
 
 
+def health_caretaker(b):
+    """It runs, everything it looks after answers, and it had nothing to
+    repair since this check began."""
+    c = b.api("/api/system").get("caretaker")
+    if not c or c["age"] > 30:
+        raise Fail("the caretaker isn't running")
+    bad = [f"{n}: {s['why']}" for n, s in c["services"].items() if s["why"] or not s["ok"]]
+    if bad or c["attention"]:
+        raise Fail("; ".join(bad + c["attention"]))
+    n = {k: c["totals"]["count"].get(k, 0) for k in ("restart", "reboot", "unexpected restarts")}
+    first, b.care = getattr(b, "care", n), n
+    more = {k: n[k] - first.get(k, 0) for k in n if n[k] > first.get(k, 0)}
+    if more:
+        raise Fail(f"it had to act: {more}")
+    return f"{len(c['services'])} services answer, nothing repaired"
+
+
 def health_expiry(b):
     s = b.api("/api/system")
     days = {}
@@ -712,7 +729,8 @@ def spotify(b):
 GROUPS = {
     "health": [("services and slot", health_system), ("A/B slots", health_slots),
                ("clocks", health_clocks), ("screen", health_screen),
-               ("kernel log", health_kernel), ("expiry dates", health_expiry)],
+               ("kernel log", health_kernel), ("caretaker", health_caretaker),
+               ("expiry dates", health_expiry)],
     "trust": [("altered sample is caught", trust_altered), ("byte writes", trust_bytes)],
     "perfect": [(f"{r / 1000:g} kHz / {n}-bit", exact((r, n)))
                 for r, n in ((44100, 16), (44100, 24), (48000, 16), (48000, 24), (88200, 24),
@@ -823,7 +841,7 @@ def soak(run, hours):
             run.one("stress", "second choice", stress_choice)
             run.one("stress", "track after track", stress_album)
             run.one("perfect", "gapless, a chain of 24", gapless_chain)
-            for name, fn in GROUPS["health"][:1] + GROUPS["health"][4:5]:
+            for name, fn in GROUPS["health"][:1] + GROUPS["health"][4:6]:
                 run.one("health", name, fn)
         run.one("soak", "library track", library)
 

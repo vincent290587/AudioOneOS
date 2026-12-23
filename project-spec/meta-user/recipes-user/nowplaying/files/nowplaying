@@ -809,9 +809,23 @@ def song_key(title, artist):
     return norm(title) + "|" + norm(artist)
 
 
+CARE_JSON = "/run/caretaker.json"
+
+
+def attention():
+    """True if the caretaker couldn't repair something."""
+    try:
+        with open(CARE_JSON) as f:
+            return bool(json.load(f).get("attention"))
+    except (OSError, ValueError):
+        return False
+
+
 def view(model, air):
     """Reduce the state to a dict that fully describes one frame."""
     v = source_view(model, air)
+    if v["mode"] == "idle":
+        v["attention"] = attention()
     with model.lock:
         mon = model.mon
         if v["mode"] != "idle":
@@ -1194,8 +1208,11 @@ class Renderer:
         d.text(((W - d.textlength(s, font=self.f.artist)) / 2, 132), s,
                font=self.f.artist, fill=DIM)
         s = "AudioOne.local"
+        fill = FAINT
+        if v.get("attention"):
+            s, fill = "Needs attention: audioone.local/status", BAD
         d.text(((W - d.textlength(s, font=self.f.small)) / 2, 206), s,
-               font=self.f.small, fill=FAINT)
+               font=self.f.small, fill=fill)
 
 
 # ---------------------------------------------------------------- main ---

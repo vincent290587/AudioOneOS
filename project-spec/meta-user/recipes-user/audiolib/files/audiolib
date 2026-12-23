@@ -475,7 +475,35 @@ class Player:
         return soap(self.ctl(), AVT, action, [("InstanceID", 0)] + list(args),
                     timeout=5)
 
+    SLOW_START = 3.0        # s from the request to sound, worth a log line
+
+    @staticmethod
+    def _output():
+        """The start time of what plays on the S/PDIF output, or None."""
+        d = dict(l.split(":", 1) for l in
+                 read("/proc/asound/xlnxspdifsndcar/pcm0p/sub0/status").splitlines() if ":" in l)
+        d = {k.strip(): v.strip() for k, v in d.items()}
+        if d.get("state") != "RUNNING" or d.get("hw_ptr", "0") == "0":
+            return None
+        return d.get("trigger_time")
+
+    def _time_start(self, item, t0, before):
+        """Log a start that takes long (the caretaker's logbook has it)."""
+        while self.current is item:
+            t = time.monotonic() - t0
+            if self._output() not in (None, before):
+                if t > self.SLOW_START:
+                    log.warning("slow start: %.1f s to sound", t)
+                return
+            if self.last_state != "PLAYING":
+                return                  # paused or stopped meanwhile
+            if t > 15:
+                log.warning("slow start: no sound after %d s", t)
+                return
+            time.sleep(0.1)
+
     def _start(self, item):
+        t0, before = time.monotonic(), self._output()
         meta = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/'
                 'DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
                 'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
@@ -488,6 +516,7 @@ class Player:
         self.last_state = "PLAYING"
         log.info("play %s - %s (%s Hz)", item["artist"], item["title"],
                  item["rate"])
+        threading.Thread(target=self._time_start, args=(item, t0, before), daemon=True).start()
 
     def play(self, items, index, ticket=None):
         """False if a newer request came in meanwhile, or this track was
@@ -1235,6 +1264,18 @@ SPOTIFY = None      # the Spotify follower, set by main()
 LINK = None         # the Spotify playlist sync, set by main()
 
 
+def caretaker():
+    """The caretaker's state for the status page: what fails, the totals
+    since the last checkup and the latest events."""
+    try:
+        d = json.loads(read("/run/caretaker.json") or "null")
+    except ValueError:
+        d = None
+    if d:
+        d["age"] = max(0, int(time.time() - d.get("time", 0)))
+    return d
+
+
 def system_status():
     """Board health for the status page: system, A/B slots, services."""
     up = float((read("/proc/uptime").split() or ["0"])[0])
@@ -1272,6 +1313,7 @@ def system_status():
         "health": read("/run/audioone-mark-good").strip() or None,
         "slots": rauc_slots(),
         "services": {n: pid_alive(p, n) for n, p in SERVICES},
+        "caretaker": caretaker(),
         "spotify": {k: v for k, v in SPOTIFY.status().items()
                     if k in ("installed", "service", "connected", "logged_in", "active",
                              "expires", "version", "status", "quality", "check")}

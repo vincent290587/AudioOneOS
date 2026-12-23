@@ -1,0 +1,1100 @@
+#!/usr/bin/python3
+"""caretaker - keep AudioOne working unattended, and keep a logbook.
+
+Every 30 s each service must run and answer. After 3 failed checks in a row
+it is restarted (KILL if it doesn't stop). When 3 restarts didn't help, the
+box is rebooted, if nothing plays and the running A/B slot has boot tries
+left (U-Boot takes one at every boot; audioone-mark-good gives them back
+only once the service that caused the reboot works again). After that the
+box stays up, retries once an hour, and says so on the screen and /status.
+
+Logbook, on the SD card, in /data/log/caretaker (50 MB at most):
+  events.jsonl    boots and their cause, restarts, reboots, bit-perfect
+                  failures, slow starts, kernel errors, unusual values
+  totals.json     running totals since the last checkup, updated in place
+  incidents/      what the system looked like when something went wrong
+Songs are named only if they had a fault. Written on events, else hourly.
+
+A task stuck in the kernel makes it panic after 60-120 s: after 20 s the log
+is saved, if the SD card still can. What the kernel itself says before a
+panic comes back from RAM (ramoops) at the next boot.
+
+  caretaker                daemon (started by init, /etc/inittab)
+  caretaker report [--json]      the logbook since the last checkup
+  caretaker checked        start new totals (the checkup was done)
+  caretaker hold MINUTES   no restarts or reboots for a while (0: go on)
+  caretaker selftest [NAME..]    kill and freeze each service (root)
+  caretaker selftest panic       crash the kernel on purpose (root)
+"""
+
+import collections
+import glob
+import gzip
+import json
+import logging
+import logging.handlers
+import os
+import queue
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+ROOT = os.environ.get("CARETAKER_ROOT", "")     # tests: a copy of /proc, /run...
+BOOK = ROOT + "/data/log/caretaker"
+STATUS = ROOT + "/run/caretaker.json"
+REQ = ROOT + "/run/caretaker.req"               # requests, anybody on the box
+PENDING = ROOT + "/data/rauc/pending"           # read by audioone-mark-good
+SYSLOG = ROOT + "/var/log/messages"
+
+TICK, CHECK_S, FAST_S = 5, 30, 5
+FAILS = 3               # failed checks in a row before a restart
+TRIES = 3               # restarts that didn't help before a reboot
+STEADY_S = 600          # working this long: earlier restarts are forgotten
+GRACE_S = 20            # after a restart, before it is checked again
+RETRY_S = 3600          # what neither helped is tried again this often
+IDLE_S = 60             # nothing played for this long before a reboot
+STUCK_S = 20            # a task stuck in the kernel (it panics after 60 s)
+STUCK_CHECK_S = 10
+HOUR = 3600
+MAX_EVENTS = 2 << 20    # bytes per events file, two are kept
+MAX_INCIDENTS, MAX_INCIDENT_BYTES = 60, 40 << 20
+YEAR_OK = 1767225600    # 2026-01-01: the clock is set (there is no RTC)
+
+log = logging.getLogger("caretaker")
+
+
+# ---------------------------------------------------------------- tools ---
+
+def read(path, n=-1):
+    try:
+        with open(ROOT + path, errors="replace") as f:
+            return f.read(n)
+    except OSError:
+        return ""
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def save(path, d, sync=True):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+        if sync:
+            f.flush()
+            os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def stat_of(pid):
+    """(state, parent, start time) of a process, or None."""
+    s = read(f"/proc/{pid}/stat")
+    if ")" not in s:
+        return None
+    f = s.rsplit(")", 1)[1].split()
+    return f[0], int(f[1]), int(f[19])
+
+
+def alive(pid, start=None):
+    s = stat_of(pid)
+    return bool(s) and s[0] != "Z" and (start is None or s[2] == start)
+
+
+def pids():
+    try:
+        return [int(d) for d in os.listdir(ROOT + "/proc") if d.isdigit()]
+    except OSError:
+        return []
+
+
+def table():
+    return {p: s for p in pids() for s in [stat_of(p)] if s}
+
+
+def family(roots, st=None):
+    """{pid: start time} of these processes and all their children."""
+    st = table() if st is None else st
+    out, more = {}, [p for p in roots if p in st]
+    while more:
+        p = more.pop()
+        if p not in out:
+            out[p] = st[p][2]
+            more += [c for c, s in st.items() if s[1] == p]
+    return out
+
+
+def rss_mb(pid):
+    f = read(f"/proc/{pid}/statm").split()
+    return int(f[1]) * 4 // 1024 if len(f) > 1 else 0
+
+
+def run(cmd, timeout):
+    """(ok, output). Never waits longer, whatever the command does."""
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=timeout, errors="replace")
+        return r.returncode == 0, (r.stdout + r.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return False, "no end after %d s" % timeout
+    except OSError as e:
+        return False, str(e)
+
+
+PRIVATE = [     # what the log says about songs, phones and logins
+    (re.compile(r"((?:playing|paused) )spotify:\S+ .*?( \[[\d: /]+\])?$"), r"\1(song)\2"),
+    (re.compile(r"(audiolib: play ).*( \(\S+ Hz\))"), r"\1(song)\2"),
+    (re.compile(r"(spdifmon: (?:track|source|bit-perfect): ?).*?( \(\d+ samples\)| \(\w+\)|: \{.*)$"),
+     r"\1(song)\2"),
+    (re.compile(r"(spdifmon: source ).*?(: \{)"), r"\1(song)\2"),
+    (re.compile(r"(nowplaying: AirPlay (?:acre|daid|clip)).*"), r"\1 ..."),
+]
+
+
+def redact(line):
+    if "sshd" in line or "sudo:" in line:
+        return None
+    for rx, to in PRIVATE:
+        line = rx.sub(to, line)
+    return line
+
+
+# -------------------------------------------------------------- logbook ---
+
+class Book:
+    """All writing goes through one thread: a stuck SD card must not stop
+    the checks."""
+
+    def __init__(self, path=BOOK):
+        self.dir = path
+        self.q = queue.Queue(500)
+        self.recent = collections.deque(maxlen=20)
+        self.totals = load(path + "/totals.json") or self.fresh()
+        threading.Thread(target=self._writer, daemon=True).start()
+
+    @staticmethod
+    def fresh():
+        return {"since": int(time.time()), "count": {}, "max": {}}
+
+    def _writer(self):
+        while True:
+            fn, args, done = self.q.get()
+            try:
+                os.makedirs(self.dir + "/incidents", exist_ok=True)
+                fn(*args)
+            except (OSError, ValueError) as e:
+                log.warning("logbook: %s", e)
+            if done:
+                done.set()
+
+    def put(self, fn, *args, wait=0):
+        done = threading.Event() if wait else None
+        try:
+            self.q.put_nowait((fn, args, done))
+        except queue.Full:
+            return False
+        return done.wait(wait) if wait else True
+
+    def event(self, kind, text, wait=0, **kw):
+        t = time.time()
+        e = {"t": int(t) if t > YEAR_OK else None,
+             "up": int(float((read("/proc/uptime").split() or [0])[0])),
+             "kind": kind, "text": text, **kw}
+        self.recent.append(e)
+        self.count(kind)
+        log.info("%s: %s", kind, text)
+        self.put(self._event, e, wait=wait)
+
+    def _event(self, e):
+        p = self.dir + "/events.jsonl"
+        if os.path.exists(p) and os.path.getsize(p) > MAX_EVENTS:
+            os.replace(p, p + ".1")
+        with open(p, "a") as f:
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        self._totals()
+
+    def _totals(self):
+        save(self.dir + "/totals.json", dict(self.totals))
+
+    def count(self, name, n=1):
+        c = self.totals["count"]
+        c[name] = c.get(name, 0) + n
+
+    def top(self, name, value):
+        m = self.totals["max"]
+        if value is not None and (name not in m or value > m[name][0]):
+            m[name] = [value, int(time.time())]
+
+    def reset(self):
+        self.totals = self.fresh()
+        self.put(self._totals)
+
+    def incident(self, name, text, wait=0):
+        return self.put(self._incident, time.strftime("%Y%m%d-%H%M%S-") + name, text, wait=wait)
+
+    def _incident(self, name, text):
+        d = self.dir + "/incidents"
+        old = sorted((os.path.getmtime(os.path.join(d, f)), os.path.join(d, f))
+                     for f in os.listdir(d))
+        size = sum(os.path.getsize(f) for _, f in old)
+        while old and (len(old) >= MAX_INCIDENTS or size > MAX_INCIDENT_BYTES):
+            _, f = old.pop(0)
+            size -= os.path.getsize(f)
+            os.unlink(f)
+        st = os.statvfs(d)
+        if st.f_bavail * st.f_frsize < 200 << 20:
+            raise OSError("less than 200 MB free, no incident saved")
+        with open(os.path.join(d, name + ".txt.gz"), "wb") as raw:
+            with gzip.GzipFile(fileobj=raw, mode="wb") as f:
+                f.write(text.encode(errors="replace"))
+            raw.flush()
+            os.fsync(raw.fileno())
+
+
+def snapshot(why, tasks=()):
+    """What the system looks like now, as text."""
+    out = [f"{why}\n{time.strftime('%F %T')} up {read('/proc/uptime').strip()} "
+           f"load {read('/proc/loadavg').strip()}\n{read('/proc/cmdline')}"]
+    out.append("== memory\n" + read("/proc/meminfo", 600))
+    rows = []
+    for p in sorted(pids()):
+        s = stat_of(p)
+        cmd = read(f"/proc/{p}/cmdline").replace("\0", " ").strip()
+        if s and cmd:
+            rows.append(f"{p:6} {s[1]:6} {s[0]} {rss_mb(p):4} MB {cmd[:150]}")
+    out.append("== processes (pid parent state)\n" + "\n".join(rows))
+    for p in tasks:
+        for t in sorted(glob.glob(f"{ROOT}/proc/{p}/task/*")):
+            t = t[len(ROOT):]
+            out.append(f"== task {t} {read(t + '/comm').strip()} "
+                       f"{(read(t + '/stat').rsplit(')', 1)[-1].split() or ['?'])[0]}\n"
+                       + read(t + "/stack"))
+    for f in sorted(glob.glob(ROOT + "/proc/asound/card*/pcm*/sub0/status")):
+        out.append(f"== {f[len(ROOT):]}\n" + read(f[len(ROOT):]))
+    for f in ("/run/audiohub.json", "/run/audioone-mark-good"):
+        out.append(f"== {f}\n" + read(f))
+    lines = (read("/var/log/messages.0") + read("/var/log/messages")).splitlines()[-600:]
+    out.append("== log\n" + "\n".join(x for x in map(redact, lines) if x is not None))
+    return "\n\n".join(out)
+
+
+# ------------------------------------------------------------- services ---
+
+class Fresh:
+    """A status file that must keep changing (its times can't be trusted:
+    the clock jumps when chrony sets it)."""
+
+    def __init__(self, path, limit):
+        self.path, self.limit = path, limit
+        self.seen, self.at = None, time.monotonic()
+
+    def look(self):
+        try:
+            m = os.stat(ROOT + self.path).st_mtime_ns
+        except OSError:
+            m = None
+        if m != self.seen:
+            self.seen, self.at = m, time.monotonic()
+
+    def why(self):
+        age = time.monotonic() - self.at
+        return f"{self.path} unchanged for {age:.0f} s" if age > self.limit else None
+
+
+def lan_ip():
+    ok, s = run(["ip", "-4", "route", "get", "192.0.2.1"], 5)
+    m = re.search(r" src ([\d.]+)", s)
+    return m.group(1) if ok and m else None
+
+
+def listening(port):
+    want = f":{port:04X}"
+    return any(len(f) > 3 and f[1].endswith(want) and f[3] == "0A"
+               for t in ("/proc/net/tcp", "/proc/net/tcp6")
+               for f in map(str.split, read(t).splitlines()))
+
+
+def output_position():
+    """(state, trigger time, frames): changes while the S/PDIF output plays.
+    (The status also has the time of day, which always changes.)"""
+    d = dict(x.split(":", 1) for x in
+             read("/proc/asound/xlnxspdifsndcar/pcm0p/sub0/status").splitlines() if ":" in x)
+    d = {k.strip(): v.strip() for k, v in d.items()}
+    return d.get("state", "closed"), d.get("trigger_time"), d.get("hw_ptr")
+
+
+def hub():
+    try:
+        return json.loads(read("/run/audiohub.json") or "{}")
+    except ValueError:
+        return {}
+
+
+class PlayerProbe:
+    """gmrender must answer a question that takes its player's lock, and the
+    output must move while it says it plays."""
+
+    def __init__(self):
+        self.last = None
+
+    def __call__(self):
+        ip = lan_ip()
+        if not ip:
+            return None                 # no network: not its fault
+        body = ('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/'
+                'envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+                '<s:Body><u:GetTransportInfo xmlns:u="urn:schemas-upnp-org:service:'
+                'AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportInfo></s:Body>'
+                '</s:Envelope>')
+        r = urllib.request.Request(
+            f"http://{ip}:49494/upnp/control/rendertransport1", body.encode(),
+            {"Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION":
+             '"urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo"'})
+        try:
+            with urllib.request.urlopen(r, timeout=6) as f:
+                playing = b">PLAYING<" in f.read()
+        except (OSError, ValueError) as e:
+            self.last = None
+            return f"doesn't answer: {e}"
+        pos = output_position() if playing and hub().get("current") == "upnp" else None
+        stuck = pos is not None and pos == self.last
+        self.last = pos
+        return "says it plays, but the output stands still" if stuck else None
+
+
+def probe_web():
+    try:
+        with urllib.request.urlopen("http://127.0.0.1/api", timeout=6) as f:
+            f.read()
+    except (OSError, ValueError) as e:
+        return f"doesn't answer: {e}"
+    return None
+
+
+def probe_soloist():
+    if read("/run/soloist/state").strip() == "running" and not listening(8765):
+        return "Spotify's program doesn't listen"
+    return None
+
+
+class Service:
+    def __init__(self, name, init=None, pidfile=None, exe=None, probe=None, fresh=None,
+                 reboot=True, needs=None, kin=True):
+        self.name, self.init = name, "/etc/init.d/" + (init or name)
+        self.pidfile, self.exe, self.probe = pidfile, exe, probe
+        self.fresh, self.reboot, self.needs = fresh, reboot, needs
+        # its processes when it last worked: what a crash leaves behind (an
+        # alsaloop holding the output) has to go too. sshd's are sessions.
+        self.with_kin, self.kin = kin, {}
+        self.fails = self.tries = self.restarts = 0
+        self.why, self.ok, self.failed = None, None, False
+        self.good_since, self.not_before, self.retry_at = None, 0.0, 0.0
+
+    def installed(self):
+        return os.path.exists(ROOT + self.init) and (
+            not self.needs or os.path.exists(ROOT + self.needs))
+
+    def main_pids(self):
+        if self.pidfile:
+            p = read(self.pidfile).strip()
+            return [int(p)] if p.isdigit() and alive(int(p)) else []
+        return [p for p in pids() if alive(p)
+                and self._exe(p) in (self.exe, os.path.basename(self.exe))]
+
+    @staticmethod
+    def _exe(pid):
+        try:
+            return os.readlink(f"{ROOT}/proc/{pid}/exe")
+        except PermissionError:         # not root: a trial run
+            return read(f"/proc/{pid}/comm").strip()
+        except OSError:
+            return None
+
+    def check(self):
+        """None, or what is wrong."""
+        if not self.main_pids():
+            return "not running"
+        return (self.fresh and self.fresh.why()) or (self.probe and self.probe())
+
+    def processes(self, st=None):
+        p = self.main_pids()
+        return family(p, st) if self.with_kin else {x: (stat_of(x) or (0, 0, 0))[2] for x in p}
+
+    def restart(self):
+        """Stop it, however stuck it is, and start it. Returns (ok, output)."""
+        old = {**self.kin, **self.processes()}
+        out = []
+        ok, s = run([self.init, "stop"], 15)
+        out.append(s)
+        end = time.monotonic() + 5
+        while any(alive(p, st) for p, st in old.items()) and time.monotonic() < end:
+            time.sleep(0.2)
+        left = [p for p, st in old.items() if alive(p, st)]
+        for p in left:
+            try:
+                os.kill(p, signal.SIGKILL)
+            except OSError:
+                pass
+        if left:
+            out.append("killed %s" % left)
+            time.sleep(1)
+        ok, s = run([self.init, "start"], 20)
+        out.append(s)
+        if self.fresh:
+            self.fresh.at = time.monotonic()
+        return ok, "; ".join(x.replace("\n", " ") for x in out if x)
+
+
+def services():
+    r = lambda n: f"/run/{n}.pid"
+    return [
+        Service("audiohub", pidfile=r("audiohub"), fresh=Fresh("/run/audiohub.json", 20)),
+        Service("gmediarender", init="gmediarenderer", exe="/usr/bin/gmediarender",
+                probe=PlayerProbe()),
+        Service("spdifmon", pidfile=r("spdifmon"), fresh=Fresh("/run/spdifmon.json", 20)),
+        Service("audiolib", pidfile=r("audiolib"), probe=probe_web),
+        Service("nowplaying", pidfile=r("nowplaying"), needs="/sys/class/graphics/fb0",
+                fresh=Fresh("/run/nowplaying.json", 25)),
+        Service("shairport-sync", pidfile=r("shairport-sync"),
+                probe=lambda: None if listening(5000) else "doesn't listen"),
+        Service("nqptp", pidfile=r("nqptp")),
+        # not worth a reboot: Spotify's own program, and what isn't sound
+        Service("soloist", pidfile=r("soloist"), probe=probe_soloist, reboot=False),
+        Service("avahi-daemon", exe="/usr/sbin/avahi-daemon", reboot=False),
+        Service("sshd", pidfile=r("sshd"), reboot=False, kin=False),
+    ]
+
+
+# ------------------------------------------------------------ the system ---
+
+class LogFollower:
+    """New lines of the system log, across its rotation."""
+
+    def __init__(self, path=SYSLOG, skip=False):
+        self.path, self.f, self.ino, self.rest = path, None, None, ""
+        if skip:                        # started again: those were counted
+            self.lines()
+
+    def lines(self):
+        out = ""
+        for _ in range(2):
+            if self.f:
+                out += self.f.read()
+            try:
+                ino = os.stat(self.path).st_ino
+            except OSError:
+                break
+            if self.f and ino == self.ino:
+                break
+            if self.f:
+                self.f.close()
+            try:
+                self.f, self.ino = open(self.path, errors="replace"), ino
+            except OSError:
+                self.f = None
+                break
+        got = (self.rest + out).split("\n")
+        self.rest = got.pop()
+        return got
+
+
+CLASH = re.compile(r"the other direction holds|ASoC: error at .* -16$")
+KERNEL = re.compile(r" kern\.(?:err|crit|alert|emerg) kernel: (.*)")
+OOPS = re.compile(r"kernel: .*(Internal error|Oops|BUG:|WARNING: CPU|blocked for more than|"
+                  r"Unable to handle kernel|I/O error|EXT4-fs error)")
+
+
+class Watch:
+    """Turns log lines into events and totals."""
+
+    def __init__(self, book):
+        self.book, self.said = book, {}
+
+    def once(self, key, every=HOUR):
+        """True the first time, then once per `every` seconds."""
+        now = time.monotonic()
+        if now - self.said.get(key, -1e9) < every:
+            return False
+        self.said[key] = now
+        return True
+
+    def line(self, s):
+        b = self.book
+        if " caretaker: " in s:
+            return
+        if "spdifmon: bit-perfect: " in s:
+            b.count("tracks verified")
+        elif "spdifmon: NOT bit-perfect: " in s:
+            b.event("not bit-perfect", s.split("NOT bit-perfect: ", 1)[1].strip())
+            b.incident("not-bit-perfect", snapshot(s))
+        elif "audiolib: play " in s:
+            b.count("tracks chosen")
+        elif "audiolib: slow start" in s:
+            b.event("slow start", s.split("slow start: ", 1)[-1].strip())
+        elif CLASH.search(s):
+            if "the other direction" in s:
+                b.count("output busy, retried")
+        elif OOPS.search(s) or KERNEL.search(s):
+            m = KERNEL.search(s)
+            msg = m.group(1) if m else s.split("kernel: ", 1)[1]
+            b.count("kernel error lines")
+            if self.once(re.sub(r"0x\w+|\d+", "N", msg)[:80]):
+                b.event("kernel error", msg[:200])
+                if self.once("kernel snapshot", 600):
+                    b.incident("kernel", snapshot(s))
+
+
+def stuck_tasks():
+    """{(pid, tid): switches} of the tasks waiting in the kernel, deaf to
+    signals (state D)."""
+    out = {}
+    for p in pids():
+        try:
+            tids = os.listdir(f"{ROOT}/proc/{p}/task")
+        except OSError:
+            continue
+        for t in tids:
+            s = read(f"/proc/{p}/task/{t}/stat")
+            if s and s.rsplit(")", 1)[-1].split()[:1] == ["D"]:
+                out[p, t] = tuple(re.findall(r"ctxt_switches:\s*(\d+)",
+                                             read(f"/proc/{p}/task/{t}/status")))
+    return out
+
+
+def temperature():
+    x = "/sys/bus/iio/devices/iio:device0/in_temp0_"
+    try:
+        return round((int(read(x + "raw")) + int(read(x + "offset")))
+                     * float(read(x + "scale")) / 1000, 1)
+    except ValueError:
+        return None
+
+
+def boot_cause(prev, reset, dump):
+    """Why the box started. prev: the last boot's state; reset: the chip's
+    REBOOT_STATUS (its bits stay until power goes: compare)."""
+    if not prev:
+        return "first start with a logbook"
+    if dump:
+        return "kernel crash"
+    end = prev.get("end")
+    if end == "caretaker":
+        return "rebooted by the caretaker"
+    if end:
+        return "restarted or shut down normally"
+    if reset is None:
+        return "unexpected: power cut or crash"
+    soft, dog = 1 << 19, 1 << 16
+    if reset & dog and not (prev.get("reset") or 0) & dog:
+        return "hardware watchdog: the system hung"
+    if not reset & (soft | dog):
+        return "power cut"
+    return "unexpected restart: crash or hang"
+
+
+def reset_status():
+    # SLCR REBOOT_STATUS, read only
+    ok, s = run(["devmem", "0xF8000258"], 5)
+    try:
+        return int(s, 16) if ok else None
+    except ValueError:
+        return None
+
+
+def slot():
+    m = re.search(r"rauc\.slot=(\w+)", read("/proc/cmdline"))
+    return m.group(1) if m else None
+
+
+def version():
+    """The running slot's bundle, from RAUC's own record."""
+    want = {"A": "rootfs.0", "B": "rootfs.1"}.get(slot())
+    for part in read("/data/rauc/central.raucs").split("[slot.")[1:]:
+        m = re.search(r"^bundle\.version=(\S+)", part, re.M)
+        if m and want and part.startswith(want + "]"):
+            return m.group(1).rsplit("-", 1)[-1]
+    return None
+
+
+def tries_left(name):
+    ok, s = run(["fw_printenv", "-n", f"BOOT_{name}_LEFT"], 10)
+    try:
+        return int(s, 0 if s.startswith("0x") else 16) if ok else 0
+    except ValueError:
+        return 0
+
+
+def installing():
+    return any("rauc\0install" in read(f"/proc/{p}/cmdline") for p in pids())
+
+
+# --------------------------------------------------------------- daemon ---
+
+class Caretaker:
+    def __init__(self):
+        self.book = Book()
+        self.svcs = [s for s in services() if s.installed()]
+        self.watch = Watch(self.book)
+        self.log = LogFollower(skip=(load(BOOK + "/state.json") or {}).get("boot")
+                               == read("/proc/sys/kernel/random/boot_id").strip())
+        self.state = {}
+        self.out, self.out_at, self.idle_since = None, 0.0, None
+        self.stuck, self.stuck_saved = {}, set()
+        self.rss0 = {}
+        self.hold_until = 0.0
+        self.booted, self.procs = False, None
+        self.next = {"check": 0.0, "stuck": 0.0, "hour": time.monotonic() + HOUR}
+
+    # - state kept over boots -
+    def save_state(self, wait=0, **kw):
+        self.state.update(kw, alive=int(time.time()),
+                          up=int(float((read("/proc/uptime").split() or [0])[0])))
+        self.book.put(save, BOOK + "/state.json", dict(self.state), wait=wait)
+
+    def on_boot(self):
+        """Once the clock is right (or after 2 minutes anyway)."""
+        prev = load(BOOK + "/state.json")
+        boot = read("/proc/sys/kernel/random/boot_id").strip()
+        reset = reset_status()
+        dumps = self.collect_dumps()
+        if prev and prev.get("boot") == boot:
+            if prev.get("end") != "stopped":
+                self.book.event("caretaker", "started again: it had stopped unexpectedly")
+        else:
+            cause = boot_cause(prev, reset, any("dmesg" in d for d in dumps))
+            kw = {}
+            if prev and not prev.get("end") and prev.get("alive"):
+                kw["last_sign_of_life"] = prev["alive"]
+            self.book.event("boot", f"{cause}, slot {slot() or '-'}",
+                            tries_left=tries_left(slot()) if slot() else None,
+                            version=version(), reset=reset, **kw)
+            if cause not in ("restarted or shut down normally", "rebooted by the caretaker",
+                             "power cut") and prev:
+                self.book.count("unexpected restarts")
+        self.state = {"boot": boot, "reset": reset, "end": None}
+        self.save_state()
+
+    def collect_dumps(self):
+        """The kernel's last words, kept in RAM over a restart (ramoops)."""
+        d = ROOT + "/sys/fs/pstore"
+        if not ROOT and os.path.isdir(d) and not os.path.ismount(d):
+            run(["mount", "-t", "pstore", "pstore", d], 5)
+        got = []
+        for f in sorted(glob.glob(d + "/*")):
+            name = os.path.basename(f)
+            text = "\n".join(x for x in map(redact, read(f[len(ROOT):]).splitlines())
+                             if x is not None)
+            # the console's log comes back after every restart: worth keeping
+            # only after an unexpected one
+            prev = load(BOOK + "/state.json") or {}
+            if "dmesg" in name or not prev.get("end"):
+                if text and not self.book.incident("last-words-" + name, text, wait=10):
+                    continue
+                got.append(name)
+            try:
+                os.unlink(f)
+            except OSError:
+                pass
+        return got
+
+    # - checks -
+    def fast(self):
+        return os.path.exists(REQ + "/fast")
+
+    def look_at_output(self):
+        now, pos = time.monotonic(), output_position()
+        h = hub()
+        busy = (pos != self.out and pos[0] == "RUNNING") or h.get("bypass") or h.get("current")
+        hubdead = any(s.name == "audiohub" and s.why for s in self.svcs)
+        if hubdead:                     # what it says is old
+            busy = pos != self.out and pos[0] == "RUNNING"
+        self.out = pos
+        if busy:
+            self.idle_since = None
+        elif self.idle_since is None:
+            self.idle_since = now
+
+    def idle(self):
+        return self.idle_since is not None and time.monotonic() - self.idle_since >= IDLE_S
+
+    def check(self, s):
+        now = time.monotonic()
+        if now < s.not_before:
+            return
+        why = s.check()
+        if not why:
+            if not s.ok and s.ok is not None:
+                self.book.event("works again", s.name)
+            s.ok, s.why, s.fails = True, None, 0
+            s.kin = s.processes(self.procs)
+            s.good_since = s.good_since or now
+            if s.failed or (s.tries and now - s.good_since >= STEADY_S):
+                s.tries, s.failed = 0, False
+            self.clear_pending(s)
+            return
+        s.good_since, s.why = None, why
+        s.fails += 1
+        if s.fails < FAILS or now < self.hold_until:
+            return
+        s.ok = False
+        if s.tries >= TRIES and not self.fast():
+            if not s.failed:
+                s.failed, s.retry_at = True, now + RETRY_S
+                self.book.event("failed", f"{s.name}: {why}; {s.tries} restarts didn't help")
+            if s.reboot:
+                self.want_reboot(s)
+            if now < s.retry_at:
+                return
+            s.retry_at = now + RETRY_S
+        self.restart(s, why)
+
+    def restart(self, s, why):
+        self.book.incident(s.name, snapshot(f"{s.name}: {why}", s.main_pids()))
+        ok, out = s.restart()
+        s.tries += 1
+        s.restarts += 1
+        s.fails, s.not_before = 0, time.monotonic() + (5 if self.fast() else GRACE_S)
+        self.book.event("restart", f"{s.name}: {why}", service=s.name,
+                        **({} if ok else {"problem": out[-200:]}))
+
+    def want_reboot(self, s):
+        if not self.idle() or installing():
+            return
+        name = slot()
+        left = tries_left(name) if name else 0
+        if left <= 0:
+            if self.watch.once("no tries", 24 * HOUR):
+                self.book.event("stays up", f"{s.name} still fails, and slot {name} has no "
+                                            "boot tries left")
+            return
+        try:
+            save(PENDING, {"slot": name, "service": s.name})
+        except OSError as e:
+            log.warning("pending: %s", e)
+        self.book.event("reboot", f"{s.name}: {s.why} ({left} boot tries left)", wait=5)
+        self.save_state(wait=5, end="caretaker")
+        threading.Thread(target=os.sync, daemon=True).start()
+        time.sleep(2)
+        run(["/sbin/reboot"], 20)
+        time.sleep(90)
+        run(["/sbin/reboot", "-f"], 20)
+
+    def clear_pending(self, s):
+        p = load(PENDING)
+        if not p or p.get("service") != s.name or p.get("slot") != slot():
+            return
+        if time.monotonic() - s.good_since < 2 * CHECK_S:
+            return
+        try:
+            os.unlink(PENDING)
+        except OSError:
+            return
+        self.book.event("reboot helped", s.name)
+        if read("/run/audioone-mark-good").startswith("bad"):
+            run(["/etc/init.d/audioone-mark-good", "start"], 10)
+
+    def check_stuck(self):
+        now, cur = time.monotonic(), stuck_tasks()
+        self.stuck = {k: self.stuck[k] if k in self.stuck and self.stuck[k][0] == n else (n, now)
+                      for k, n in cur.items()}
+        self.stuck_saved &= set(self.stuck)
+        new = [k for k, (_, t) in self.stuck.items()
+               if now - t >= STUCK_S and k not in self.stuck_saved]
+        if new:
+            self.stuck_saved.update(new)
+            names = sorted({read(f"/proc/{p}/task/{t}/comm").strip() for p, t in new})
+            text = snapshot("stuck in the kernel: " + ", ".join(names),
+                            sorted({p for p, _ in new}))
+            self.book.incident("stuck", text)
+            self.book.event("stuck in the kernel", ", ".join(names))
+            self.save_state()
+
+    def measure(self):
+        """Once an hour: highest values, and what is unusual."""
+        b, w = self.book, self.watch
+        t = temperature()
+        b.top("temperature C", t)
+        if t and t > 80 and w.once("hot", 24 * HOUR):
+            b.event("unusual", f"{t} C on the chip")
+        mem = dict(re.findall(r"^(\w+):\s+(\d+)", read("/proc/meminfo"), re.M))
+        free = int(mem.get("MemAvailable", 0)) // 1024
+        b.top("memory used MB", int(mem.get("MemTotal", 0)) // 1024 - free)
+        if mem and free < 150 and w.once("memory", 24 * HOUR):
+            b.event("unusual", f"only {free} MB of memory free")
+        for s in self.svcs:
+            for p in s.main_pids()[:1]:
+                n = sum(map(rss_mb, family([p])))
+                b.top(f"{s.name} MB", n)
+                st = (stat_of(p) or (0, 0, 0))[2]
+                p0, n0 = self.rss0.setdefault(s.name, (st, n))
+                if p0 != st:
+                    self.rss0[s.name] = st, n
+                elif n > 2 * n0 and n > n0 + 40 and w.once("grows " + s.name, 24 * HOUR):
+                    b.event("unusual", f"{s.name} grew from {n0} to {n} MB")
+        try:
+            st = os.statvfs(ROOT + "/data")
+            gb = st.f_bavail * st.f_frsize / 2**30
+            if gb < 1 and w.once("disk", 24 * HOUR):
+                b.event("unusual", f"only {gb:.1f} GB free on /data")
+        except OSError:
+            pass
+        clocks = (load(ROOT + "/run/spdifmon.json") or {}).get("clocks") or {}
+        for c in ("cr45", "cr49"):
+            ppm = (clocks.get(c) or {}).get("ppm")
+            if ppm is not None:
+                b.top(f"{c} ppm off", abs(ppm))
+                if abs(ppm) > 100 and w.once(c, 24 * HOUR):
+                    b.event("unusual", f"{c} is {ppm:+.0f} ppm off")
+        days = read("/run/soloist/expires").strip()
+        if days.isdigit() and int(days) < 14 and w.once("expires", 24 * HOUR):
+            b.event("unusual", f"Spotify's program expires in {days} days")
+
+    def attention(self):
+        return [f"{s.name}: {s.why or 'failed'}" for s in self.svcs if s.failed]
+
+    def publish(self):
+        d = {"time": int(time.time()), "attention": self.attention(),
+             "hold": max(0, int(self.hold_until - time.monotonic())),
+             "services": {s.name: {"ok": s.ok if s.ok is not None else None, "why": s.why,
+                                   "restarts": s.restarts} for s in self.svcs},
+             "totals": self.book.totals, "recent": list(self.book.recent)}
+        try:
+            save(STATUS, d, sync=False)
+        except OSError as e:
+            log.warning("status: %s", e)
+
+    def requests(self):
+        for name in ("checked", "hold"):
+            p = f"{REQ}/{name}"
+            if not os.path.exists(p):
+                continue
+            try:
+                with open(p) as f:
+                    v = f.read(20).strip()
+                os.unlink(p)
+            except OSError:
+                continue
+            if name == "checked":
+                self.book.reset()
+            else:
+                m = min(240, int(v)) if v.isdigit() else 0
+                self.hold_until = time.monotonic() + 60 * m
+                self.book.event("hold", f"no restarts for {m} minutes")
+
+    def tick(self):
+        now = time.monotonic()
+        if not self.booted:
+            up = float((read("/proc/uptime").split() or [0])[0])
+            if time.time() > YEAR_OK or up > 180:
+                self.booted = True
+                self.on_boot()
+        self.requests()
+        for s in self.svcs:
+            if s.fresh:
+                s.fresh.look()
+        for x in self.log.lines():
+            self.watch.line(x)
+        self.look_at_output()
+        if now >= self.next["stuck"]:
+            self.next["stuck"] = now + STUCK_CHECK_S
+            self.check_stuck()
+        if now >= self.next["check"]:
+            self.next["check"] = now + (FAST_S if self.fast() else CHECK_S)
+            self.procs = table()
+            for s in self.svcs:
+                self.check(s)
+        if now >= self.next["hour"]:
+            self.next["hour"] = now + HOUR
+            self.measure()
+            self.book.put(self.book._totals)
+            self.save_state()
+        self.publish()
+
+    def stop(self, *a):
+        """init stops us at a shutdown (and nobody else does)."""
+        if self.booted and self.state.get("end") != "caretaker":
+            level = run(["runlevel"], 3)[1].split()[-1:]
+            self.save_state(wait=4, end="shutdown" if level in (["0"], ["6"]) else "stopped")
+        os._exit(0)
+
+
+def daemon():
+    h = logging.handlers.SysLogHandler("/dev/log")
+    h.setFormatter(logging.Formatter("caretaker: %(message)s"))
+    log.addHandler(h)
+    log.setLevel(logging.INFO)
+    os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+    os.makedirs(REQ, exist_ok=True)
+    os.chmod(REQ, 0o1777)
+    try:
+        os.unlink(REQ + "/fast")
+    except OSError:
+        pass
+    c = Caretaker()
+    signal.signal(signal.SIGTERM, c.stop)
+    log.info("started, looks after %s", ", ".join(s.name for s in c.svcs))
+    while True:
+        t = time.monotonic()
+        try:
+            c.tick()
+        except Exception as e:          # one bad reading must not end it
+            log.exception("tick: %s", e)
+        time.sleep(max(0.5, TICK - (time.monotonic() - t)))
+
+
+# --------------------------------------------------------------- report ---
+
+def events_since(t0):
+    """Events of the logbook since t0. Those without a time (the clock wasn't
+    set yet) belong to the event before them."""
+    out, last = [], 0
+    for p in (BOOK + "/events.jsonl.1", BOOK + "/events.jsonl"):
+        try:
+            with open(p, errors="replace") as f:
+                for line in f:
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue        # cut off by a power cut
+                    last = e.get("t") or last
+                    if last >= t0:
+                        out.append(e)
+        except OSError:
+            pass
+    return out
+
+
+GOOD = ("boot", "works again", "reboot helped", "caretaker", "hold")
+
+
+def report(as_json=False):
+    st = load(STATUS) or {}
+    tot = st.get("totals") or load(BOOK + "/totals.json") or Book.fresh()
+    ev = events_since(tot["since"])
+    if as_json:
+        return json.dumps({"status": st, "totals": tot, "events": ev})
+    when = lambda t: time.strftime("%d %b %H:%M", time.localtime(t)) if t else "(no clock)  "
+    out = [f"AudioOne, since {when(tot['since'])} "
+           f"({(time.time() - tot['since']) / 86400:.1f} days)"]
+    att = st.get("attention")
+    age = time.time() - st.get("time", 0)
+    if age > 60:
+        out.append("ATTENTION: the caretaker itself isn't running")
+    elif att:
+        out += ["ATTENTION: " + a for a in att]
+    else:
+        out.append("Working now: " + ", ".join(
+            n for n, s in (st.get("services") or {}).items() if s["ok"]))
+    c = dict(tot["count"])
+    out += ["", "Totals"]
+    out += [f"  {n:24} {c[n]}" for n in sorted(c)] or ["  nothing yet"]
+    out += [f"  highest {n:16} {v} ({when(t)})" for n, (v, t) in sorted(tot["max"].items())]
+    bad = [e for e in ev if e["kind"] not in GOOD]
+    out += ["", f"Events ({len(ev)}, {len(bad)} to look at)"]
+    for e in ev[-200:]:
+        x = "" if e["kind"] in GOOD else "!"
+        more = f" (last sign of life {when(e['last_sign_of_life'])})" \
+            if e.get("last_sign_of_life") else ""
+        out.append(f"{x:1} {when(e.get('t'))}  {e['kind']}: {e['text']}{more}")
+    try:
+        inc = [f for f in sorted(os.listdir(BOOK + "/incidents"))
+               if os.path.getmtime(f"{BOOK}/incidents/{f}") >= tot["since"]]
+    except OSError:
+        inc = []
+    out += ["", f"Incidents saved: {len(inc)}"] + ["  " + f for f in inc[-20:]]
+    return "\n".join(out)
+
+
+def request(name, text=""):
+    try:
+        with open(f"{REQ}/{name}", "w") as f:
+            f.write(text)
+    except OSError as e:
+        sys.exit(f"the caretaker isn't running: {e}")
+
+
+# ------------------------------------------------------------- selftest ---
+
+def selftest(names):
+    """Kill, then freeze each service; the daemon must bring it back."""
+    if os.geteuid() != 0:
+        sys.exit("selftest needs root")
+    if names == ["panic"]:
+        print("crashing the kernel; the box restarts by itself", flush=True)
+        os.sync()
+        with open("/proc/sys/kernel/sysrq", "w") as f:
+            f.write("1")
+        with open("/proc/sysrq-trigger", "w") as f:
+            f.write("c")
+    todo = [s for s in services() if s.installed() and (not names or s.name in names)]
+    bad = 0
+    request("fast")
+    try:
+        for how, sig in (("killed", signal.SIGKILL), ("frozen", signal.SIGSTOP)):
+            for s in todo:
+                if how == "frozen" and not (s.probe or s.fresh) or \
+                        how == "frozen" and s.name == "soloist":
+                    continue            # only its process is looked at
+                old = s.processes()
+                n0 = ((load(STATUS) or {}).get("services") or {}).get(s.name, {}).get("restarts")
+                if not old or n0 is None:
+                    print(f"FAIL  {s.name}: not running before the test", flush=True)
+                    bad += 1
+                    continue
+                for p in s.main_pids():
+                    os.kill(p, sig)
+                t = time.monotonic()
+                while time.monotonic() - t < 120:
+                    time.sleep(1)
+                    d = ((load(STATUS) or {}).get("services") or {}).get(s.name, {})
+                    if d.get("restarts", 0) > n0 and d.get("ok") and s.main_pids() \
+                            and not d.get("why"):
+                        break
+                else:
+                    print(f"FAIL  {s.name} {how}: not back after 120 s ({d})", flush=True)
+                    bad += 1
+                    continue
+                left = [p for p, st in old.items() if alive(p, st)]
+                ok = not left
+                bad += not ok
+                print(f"{'PASS' if ok else 'FAIL'}  {s.name} {how}: back after "
+                      f"{time.monotonic() - t:.0f} s" + (f", but {left} still run" if left else ""),
+                      flush=True)
+    finally:
+        try:
+            os.unlink(REQ + "/fast")
+        except OSError:
+            pass
+    print(f"{bad} failed" if bad else "all came back")
+    return 1 if bad else 0
+
+
+def main():
+    a = sys.argv[1:]
+    if not a:
+        return daemon()
+    if a[0] == "report":
+        print(report("--json" in a))
+    elif a[0] == "checked":
+        request("checked")
+    elif a[0] == "hold" and len(a) == 2:
+        request("hold", a[1])
+    elif a[0] == "selftest":
+        return selftest(a[1:])
+    else:
+        print(__doc__)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

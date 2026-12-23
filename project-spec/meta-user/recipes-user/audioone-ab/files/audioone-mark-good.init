@@ -11,6 +11,8 @@
 #   - audiohub runs and /run/audiohub.json is fresh
 #   - gmrender answers on its UPnP port
 #   - /run/spdifmon.json is fresh
+#   - the service the caretaker rebooted for works again (it removes PENDING):
+#     so its reboots end when the slot's tries do
 # If any check still fails after 120 s, the slot is not marked good. A slot
 # RAUC installed that has never passed (a trial boot of an update) is then
 # rebooted, so U-Boot burns its tries and falls back to the other slot. A
@@ -21,6 +23,7 @@
 TIMEOUT=120
 STATE=/run/audioone-mark-good
 PROVEN=/data/rauc/proven     # .A / .B: the install id that passed
+PENDING=/data/rauc/pending   # {"slot": "A", "service": "..."}
 
 log() { echo "audioone-mark-good: $*"; logger -t audioone-mark-good "$*" 2>/dev/null; }
 
@@ -40,6 +43,10 @@ check() {
 	wget -q -T 3 -O /dev/null "http://${ip:-127.0.0.1}:49494/description.xml" \
 		|| { echo "gmrender doesn't answer"; return 1; }
 	fresh /run/spdifmon.json || { echo "/run/spdifmon.json not fresh"; return 1; }
+	if grep -q "\"slot\": \"$slot\"" $PENDING 2>/dev/null; then
+		echo "still failing after a reboot: $(sed -n 's/.*"service": "\([^"]*\)".*/\1/p' $PENDING)"
+		return 1
+	fi
 	return 0
 }
 

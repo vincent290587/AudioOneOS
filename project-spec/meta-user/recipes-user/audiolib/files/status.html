@@ -62,6 +62,7 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
   <section id="sys"><h2>System</h2></section>
   <section id="upd"><h2>Updates (A/B)</h2></section>
   <section id="svc"><h2>Services</h2></section>
+  <section id="care"><h2>Logbook</h2></section>
   <section id="spot"><h2>Spotify Connect</h2></section>
   <section id="splink"><h2>Stars → Spotify playlist</h2>
     <p class="dim" style="margin:0 0 8px;font-size:14px">Starred songs go to the private playlist
@@ -256,6 +257,23 @@ function services(sys) {
   $("#svc").innerHTML = `<h2>Services</h2><div class="chips">${chips}</div>`;
 }
 
+function care(sys) {
+  const c = sys.caretaker;
+  if (!c || c.age > 60) { $("#care").innerHTML = '<h2>Logbook</h2><div class="bad">the caretaker is not running</div>'; return; }
+  const when = t => t ? new Date(t * 1000).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "—";
+  const n = c.totals.count, top = c.totals.max["temperature C"];
+  const ev = (c.recent || []).slice(-6).reverse().map(e =>
+    `<tr><td class="dim" style="white-space:nowrap">${when(e.t)}</td><td>${esc(e.kind)}: ${esc(e.text)}</td></tr>`).join("");
+  $("#care").innerHTML = "<h2>Logbook</h2>" + dl([
+    ["State", c.attention.length ? `<span class="bad">needs attention: ${c.attention.map(esc).join("; ")}</span>` : '<span class="ok">all services answer</span>'],
+    ["Since", when(c.totals.since)],
+    ["Tracks verified", esc(n["tracks verified"] || 0) + (n["not bit-perfect"] ? ` · <span class="bad">${esc(n["not bit-perfect"])} not bit-perfect</span>` : "")],
+    ["Restarts", `${esc(n.restart || 0)} of a service, ${esc(n.reboot || 0)} of the box`],
+    ["Kernel errors", esc(n["kernel error"] || 0)],
+    top && ["Hottest", `${esc(top[0])} °C (${when(top[1])})`],
+  ]) + (ev ? `<table style="margin-top:10px">${ev}</table>` : "");
+}
+
 async function post(path, body) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
@@ -277,7 +295,7 @@ async function tick() {
     const [sys, st] = await Promise.all([fetch("/api/system").then(r => r.json()),
                                          fetch("/api/status").then(r => r.json())]);
     window._st = st;
-    output(st); integrity(st); sources(sys); system(sys); updates(sys); services(sys); spotify(st, sys);
+    output(st); integrity(st); sources(sys); system(sys); updates(sys); services(sys); care(sys); spotify(st, sys);
     const pl = sys.spotify_playlist || {};
     if (pl.client_id && !$("#lkid").value) $("#lkid").value = pl.client_id;
     last = Date.now();

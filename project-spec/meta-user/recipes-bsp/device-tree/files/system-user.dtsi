@@ -14,6 +14,17 @@
         reg = <0x30000000 0x01000000>;
     };
     
+    /* The kernel's last messages, kept over a restart (not a power cut);
+       the caretaker saves them at the next boot. U-Boot loads nothing here. */
+    ramoops@2ff00000 {
+        compatible = "ramoops";
+        no-map;
+        reg = <0x2ff00000 0x100000>;
+        record-size = <0x20000>;
+        console-size = <0x40000>;
+        ecc-size = <16>;
+    };
+
     /* New CMA reservation (e.g., 128MB at 0x31000000) */
     linux,cma {
       compatible = "shared-dma-pool";
