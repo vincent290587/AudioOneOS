@@ -776,6 +776,10 @@ def soak(run, hours):
     while time.time() < end:
         if time.time() >= hourly:
             hourly = time.time() + 3600
+            # the album is still playing: a UPnP Stop alone looks like the end
+            # of the track to audiolib, which then plays the next one
+            run.b.guard()
+            run.b.api("/api/control", {"action": "stop"})
             run.one("stress", "end-of-track race", stress_race)
             run.one("stress", "second choice", stress_choice)
             for name, fn in GROUPS["health"][:1] + GROUPS["health"][4:5]:
