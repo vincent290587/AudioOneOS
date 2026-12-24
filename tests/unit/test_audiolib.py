@@ -256,6 +256,43 @@ class ApiTest(unittest.TestCase):
         self.req("POST", "/api/control", {"action": "resume"})
         self.assertEqual(asked, ["resume"])
 
+    def test_no_gap_while_airplay_pauses(self):
+        """audiohub says "nothing plays" a second before nowplaying says
+        "paused": Play in between must still reach the phone."""
+        p, asked = self.srv.player, []
+        for k in ("airplay", "airplay_control", "output_status"):
+            self.addCleanup(setattr, A, k, getattr(A, k))
+        air, src = {"playing": True, "title": "T", "remote": True}, "airplay"
+        A.airplay = lambda s: air
+        A.airplay_control = lambda s, a: asked.append((a, s["playing"])) or True
+        A.output_status = lambda: {"source": src}
+        p.spotify = A.Spotify()
+        p.queue = [p._entry(item(1)), p._entry(item(2))]
+        self.req("POST", "/api/control", {"action": "pause"})
+        air = src = None
+        st = json.loads(self.req("GET", "/api/status")[1])
+        self.assertEqual((st["airplay"]["title"], st["airplay"]["playing"]), ("T", False))
+        self.assertNotIn("first", st["queue"])
+        self.req("POST", "/api/control", {"action": "resume"})
+        self.assertEqual((asked, p.started), ([("pause", True), ("resume", False)], []))
+        p.held_at -= 11                                 # the phone has left
+        self.assertTrue(json.loads(self.req("GET", "/api/status")[1])["queue"]["first"])
+
+    def test_play_all_shuffled(self):
+        p, lib = self.srv.player, self.srv.lib
+        p.spotify = A.Spotify()
+        lib.tracks_below = lambda oid: [item(i) for i in range(50)]
+        firsts = set()
+        for _ in range(6):
+            p.started_at = 0
+            self.req("POST", "/api/play", {"container": "all", "shuffle": True})
+            firsts.add(p.uri)
+        self.assertGreater(len(firsts), 1)
+        self.assertEqual(len(p.queue), 50)
+        self.assertTrue(json.loads(self.req("GET", "/api/queue")[1])["shuffle"])
+        self.req("POST", "/api/queue", {"shuffle": False})
+        self.assertEqual([x["title"] for x in p.queue], [item(i)["title"] for i in range(50)])
+
     def test_undo_is_offered_and_taken(self):
         p = self.srv.player
         p.spotify = A.Spotify()
@@ -427,6 +464,61 @@ class QueueTest(unittest.TestCase):
         self.assertIsNone(p.undo)
         p.edit(clear=True)                              # the last song: nothing after it
         self.assertIsNone(p.undo)
+
+    def order(self):
+        return [int(x["title"][1:]) for x in self.p.queue]
+
+    def test_shuffle_plays_each_song_once(self):
+        p = self.p
+        p.play([item(i) for i in range(30)], 4)
+        p.set_shuffle(True)
+        o = self.order()
+        self.assertEqual((o[0], p.pos, len(p.started), sorted(o)), (4, 0, 1, list(range(30))))
+        self.assertNotEqual(o[1:], sorted(o[1:]))
+        for _ in range(29):
+            p.watch()
+            p.state = "STOPPED"
+            p.watch()
+        self.assertEqual(sorted(p.started), sorted(item(i)["url"] for i in range(30)))
+
+    def test_shuffle_off_goes_on_in_the_album_s_order(self):
+        p = self.p
+        p.play([item(i) for i in range(30)], 0, None, True)
+        p.step(1)
+        now = self.order()[1]
+        qid = p.queue[1]["qid"]
+        p.set_shuffle(False)
+        self.assertEqual((self.order(), p.pos), (list(range(30)), now))
+        self.assertEqual((p.queue[p.pos]["qid"], len(p.started)), (qid, 2))
+        p.set_shuffle(True)             # on again: the two that played stay behind
+        self.assertEqual((p.pos, self.order()[:2], len(set(self.order()))), (1, [0, now], 30))
+
+    def test_shuffle_and_new_songs(self):
+        p = self.p
+        p.play([item(i) for i in range(20)], 0, None, True)
+        p.add([item(i) for i in range(20, 40)])
+        self.assertLess(min(self.order().index(i) for i in range(20, 40)), 20)      # in between
+        p.add([item(50), item(51)], soon=True)
+        self.assertEqual(self.order()[:3], [0, 50, 51])
+        p.set_shuffle(False)
+        self.assertEqual(self.order(), [0, 50, 51] + list(range(1, 40)))
+        self.assertEqual(p.pos, 0)
+
+    def test_shuffle_of_a_waiting_queue_starts_nothing(self):
+        p, self.source = self.p, "airplay"
+        p.add([item(i) for i in range(20)])
+        p.set_shuffle(True)
+        self.assertEqual((p.pos, p.started, sorted(self.order())), (-1, [], list(range(20))))
+        p.set_shuffle(False)
+        self.assertEqual((p.pos, self.order()), (-1, list(range(20))))
+
+    def test_undo_of_the_shuffle_button(self):
+        p = self.p
+        p.play([item(i) for i in range(9)], 3)
+        p.play([item(i) for i in range(20, 29)], 0, None, True)
+        self.assertTrue(p.shuffle)
+        p.undo_change(p.undo["id"])
+        self.assertEqual((p.shuffle, self.order(), p.pos), (False, list(range(9)), 3))
 
     def test_undo_too_late(self):
         self.p.play([item(1), item(2)], 0)

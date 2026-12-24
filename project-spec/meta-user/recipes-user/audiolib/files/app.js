@@ -8,6 +8,7 @@
 //   player and two rows, not the page.
 import {html, render, useState, useEffect, useLayoutEffect, useRef} from "/preact.js";
 
+const ALL = "1$4";                      // the media server's "All Music"
 const TABS = [["Radio", "#/radio"], ["★ Starred", "#/starred"], ["Albums", "#/browse/1$7"],
               ["Artists", "#/browse/1$6"], ["Genres", "#/browse/1$5"], ["Folders", "#/browse/1$14"]];
 const FRESH_MS = 60000;                 // a listing this young isn't asked again
@@ -273,6 +274,7 @@ const I = {
   play: "M8 5.1v13.8a.9.9 0 0 0 1.4.8l10.6-6.9a.9.9 0 0 0 0-1.6L9.4 4.3A.9.9 0 0 0 8 5.1z",
   add: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
   soon: "M4 6h11v2H4zM4 11h7v2H4zM4 16h7v2H4zM14 11.2v7.6a.7.7 0 0 0 1.1.6l5.6-3.8a.7.7 0 0 0 0-1.2l-5.6-3.8a.7.7 0 0 0-1.1.6z",
+  shuffle: "M16.5 4 20.5 7.5 16.5 11V8.6h-1.6c-1 0-1.9.5-2.4 1.3l-3.1 4.7A4.9 4.9 0 0 1 5.300 16.800H3.500v-2.200h1.800c1 0 1.900-.5 2.400-1.300l3.100-4.700a4.900 4.900 0 0 1 4.100-2.200h1.600zM16.500 13v2.400h-1.600c-.7 0-1.400-.3-1.900-.8l-1.300 1.900a4.900 4.900 0 0 0 3.200 1.100h1.600V20l4-3.500zM3.500 6.400v2.200h1.800c.7 0 1.300.200 1.800.7l1.300-1.900a4.900 4.900 0 0 0-3.100-1z",
   list: "M4 6h16v2H4zM4 11h16v2H4zM4 16h10v2H4z",
   grip: "M9 5h2v2H9zM13 5h2v2h-2zM9 11h2v2H9zM13 11h2v2h-2zM9 17h2v2H9zM13 17h2v2h-2z",
   pause: "M6.2 5h1.8a1.2 1.2 0 0 1 1.2 1.2v11.6A1.2 1.2 0 0 1 8 19H6.2A1.2 1.2 0 0 1 5 17.8V6.2A1.2 1.2 0 0 1 6.2 5zM16 5h1.8A1.2 1.2 0 0 1 19 6.2v11.6a1.2 1.2 0 0 1-1.2 1.2H16a1.2 1.2 0 0 1-1.2-1.2V6.2A1.2 1.2 0 0 1 16 5z"};
@@ -426,7 +428,9 @@ function List({data, error, what, open, from}) {
 
 // play or queue everything on the page
 function Whole({what, name, all, onPlay}) {
-  return html`<div class="whole"><button class="btn go" onClick=${onPlay}><${Icon} d=${I.play}/>${all}</button>
+  const mixed = () => play("all", {...what, shuffle: true});
+  return html`<div class="whole"><button class="btn go" onClick=${() => status.get()?.queue?.shuffle ? mixed() : onPlay()}><${Icon} d=${I.play}/><span>Play<span class="more">${all.slice(4)}</span></span></button>
+    <button class="btn" title="Shuffle" aria-label=${"Shuffle " + name} onClick=${mixed}><${Icon} d=${I.shuffle}/><span>Shuffle</span></button>
     <button class="btn" title="Play next" aria-label="Play next" onClick=${() => add(what, name, true)}><${Icon} d=${I.soon}/><span>Play next</span></button>
     <button class="btn" title="Add to queue" aria-label="Add to queue" onClick=${() => add(what, name, false)}><${Icon} d=${I.add}/><span>Add to queue</span></button></div>`;
 }
@@ -547,7 +551,13 @@ function Player() {
       <span class="info"><span class="t">${p.on ? p.title : q.waiting || "Nothing playing"}</span>
         <span class="s">${p.on ? join(" · ", p.artist, p.album) : q.waiting ? "Waiting in the queue: press Play" : ""}</span></span></button>
     <div class="mid"><${Controls} s=${s} p=${p}/><${Time} p=${p}/></div>
-    <div class="right"><${Sound} s=${s} p=${p}/><button class="tolist" title="The queue" aria-label=${`The queue, ${left} to come`} onClick=${openNow}><${Icon} d=${I.list}/>${left > 0 ? html`<b>${left}</b>` : ""}</button></div></div>`;
+    <div class="right"><${Sound} s=${s} p=${p}/><${Shuffle} on=${q.shuffle}/><button class="tolist" title="The queue" aria-label=${`The queue, ${left} to come`} onClick=${openNow}><${Icon} d=${I.list}/>${left > 0 ? html`<b>${left}</b>` : ""}</button></div></div>`;
+}
+
+// the switch: what's to come in random order, or as listed
+function Shuffle({on, word}) {
+  return html`<button class=${`${word ? "btn" : "tolist"} mix ${on ? "on" : ""}`} aria-pressed=${!!on} title=${on ? "Shuffle is on" : "Shuffle is off"} aria-label="Shuffle"
+    onClick=${async () => { await edit({shuffle: !on}); say(on ? "Shuffle off: in the usual order" : "Shuffle on: in random order"); }}><${Icon} d=${I.shuffle}/>${word ? "Shuffle" : ""}</button>`;
 }
 
 // The queue: click plays, the grip drags, ✕ removes. While dragging, rows only
@@ -596,9 +606,10 @@ function Now() {
       <h2>${p.on ? p.title : sq.waiting || "Nothing playing"}</h2><div class="by">${join(" · ", p.artist, p.album)}</div>
       <${Time} p=${p}/><${Controls} s=${s} p=${p}/><${Sound} s=${s} p=${p}/></section>
     ${q?.length > (p.radio ? 1 : 0) ? html`<section class="queue"><div class="qhead"><span class="rgroup">${q.pos < 0 ? `Queue: ${q.length} waiting` : `Queue: ${q.pos + 1} of ${q.length}`}</span>
-      ${q.length - q.pos > 1 ? html`<button class="btn" onClick=${() => edit({clear: true})}>Clear</button>` : ""}</div>
+      <span><${Shuffle} on=${sq.shuffle} word/>${q.length - q.pos > 1 ? html`<button class="btn" onClick=${() => edit({clear: true})}>Clear</button>` : ""}</span></div>
       <${Queue} q=${q}/>${q.length > q.items.at(-1).pos + 1 ? html`<div class="msg">and ${q.length - q.items.at(-1).pos - 1} more</div>` : ""}</section>`
-      : html`<section class="queue empty"><div class="msg">The queue is empty. Add songs, albums or folders with +.</div></section>`}
+      : html`<section class="queue empty"><div class="msg">The queue is empty. Add songs, albums or folders with +.</div>
+        <button class="btn mix" onClick=${() => play("all", {container: ALL, shuffle: true})}><${Icon} d=${I.shuffle}/>Shuffle all music</button></section>`}
   </div>`;
 }
 

@@ -240,7 +240,7 @@ const tests = {
     equal(await names(), "T0 T1 T2 T3 T4 T5", "as the box has it, which here changes nothing"); equal(box.posts.pop(), ["/api/queue", {move: 25, before: 22}], "up");
     const end = await at(5); await drag(2, 5); await mouse("mouseReleased", end); await sleep(150); equal(box.posts.pop(), ["/api/queue", {move: 22, before: null}], "down to the end");
     await js("document.querySelectorAll('.queue .x')[1].click()"); await sleep(100); equal(box.posts.pop(), ["/api/queue", {remove: 23}], "removed");
-    await js("document.querySelector('.qhead .btn').click()"); await sleep(100); equal(box.posts, [["/api/queue", {clear: true}]], "cleared, and nothing played");
+    await js("document.querySelector('.qhead .btn:not(.mix)').click()"); await sleep(100); equal(box.posts, [["/api/queue", {clear: true}]], "cleared, and nothing played");
   },
   async "undo: offered when a queue is lost, takes it back, once"() {
     box.status = song("T1"); box.reply = {undo: 77}; await open("#/browse/1$7/1$7$3"); await page("tracks");
@@ -248,6 +248,17 @@ const tests = {
     box.reply = {}; await js("document.querySelector('.toast button').click()"); await sleep(150);
     equal(box.posts.at(-1), ["/api/queue", {undo: 77}], "request"); equal(await js("!!document.querySelector('.toast')"), false, "offer still there");
     await js("document.querySelector('.ctl .stop').click()"); await sleep(150); equal(await js("!!document.querySelector('.toast')"), false, "offer without a loss");
+  },
+  async "shuffle: an album, all music, and the switch"() {
+    await open("#/browse/1$7/1$7$3"); await page("tracks"); await js("document.querySelector('.whole [title=Shuffle]').click()"); await sleep(150);
+    equal(box.posts.pop(), ["/api/play", {container: "1$7$3", shuffle: true}], "album");
+    box.status = song("old", "STOPPED", {output: {source: null}, queue: {pos: -1, length: 0, rev: 1, shuffle: false}});
+    await open("#/now"); await until("the offer", "!!document.querySelector('.queue.empty .btn')"); await js("document.querySelector('.queue.empty .btn').click()"); await sleep(150);
+    equal(box.posts.pop(), ["/api/play", {container: "1$4", shuffle: true}], "all music");
+    await open("#/radio"); await until("off", "document.querySelector('.np .mix')?.getAttribute('aria-pressed') === 'false'"); await js("document.querySelector('.np .mix').click()"); await sleep(150);
+    equal(box.posts.pop(), ["/api/queue", {shuffle: true}], "switch"); box.status = song("T", "PLAYING", {queue: {pos: 0, length: 9, rev: 2, shuffle: true}}); await until("on", "document.querySelector('.np .mix').getAttribute('aria-pressed') === 'true'");
+    await js("location.hash = '#/browse/1$7/1$7$3'"); await page("tracks"); await js("document.querySelector('.whole .go').click()"); await sleep(150);
+    equal(box.posts.pop(), ["/api/play", {container: "1$7$3", shuffle: true}], "Play album while it's on");
   },
   async "a waiting queue shows before a paused Spotify"() {
     const spotify = {active: true, status: "paused", title: "Spotify song", artist: "S"}, queue = {pos: 0, length: 3, rev: 1, waiting: "Mine"};

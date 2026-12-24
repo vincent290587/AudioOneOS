@@ -105,6 +105,10 @@ h2.rgroup { color: var(--text); font-size: 20px; font-weight: 600; text-transfor
 .whole .btn svg { width: 18px; height: 18px; fill: currentColor; }
 .qhead { display: flex; justify-content: space-between; align-items: center; min-height: 34px; margin-bottom: 6px; }
 .qhead .btn { padding: 4px 12px; font-size: 13px; }
+.qhead > span:last-child { display: flex; gap: 8px; }
+.btn.mix { display: inline-flex; align-items: center; gap: 7px; } .btn.mix svg { width: 17px; height: 17px; fill: currentColor; }
+.mix.on, .tolist.mix.on:hover { color: var(--accent); } .btn.mix.on { border-color: var(--accent); }
+.queue.empty { text-align: center; }
 .queue .row { user-select: none; }
 .queue .x { background: none; border: 0; color: var(--dim); width: 30px; height: 30px; border-radius: 50%; padding: 0; margin: 0 -6px; }
 .queue .x:hover { color: var(--warn); background: #343941; }
@@ -210,7 +214,7 @@ main.p-now ~ .np { display: none; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 12px; }
   .card .t { font-size: 14px; margin-top: 6px; } .card .s { font-size: 12px; }
   .rows.cols { grid-template-columns: 1fr; } .radio .q { display: none !important; }
-  .whole .btn:not(.go) { padding: 0; width: 38px; height: 38px; justify-content: center; } .whole .btn:not(.go) span { display: none; }
+  .whole .btn:not(.go) { padding: 0; width: 38px; height: 38px; justify-content: center; } .whole .btn:not(.go) span, .whole .more { display: none; }
   .row { padding: 8px 4px; gap: 10px; } .row .n { width: 22px; }
   .rows .badge { display: none; }
   .album { gap: 14px; align-items: center; } .album .art { width: 116px; } .album h2 { font-size: 19px; } .by { font-size: 14px; } .facts { margin: 5px 0 9px; }

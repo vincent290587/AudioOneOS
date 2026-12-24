@@ -199,3 +199,12 @@ When nothing has the output, Play starts a waiting queue before it resumes
 a paused iPhone or Spotify (`queue.first` in the status). Exception: that
 one was paused on the page (`held`), so Play undoes the pause. The button on
 the box (K1) is unchanged: it resumes what it paused.
+
+### Shuffle
+
+`POST /api/queue {"shuffle": true}` puts every song that hasn't played yet in
+random order after the current one; `false` sorts the queue back (`ord`) and
+goes on from the current song. The queue always is in the order it plays.
+With shuffle on, added songs land anywhere in what's to come, "play next"
+ones right after the current song. `POST /api/play` takes `shuffle` too:
+switch it on and start with any song. Undo brings back the earlier mode.

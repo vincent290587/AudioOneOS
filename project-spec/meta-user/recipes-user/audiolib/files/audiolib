@@ -20,6 +20,7 @@ import html
 import http.client
 import io
 import itertools
+import random
 import json
 import logging
 import logging.handlers
@@ -654,10 +655,14 @@ class Player:
         self.lock = threading.Lock()
         self.last_state = None
         self.interrupted = False        # stopped because another source took over
+        # shuffle: the queue is in the order it plays; each entry keeps its
+        # place in the lists it came from ("ord") and whether it "played"
+        self.shuffle = False
         self.undo = None                # the queue before it was replaced or emptied
         # AirPlay or Spotify paused on the page: Play resumes it, before a
         # queue that waits
         self.held, self.held_at = None, 0.0
+        self.held_air = None            # the AirPlay song paused there
         # impatient clicks: each play request takes a ticket before its
         # (possibly slow) container fetch; only the newest one plays, and
         # the same track asked again within REPEAT_S isn't restarted
@@ -716,6 +721,7 @@ class Player:
         self.avt("SetAVTransportURI", [("CurrentURI", item["url"]),
                                        ("CurrentURIMetaData", meta)])
         self.avt("Play", [("Speed", 1)])
+        item["played"] = True
         self.current = item
         self.started_at = time.monotonic()
         self.last_state, self.interrupted, self.held = "PLAYING", False, None
@@ -723,7 +729,7 @@ class Player:
                  item["rate"])
         threading.Thread(target=self._time_start, args=(item, t0, before), daemon=True).start()
 
-    def play(self, items, index, ticket=None):
+    def play(self, items, index, ticket=None, shuffle=False):
         """False if a newer request came in meanwhile, or this track was
         started just now."""
         with self.lock:
@@ -737,8 +743,9 @@ class Player:
                 if len(items) > len(self.queue):
                     self._set_queue(items, index)
                 return False
-            if [x["url"] for x in items] != [x["url"] for x in self.queue]:
+            if sorted(x["url"] for x in items) != sorted(x["url"] for x in self.queue):
                 self._remember("replaced")
+            self.shuffle = self.shuffle or shuffle
             self._set_queue(items, index)
             self._start(self.queue[index])
             return True
@@ -750,7 +757,7 @@ class Player:
         if len(self.queue) < 2:
             return
         u = {"id": next(self.qids), "what": what, "queue": self.queue, "pos": self.pos,
-             "at": time.monotonic(), "time": 0,
+             "at": time.monotonic(), "time": 0, "shuffle": self.shuffle,
              "playing": what == "replaced" and self.pos >= 0
              and not self.interrupted and self.last_state == "PLAYING"}
         if u["playing"] and not self.queue[self.pos].get("radio"):
@@ -781,7 +788,7 @@ class Player:
                     self.queue, self.pos = old, pos + 1
                     self.current, self.last_state, self.interrupted = None, None, True
             else:
-                self.queue, self.pos = old, pos
+                self.queue, self.pos, self.shuffle = old, pos, u["shuffle"]
                 if u["playing"] and not self._others_play():
                     before = self._output()
                     self._start(old[pos])
@@ -818,8 +825,34 @@ class Player:
         return dict(it, qid=next(self.qids))
 
     def _set_queue(self, items, index):
-        self.queue, self.pos = [self._entry(i) for i in items], index
+        q = [dict(self._entry(x), ord=i) for i, x in enumerate(items)]
+        if self.shuffle:
+            q.insert(0, q.pop(index))
+            q[1:], index = random.sample(q[1:], len(q) - 1), 0
+        q[index]["played"] = True       # it starts now, or did already
+        self.queue, self.pos = q, index
         self.rev += 1
+
+    def set_shuffle(self, on):
+        """On: every song that hasn't played yet, in random order after the
+        current one. Off: the lists' own order again, on from the current."""
+        with self.lock:
+            if on == self.shuffle:
+                return
+            self.shuffle = on
+            cur = self.queue[self.pos] if self.pos >= 0 else None
+            if on:
+                for i, x in enumerate(self.queue):
+                    x["ord"] = i
+                rest = [x for x in self.queue if not x.get("played") and x is not cur]
+                q = [x for x in self.queue if x.get("played") and x is not cur]
+                q += ([cur] if cur else []) + random.sample(rest, len(rest))
+            else:
+                q = sorted(self.queue, key=lambda x: x.get("ord", len(self.queue)))
+            if cur:
+                self.pos = next(i for i, x in enumerate(q) if x is cur)
+            self.queue = q
+            self.rev += 1
 
     @staticmethod
     def _others_play():
@@ -837,10 +870,25 @@ class Player:
             if not new:
                 return "full"
             self.rev += 1
+            top = max((x.get("ord", 0) for x in self.queue), default=-1) + 1
+            for i, x in enumerate(new):
+                x["ord"] = top + i
             if self.queue:
-                at = self.pos + 1 if soon else len(self.queue)
-                self.queue[at:at] = new
+                if soon:
+                    after = self.queue[self.pos].get("ord", 0) if self.pos >= 0 else -1
+                    for i, x in enumerate(new):
+                        x["ord"] = after + (i + 1) / (len(new) + 1)
+                    self.queue[self.pos + 1:self.pos + 1] = new
+                elif self.shuffle:              # anywhere in what's to come
+                    q = self.queue[self.pos + 1:]
+                    for x in new:
+                        q.insert(random.randint(0, len(q)), x)
+                    self.queue[self.pos + 1:] = q
+                else:
+                    self.queue += new
                 return "waiting" if self.pos < 0 else "queued"
+            if self.shuffle:
+                random.shuffle(new)
             self.queue = new
             if self._others_play() or self.transport() in (
                     "PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
@@ -925,7 +973,7 @@ class Player:
         with self.lock:
             q, pos = self.queue, self.pos
             a = max(0, pos - before)
-            return {"pos": pos, "length": len(q), "rev": self.rev, "items": [
+            return {"pos": pos, "length": len(q), "rev": self.rev, "shuffle": self.shuffle, "items": [
                 dict({k: it.get(k, "") for k in ("id", "qid", "title", "artist", "album", "art",
                                                  "duration")}, pos=a + i)
                 for i, it in enumerate(q[a:pos + after + 1])]}
@@ -1029,7 +1077,8 @@ class Player:
                         "title", "artist", "album", "art", "rate", "bits")}
         except OSError as e:
             out["error"] = str(e)
-        out["queue"] = {"pos": self.pos, "length": len(self.queue), "rev": self.rev}
+        out["queue"] = {"pos": self.pos, "length": len(self.queue), "rev": self.rev,
+                        "shuffle": self.shuffle}
         q, pos = self.queue, self.pos   # no lock: a jump may hold it for 2 s
         if q and (pos < 0 or self.interrupted):
             out["queue"]["waiting"] = q[min(max(0, pos), len(q) - 1)]["title"]
@@ -1968,7 +2017,7 @@ API_DOC = {
         "GET /api/system": "board health: uptime, temperature, storage, services",
         "POST /api/queue": "body {\"add\": {\"item\"|\"container\"|\"search\": ...}, "
                            "\"soon\": true: after the current track}, or {\"remove\": qid}, "
-                           "{\"move\": qid, \"before\": qid}, {\"clear\": true}, {\"undo\": the number an answer gave}; not cross-origin",
+                           "{\"move\": qid, \"before\": qid}, {\"clear\": true}, {\"shuffle\": true or false}, {\"undo\": the number an answer gave}; not cross-origin",
         "POST /api/star": "star what plays now (body {}); not cross-origin",
         "POST /api/unstar": "body {\"id\": ...}: remove an entry; not cross-origin",
     },
@@ -2016,6 +2065,17 @@ def airplay(source):
         except OSError:
             pass
     return d
+
+
+def airplay_now(player, source):
+    """airplay(), without the gap of a second or so between the output going
+    quiet and nowplaying's word that the song is only paused (and the same
+    when it starts again): Play in it must not go to somebody else."""
+    air = airplay(source)
+    if air is None and source is None and player.held == "airplay" and \
+            time.monotonic() - player.held_at < 10:
+        return player.held_air
+    return air
 
 
 def next_up(player, source, air, spotify):
@@ -2218,7 +2278,7 @@ class Handler(BaseHTTPRequestHandler):
                 st["server"] = lib.name
                 st["spotify"] = player.spotify.status()
                 np = shown()
-                air = airplay(st["output"].get("source"))
+                air = airplay_now(player, st["output"].get("source"))
                 if next_up(player, st["output"].get("source"), air, st["spotify"]):
                     st["queue"]["first"], air = True, None
                 if air:
@@ -2263,6 +2323,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200 if ok else 409, {"ok": True} if ok else
                                      {"error": "the queue has changed"})
                 ticket = player.ticket()
+                turn_on = bool(body.get("shuffle"))
                 key = (("s", body["search"]) if "search" in body
                        else ("c", body["container"]))
                 items = lib.cached(key)
@@ -2286,10 +2347,12 @@ class Handler(BaseHTTPRequestHandler):
                     if dt > 2:
                         log.info("listing for play took %.1f s (%d items)", dt, len(items))
                 idx = next((i for i, it in enumerate(items)
-                            if it["id"] == body.get("item")), 0)
+                            if it["id"] == body.get("item")),
+                           random.randrange(len(items)) if items and (
+                               player.shuffle or turn_on) else 0)
                 if not items:
                     return self.send(404, {"error": "nothing to play"})
-                started = player.play(items, idx, ticket)
+                started = player.play(items, idx, ticket, turn_on)
                 return self.send(200, undoable({"ok": True, "started": started}))
             if u.path == "/api/queue":
                 # add: {item} | {container} | {search}, soon: right after the
@@ -2308,6 +2371,9 @@ class Handler(BaseHTTPRequestHandler):
                     if how == "full":
                         return self.send(409, {"error": "the queue is full"})
                     return self.send(200, {"ok": True, "added": len(items), "how": how})
+                if "shuffle" in body:
+                    player.set_shuffle(bool(body["shuffle"]))
+                    return self.send(200, {"ok": True})
                 if "undo" in body:
                     ok = player.undo_change(body["undo"])
                     return self.send(200 if ok else 409, {"ok": True} if ok else
@@ -2362,12 +2428,13 @@ class Handler(BaseHTTPRequestHandler):
                 # Spotify taking over would have stopped it
                 sp = player.spotify
                 src = output_status().get("source")
-                air = airplay(src) if body.get("target") is None else None
+                air = airplay_now(player, src) if body.get("target") is None else None
                 mine = body.get("target") is None and next_up(player, src, air, sp.status())
                 if air and not mine:
                     ok = airplay_control(air, a)
-                    if ok and a == "pause":
+                    if ok and (a == "pause" or a == "resume" and player.held == "airplay"):
                         player.held, player.held_at = "airplay", time.monotonic()
+                        player.held_air = dict(air, playing=False)
                     return self.send(200 if ok else 502, {"ok": ok} if ok else
                                      {"error": "the AirPlay sender doesn't answer"})
                 spst = sp.status() if src is None else {}
