@@ -356,7 +356,7 @@ class LogbookTest(Base):
         self.assertNotIn("player: gone", self.m.report())
 
     def test_port_that_leaves_callers_waiting(self):
-        row = "  0: 00000000:1388 00000000:0000 %s 00000000:%08X 00:0 0\n"
+        row = "  0: 00000000:1388 00000000:0000 %s 00000000:%08X 00:0 0 0 0 77\n"
         p = self.m.PortProbe(5000)
         self.assertEqual(p(), "doesn't listen")
         for queue, want in ((0, None), (1, None), (0, None), (1, None),
@@ -365,6 +365,33 @@ class LogbookTest(Base):
             self.assertEqual(p(), want)
         self.put("proc/net/tcp", "head\n" + row % ("01", 0))
         self.assertEqual(p(), "doesn't listen")
+
+    def test_any_port_of_the_service_that_leaves_callers_waiting(self):
+        """Soloist frozen on 2026-12-24: its control port was fine, the
+        discovery port (another number each time) took no callers."""
+        stat = "%d (x) S %d" + " 0" * 17 + " 5"
+        for pid, parent, inode in ((10, 1, None), (11, 10, 501), (12, 1, 502)):
+            self.put(f"proc/{pid}/stat", stat % (pid, parent))
+            os.makedirs(f"{self.root}/proc/{pid}/fd")
+            if inode:
+                os.symlink(f"socket:[{inode}]", f"{self.root}/proc/{pid}/fd/9")
+        self.put("run/soloist.pid", "10\n")
+        self.put("run/soloist/state", "running\n")
+        row = "  0: 00000000:%04X 00000000:0000 0A 0:%08X 00:0 0 0 0 %d\n"
+
+        def ports(control, own, other):
+            self.put("proc/net/tcp", "head\n" + row % (8765, control, 500)
+                     + row % (46759, own, 501) + row % (5000, other, 502))
+        p = next(s for s in self.m.services() if s.name == "soloist").probe
+        hang = "leaves its callers waiting"
+        for q, want in (((0, 0, 3), None), ((0, 0, 3), None),   # another's port
+                        ((0, 2, 0), None), ((0, 2, 0), hang), ((0, 0, 0), None),
+                        ((0, 1, 0), None), ((1, 0, 0), None),   # not the same one
+                        ((1, 0, 0), hang)):
+            ports(*q)
+            self.assertEqual(p(), want, q)
+        self.put("run/soloist/state", "expired\n")
+        self.assertIsNone(p())
 
     def test_output_standing_still(self):
         """Its status has the time of day: only the frames count."""

@@ -13,7 +13,17 @@ export PULSE_ALSA_STATUS=$RUN/shim.json
 export PULSE_ALSA_HOLD=$HOLD PULSE_ALSA_LEADIN=$LEADIN
 
 child=
-trap '[ -n "$child" ] && kill $child 2>/dev/null; rm -f $RUN/log; exit 0' TERM INT
+# a stuck player ignores TERM (the init script kills us 5 s after its own)
+stop_child() {
+	[ -n "$child" ] || return 0
+	kill $child 2>/dev/null
+	for i in 1 2 3 4 5 6; do
+		kill -0 $child 2>/dev/null || return 0
+		sleep 0.5
+	done
+	kill -9 $child 2>/dev/null
+}
+trap 'trap "" TERM INT; rm -f $RUN/log; stop_child; exit 0' TERM INT
 
 say() { logger -t soloist "$*"; }
 mtime() { stat -c %Y "$BIN" 2>/dev/null; }
@@ -23,16 +33,24 @@ mkfifo $RUN/log
 # hold the FIFO open: the filter must not see an end of file when Soloist
 # exits (it is restarted)
 exec 3<>$RUN/log
+# Started again if it dies: nobody reading, the FIFO fills up and Soloist
+# freezes in the middle of a song. It ends with this script.
 # syslog, minus the periodic "playing <uri> ... [pos]" lines of the same
 # track; "client expires in N days" goes to $RUN/expires as well
-awk -v ex="$RUN/expires" '
-	/client expires in [0-9]+ days/ {
-		match($0, /in [0-9]+ days/); n = substr($0, RSTART + 3, RLENGTH - 8)
-		print n > ex; close(ex)
-	}
-	/: playing spotify:/ { u = $0; sub(/.*: playing /, "", u); sub(/ .*/, "", u)
-		if (u == last) next; last = u }
-	{ print; fflush() }' < $RUN/log | logger -t soloist &
+filter() {
+	awk -v ex="$RUN/expires" '
+		/client expires in [0-9]+ days/ {
+			match($0, /in [0-9]+ days/); n = substr($0, RSTART + 3, RLENGTH - 8)
+			print n > ex; close(ex)
+		}
+		/: playing spotify:/ { u = $0; sub(/.*: playing /, "", u); sub(/ .*/, "", u)
+			if (u == last) next; last = u }
+		{ print; fflush() }' < $RUN/log | logger -t soloist
+}
+while [ -p $RUN/log ] && kill -0 $$ 2>/dev/null; do
+	filter
+	sleep 1
+done 3<&- &
 
 while :; do
 	if [ ! -x "$BIN" ]; then
@@ -48,11 +66,11 @@ while :; do
 		--ws "$WS" --integrator-name AudioOne $OPTS > $RUN/log 2>&1 &
 	child=$!
 	while kill -0 $child 2>/dev/null; do
-		sleep 5
+		sleep 5 &
+		wait $!		# unlike sleep itself, ends at once on TERM
 		if [ "$(mtime)" != "$m" ]; then
 			say "new binary in $DIR: restarting"
-			kill $child
-			sleep 2
+			stop_child
 			break
 		fi
 	done

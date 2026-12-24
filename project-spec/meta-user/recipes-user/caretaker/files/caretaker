@@ -321,24 +321,47 @@ def lan_ip():
     return m.group(1) if ok and m else None
 
 
+def sockets(pidfile):
+    """The sockets (inodes) of this service's processes."""
+    p = read(pidfile).strip()
+    out = set()
+    for pid in family([int(p)]) if p.isdigit() else ():
+        for fd in glob.glob(f"{ROOT}/proc/{pid}/fd/*"):
+            try:
+                to = os.readlink(fd)
+            except OSError:
+                continue
+            if to.startswith("socket:["):
+                out.add(to[8:-1])
+    return out
+
+
 class PortProbe:
     """Something must listen on the port and take its callers: some left
     waiting (the socket's receive queue) at two checks in a row is a hang.
-    Only looks, so an AirPlay sender's session isn't disturbed."""
+    Only looks, so an AirPlay sender's session isn't disturbed.
+    owner: a pid file; every port its processes listen on counts as well
+    (Soloist's discovery port, the one phones call, is another each time)."""
 
-    def __init__(self, port, when=lambda: True):
-        self.port, self.when, self.waiting = f":{port:04X}", when, 0
+    def __init__(self, port, when=lambda: True, owner=None):
+        self.port, self.when, self.owner = f":{port:04X}", when, owner
+        self.waiting = set()
 
     def __call__(self):
         if not self.when():
             return None
-        q = [int(f[4].split(":")[1], 16) for t in ("/proc/net/tcp", "/proc/net/tcp6")
-             for f in map(str.split, read(t).splitlines())
-             if len(f) > 4 and f[1].endswith(self.port) and f[3] == "0A"]
-        before, self.waiting = self.waiting, sum(q)
-        if not q:
+        rows = [f for t in ("/proc/net/tcp", "/proc/net/tcp6")
+                for f in map(str.split, read(t).splitlines())
+                if len(f) > 9 and f[3] == "0A"]
+        if not any(f[1].endswith(self.port) for f in rows):
+            self.waiting = set()
             return "doesn't listen"
-        return "leaves its callers waiting" if before and self.waiting else None
+        mine = sockets(self.owner) if self.owner else ()
+        before = self.waiting
+        self.waiting = {f[9] for f in rows if int(f[4].split(":")[1], 16)
+                        and (f[1].endswith(self.port) or f[9] in mine)}
+        # the same port both times
+        return "leaves its callers waiting" if before & self.waiting else None
 
 
 def output_position():
@@ -483,7 +506,7 @@ def services():
         Service("nqptp", pidfile=r("nqptp")),
         # not worth a reboot: Spotify's own program, and what isn't sound
         Service("soloist", pidfile=r("soloist"), reboot=False, probe=PortProbe(
-            8765, lambda: read("/run/soloist/state").strip() == "running")),
+            8765, lambda: read("/run/soloist/state").strip() == "running", r("soloist"))),
         Service("avahi-daemon", exe="/usr/sbin/avahi-daemon", reboot=False),
         Service("sshd", pidfile=r("sshd"), reboot=False, kin=False),
     ]
