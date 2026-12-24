@@ -12,12 +12,31 @@ PIDFILE=/run/shairport-sync.pid
 # A config on /data (read-only root) wins: for trying AirPlay 2, verbosity...
 CONF=/etc/shairport-sync.conf
 [ -r /data/etc/shairport-sync.conf ] && CONF=/data/etc/shairport-sync.conf
+DAEMON=/usr/bin/shairport-sync
+OWNER=shairport-sync:audio
+# 5.x logs to stderr only (it ignores --log-to-syslog), and start-stop-daemon
+# -b drops stderr: a logger reads it from this fifo. The logger ends with
+# shairport-sync; if it ends first, shairport-sync plays on.
+FIFO=/run/shairport-sync.stderr
+
+running() {
+	P=$(cat $PIDFILE 2>/dev/null) && [ -n "$P" ] &&
+		grep -q "^$DAEMON" /proc/$P/cmdline 2>/dev/null
+}
 
 case "$1" in
 start)
 	echo "Starting shairport-sync"
-	start-stop-daemon -S -b -m -p $PIDFILE -c shairport-sync:audio \
-		-x /usr/bin/shairport-sync -- --log-to-syslog -c $CONF
+	if running; then
+		echo "$DAEMON is already running"
+		exit 0
+	fi
+	rm -f $FIFO
+	mkfifo -m 600 $FIFO && chown $OWNER $FIFO || exit 1
+	# the shell becomes shairport-sync, so the pid file is right
+	start-stop-daemon -S -b -m -p $PIDFILE -c $OWNER -x /bin/sh -- -c \
+		"(logger -t shairport-sync -p daemon.notice <$FIFO &)
+		exec $DAEMON -c $CONF 2>$FIFO"
 	;;
 stop)
 	echo "Stopping shairport-sync"
