@@ -2,7 +2,7 @@
 
 Decision of 2026-12-22. Code: `recipes-user/audiolib/files/audiolib`
 (`Library.cached/item/fetch`, `Player.ticket/play/attach_queue`, the
-`/api/play` handler) and `index.html` (`playPending`).
+`/api/play` handler) and `app.js` (`play`).
 
 ## The problem
 

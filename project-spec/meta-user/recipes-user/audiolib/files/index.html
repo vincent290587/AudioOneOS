@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AudioOne library</title>
+<title>AudioOne</title>
 <style>
-:root {
+:root { color-scheme: dark; scrollbar-gutter: stable;
   --bg: #121417; --panel: #1b1e23; --line: #2a2e35; --text: #e8e6e3;
   --dim: #9aa0a8; --accent: #e0a44c; --ok: #6cc28a; --warn: #e5675a;
   --hires: #6aa8e8; --ultra: #b48ae8;
@@ -20,16 +20,17 @@ h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .02em; }
 h1 small { color: var(--dim); font-weight: 400; font-size: 13px; margin-left: 6px; }
 #q { flex: 1; min-width: 180px; max-width: 420px; margin-left: auto; padding: 8px 12px;
   border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
-nav { display: flex; gap: 4px; margin-top: 10px; overflow-x: auto; }
-nav button { background: none; border: none; color: var(--dim); font: inherit;
+nav { display: flex; gap: 4px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+nav a { text-decoration: none; background: none; border: none; color: var(--dim); font: inherit;
   padding: 8px 12px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
-nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+nav a.on { color: var(--text); border-bottom-color: var(--accent); }
 main { padding: 16px 20px; }
 .crumbs { color: var(--dim); font-size: 13px; margin-bottom: 12px; }
 .crumbs a { color: var(--dim); cursor: pointer; text-decoration: none; }
 .crumbs a:hover { color: var(--text); }
+.crumbs b { font-weight: 500; color: var(--text); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
-.card { cursor: pointer; }
+.card { cursor: pointer; color: inherit; text-decoration: none; min-width: 0; }
 .card .art, .np .art { aspect-ratio: 1; width: 100%; border-radius: 6px; background: var(--panel)
   center/cover no-repeat; display: flex; align-items: center; justify-content: center;
   color: var(--dim); font-size: 28px; }
@@ -37,7 +38,7 @@ main { padding: 16px 20px; }
 .card .t { margin-top: 6px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .s { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rows .row { display: flex; gap: 12px; align-items: center; padding: 9px 10px;
-  border-bottom: 1px solid var(--line); cursor: pointer; }
+  border-bottom: 1px solid var(--line); cursor: pointer; color: inherit; text-decoration: none; }
 .rows .row:hover { background: var(--panel); }
 .row .n { width: 28px; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
 .row .main { flex: 1; min-width: 0; }
@@ -50,21 +51,21 @@ main { padding: 16px 20px; }
   color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .badge.hires { color: var(--hires); border-color: var(--hires); }
 .badge.ultra { color: var(--ultra); border-color: var(--ultra); }
-.more { margin: 16px auto; display: block; }
-.rgroup { color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin: 22px 0 10px; }
-.rgroup:first-child { margin-top: 4px; }
-.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.rgroup { color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin: 22px 0 10px; font-weight: 400; }
+section:first-child .rgroup { margin-top: 4px; }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 16px; }
 .rgrid.big { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .radio { display: flex; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 10px; padding: 10px; cursor: pointer; transition: border-color .15s; }
+  border-radius: 10px; padding: 10px; cursor: pointer; color: inherit; font: inherit; text-align: left; min-width: 0; transition: border-color .15s; }
 .radio:hover, .radio.on { border-color: var(--accent); }
 .radio .art { width: 64px; height: 64px; flex: none; border-radius: 6px; background: #2a2e35 center/cover no-repeat;
   display: grid; place-items: center; font-weight: 700; font-size: 13px; color: var(--accent); text-align: center; line-height: 1.1; }
 .rgrid.big .radio .art { width: 84px; height: 84px; font-size: 16px; }
 .radio .txt { min-width: 0; flex: 1; }
-.radio .n { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.radio .txt > span { display: block; }
+.radio .txt .n { font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .radio .w { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.radio .q { font-size: 11px; color: var(--dim); margin-top: 3px; }
+.radio .q { font-size: 11px; color: var(--dim); margin-top: 3px; white-space: nowrap; }
 .live { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: #17130c; background: var(--accent);
   border-radius: 4px; padding: 1px 5px; }
 button.btn { background: var(--panel); color: var(--text); border: 1px solid var(--line);
@@ -120,303 +121,25 @@ button.btn:hover { border-color: var(--accent); }
   .chain { display: block; grid-column: 1 / -1; text-align: center; min-width: 0; font-size: 13px; }
   .chain:empty { display: none; }
 }
+.live.soon { background: var(--dim); }
+.link { color: var(--dim); text-decoration: none; font-size: 14px; }
+.link:hover { color: var(--text); }
+h1 small.bad { color: var(--warn); }
+.msg .btn { margin-top: 12px; }
+/* only a slow answer shows "Loading": a quick one would just flash it */
+.msg.wait { animation: appear .2s .4s both; }
+.stale { opacity: .45; transition: opacity .15s .2s; }
+@keyframes appear { from { opacity: 0; } }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 3; max-width: 90vw;
+  background: #2a2e35; border: 1px solid var(--accent); border-radius: 8px; padding: 10px 16px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.5); animation: appear .15s; }
+@media (max-width: 700px) { .toast { bottom: 250px; } }
 </style>
 </head>
 <body>
-<header>
-  <div class="top">
-    <h1>AudioOne <small id="srv">library</small></h1>
-    <input id="q" type="search" placeholder="Search title, artist, album" autocomplete="off">
-    <a href="/status" style="color:var(--dim);text-decoration:none;font-size:14px">Status</a>
-  </div>
-  <nav id="tabs"></nav>
-</header>
-<main>
-  <div class="crumbs" id="crumbs"></div>
-  <div id="view"><div class="msg">Loading…</div></div>
-</main>
-<div class="np" id="np">
-  <div class="art" id="npArt">♪</div>
-  <div class="info">
-    <div class="t" id="npT">Nothing playing</div>
-    <div class="s" id="npS"></div>
-    <div class="bar"><i id="npBar"></i></div>
-    <div class="times"><span id="npTime"></span><span id="npDur"></span></div>
-  </div>
-  <div class="ctl">
-    <button title="Star this song" class="star" id="star" data-a="star"><svg viewBox="0 0 24 24"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z"/></svg></button>
-    <button title="Previous" data-a="prev"><svg viewBox="0 0 24 24"><path d="M6 5h2.2v14H6zM20 5.6v12.8a.8.8 0 0 1-1.2.7L9.6 12.7a.8.8 0 0 1 0-1.4l9.2-6.4a.8.8 0 0 1 1.2.7z"/></svg></button>
-    <button title="Play/Pause" id="pp" class="main" data-a="pause"></button>
-    <button title="Stop" data-a="stop"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
-    <button title="Next" data-a="next"><svg viewBox="0 0 24 24"><path d="M15.8 5H18v14h-2.2zM4 5.6v12.8a.8.8 0 0 0 1.2.7l9.2-6.4a.8.8 0 0 0 0-1.4L5.2 4.9a.8.8 0 0 0-1.2.7z"/></svg></button>
-  </div>
-  <div class="chain" id="chain"></div>
-</div>
-<script>
-const TABS = [["Radio", "radio"], ["★ Starred", "starred"], ["Albums", "1$7"], ["Artists", "1$6"], ["Genres", "1$5"],
-              ["Folders", "1$14"], ["Playlists", "1$F"], ["All tracks", "1$4"]];
-let stack = [];          // [{id, title}] or [{search}]
-let cur = null;          // current listing
-let playingTitle = null;
-
-const $ = s => document.querySelector(s);
-const ICON_PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5.1v13.8a.9.9 0 0 0 1.4.8l10.6-6.9a.9.9 0 0 0 0-1.6L9.4 4.3A.9.9 0 0 0 8 5.1z"/></svg>';
-const ICON_PAUSE = '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>';
-const clock = t => { const n = secs(t); return n ? Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0") : ""; };
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const khz = r => r ? (r % 1000 ? (r / 1000).toFixed(1) : r / 1000) + " kHz" : "";
-function badge(rate, bits) {
-  if (!rate) return "";
-  const cls = rate >= 176400 ? "ultra" : rate > 48000 ? "hires" : "";
-  return `<span class="badge ${cls}">${khz(rate)}${bits ? " / " + bits + "-bit" : ""}</span>`;
-}
-async function api(path, body) {
-  const r = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"},
-                                      body: JSON.stringify(body)} : {});
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error || r.status);
-  return j;
-}
-
-function tabs() {
-  $("#tabs").innerHTML = TABS.map(([t, id]) =>
-    `<button data-id="${id}" class="${stack[0] && stack[0].id === id ? "on" : ""}">${t}</button>`).join("");
-}
-$("#tabs").onclick = e => { const id = e.target.dataset.id;
-  if (id) { stack = [{id, title: e.target.textContent}]; load(); } };
-
-function crumbs() {
-  $("#crumbs").innerHTML = stack.map((c, i) =>
-    i < stack.length - 1 ? `<a data-i="${i}">${esc(c.title)}</a> › ` : esc(c.title)).join("");
-}
-$("#crumbs").onclick = e => { const i = e.target.dataset.i;
-  if (i !== undefined) { stack = stack.slice(0, +i + 1); load(); } };
-
-async function load(more) {
-  const top = stack[stack.length - 1];
-  tabs(); crumbs();
-  if (!more) $("#view").innerHTML = '<div class="msg">Loading…</div>';
-  if (top.id === "radio") { radioView(); return; }
-  if (top.id === "starred") { starredView(); return; }
-  const start = more ? cur.containers.length + cur.items.length : 0;
-  try {
-    const r = top.search !== undefined
-      ? await api(`/api/search?q=${encodeURIComponent(top.search)}&start=${start}`)
-      : await api(`/api/browse?id=${encodeURIComponent(top.id)}&start=${start}`);
-    if (more) { cur.containers.push(...r.containers); cur.items.push(...r.items); }
-    else cur = r;
-    render();
-  } catch (e) { $("#view").innerHTML = `<div class="msg">Library unavailable: ${esc(e.message)}</div>`; }
-}
-
-let radios = null, playingRadio = null;
-const quality = r => r.codec === "FLAC" ? "FLAC lossless" : `${r.codec} ${r.kbps} kbit/s`;
-async function radioView() {
-  try { radios = await api("/api/radios"); } catch (e) {
-    $("#view").innerHTML = `<div class="msg">Radio unavailable: ${esc(e.message)}</div>`; return; }
-  renderRadio();
-}
-function renderRadio() {
-  if (!radios) return;
-  const card = r => {
-    const n = r.now || {}, what = n.title ? [n.artist, n.title].filter(Boolean).join(" – ") : "";
-    return `<div class="radio ${r.id === playingRadio ? "on" : ""}" data-r="${r.id}">
-      <div class="art" ${n.art ? `style="background-image:url('${esc(n.art)}')"` : ""}>${n.art ? "" : esc(r.name)}</div>
-      <div class="txt"><div class="n">${esc(r.name)}${r.id === playingRadio ? '<span class="live">ON AIR</span>' : ""}</div>
-      <div class="w">${esc(what) || "&nbsp;"}</div>
-      <div class="q">${quality(r)} · ${khz(r.rate)}</div></div></div>`; };
-  const groups = [...new Set(radios.map(r => r.group))];
-  $("#view").innerHTML = groups.map((g, i) => `<div class="rgroup">${esc(g)}</div>
-    <div class="rgrid ${i ? "" : "big"}">${radios.filter(r => r.group === g).map(card).join("")}</div>`).join("");
-}
-setInterval(() => { const top = stack[stack.length - 1]; if (top && top.id === "radio") radioView(); }, 20000);
-
-let starred = [];
-async function starredView() {
-  try { starred = await api("/api/starred"); } catch (e) {
-    $("#view").innerHTML = `<div class="msg">Starred list unavailable: ${esc(e.message)}</div>`; return; }
-  renderStarred();
-}
-const when = t => new Date(t * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
-function renderStarred() {
-  if (!starred.length) {
-    $("#view").innerHTML = '<div class="msg">Nothing starred yet. Press ☆ below, or K1 twice on the board.</div>'; return; }
-  $("#view").innerHTML = `<div class="starbar"><span>${starred.length} song${starred.length > 1 ? "s" : ""}</span>
-    <a href="/api/starred.txt" download="starred.txt">Download as text</a></div>
-    <div class="rows stars">` + starred.map((x, i) => {
-      const q = [x.artist, x.title].filter(Boolean).join(" ");
-      const from = [x.source === "Radio" ? x.station : x.source, when(x.at)].filter(Boolean).join(" · ");
-      const p = x.previous;
-      return `<div class="row" data-s="${i}">
-        <div class="thumb" ${x.art ? `style="background-image:url('${esc(x.art)}')"` : ""}>${x.art ? "" : "★"}</div>
-        <div class="main"><div>${esc(x.title)}</div>
-          <div class="sub">${esc([x.artist, x.album, x.year].filter(Boolean).join(" · "))}</div>
-          <div class="sub">${esc(from)}</div>
-          ${p && p.title ? `<div class="prev">Starred right after a change: meant
-            <button data-swap="${i}">${esc([p.artist, p.title].filter(Boolean).join(" – "))}</button>?</div>` : ""}</div>
-        <div class="acts">
-          <button data-find="${i}" title="Search the library">Library</button>
-          <a href="https://duckduckgo.com/?q=${encodeURIComponent(q)}" target="_blank" rel="noopener" title="Search the web">Web</a>
-          <button data-del="${i}" title="Remove">✕</button></div></div>`; }).join("") + "</div>";
-}
-async function starredClick(e) {
-  const b = e.target.closest("[data-del],[data-swap],[data-find]"); if (!b) return false;
-  const x = starred[+(b.dataset.del ?? b.dataset.swap ?? b.dataset.find)];
-  if (b.dataset.find !== undefined) {
-    const q = x.title; $("#q").value = q; stack = [{search: q, title: `Search: ${q}`}]; load(); return true; }
-  try {
-    if (b.dataset.del !== undefined) {
-      if (!confirm(`Remove “${x.title}”?`)) return true;
-      await api("/api/unstar", {id: x.id});
-    } else await api("/api/starred/swap", {id: x.id});
-  } catch (err) { alert(err.message); }
-  starredView(); status(); return true;
-}
-
-function render() {
-  const c = cur.containers, it = cur.items;
-  let h = "";
-  if (c.length) {
-    const albums = c.some(x => x.art || x.kind === "musicAlbum");
-    h += albums
-      ? '<div class="grid">' + c.map((x, i) => `<div class="card" data-c="${i}">
-          <div class="art" ${x.art ? `style="background-image:url('${esc(x.art)}')"` : ""}>${x.art ? "" : "♪"}</div>
-          <div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist || x.count + " items")}</div></div>`).join("") + "</div>"
-      : '<div class="rows">' + c.map((x, i) => `<div class="row" data-c="${i}">
-          <div class="main"><div>${esc(x.title)}</div></div><div class="d">${x.count}</div></div>`).join("") + "</div>";
-  }
-  if (it.length) {
-    h += '<div class="rows">' + it.map((x, i) => `<div class="row ${x.title === playingTitle ? "playing" : ""}" data-t="${i}">
-        <div class="n">${esc(x.track) || i + 1}</div>
-        <div class="main"><div>${esc(x.title)}</div><div class="sub">${esc([x.artist, x.album].filter(Boolean).join(" · "))}</div></div>
-        ${badge(x.rate, x.bits)}<div class="d">${esc((x.duration || "").replace(/^0:/, ""))}</div></div>`).join("") + "</div>";
-  }
-  if (!c.length && !it.length) h = '<div class="msg">Nothing here</div>';
-  if (c.length + it.length < cur.total) h += `<button class="btn more" id="more">Load more (${cur.total - c.length - it.length})</button>`;
-  $("#view").innerHTML = h;
-  const m = $("#more"); if (m) m.onclick = () => load(true);
-}
-
-$("#view").onclick = async e => {
-  if (await starredClick(e)) return;
-  const rr = e.target.closest("[data-r]");
-  if (rr) { playingRadio = rr.dataset.r; renderRadio();
-    try { await api("/api/play", {radio: rr.dataset.r}); setTimeout(status, 1500); }
-    catch (err) { alert("Could not play: " + err.message); } return; }
-  const el = e.target.closest("[data-c],[data-t]"); if (!el) return;
-  if (el.dataset.c !== undefined) {
-    const x = cur.containers[+el.dataset.c];
-    stack.push({id: x.id, title: x.title}); load(); return;
-  }
-  const x = cur.items[+el.dataset.t], top = stack[stack.length - 1];
-  // one play request at a time: more clicks while it's on the way are
-  // ignored (each would refetch the list and restart the track)
-  if (playPending) return;
-  playPending = true;
-  el.classList.add("playing");
-  document.body.style.cursor = "progress";
-  try {
-    await api("/api/play", top.search !== undefined ? {search: top.search, item: x.id}
-                                                   : {container: top.id, item: x.id});
-    setTimeout(status, 800);
-  } catch (err) { alert("Could not play: " + err.message); }
-  finally { playPending = false; document.body.style.cursor = ""; }
-};
-let playPending = false;
-
-let qt;
-$("#q").oninput = e => { clearTimeout(qt); const q = e.target.value.trim();
-  qt = setTimeout(() => { if (q.length >= 2) { stack = [{search: q, title: `Search: ${q}`}]; load(); } }, 350); };
-
-document.querySelector(".ctl").onclick = async e => {
-  const a = e.target.closest("button")?.dataset.a; if (!a) return;
-  if (a === "star") {
-    try { const r = await api("/api/star", {}); $("#star").classList.add("on");
-      if (stack[stack.length - 1]?.id === "starred") starredView();
-      if (!r.added) $("#star").title = "Already starred";
-    } catch (err) { alert("Nothing to star: " + err.message); }
-    return;
-  }
-  try { await api("/api/control", {action: a}); } catch (err) {}
-  setTimeout(status, 500);
-};
-
-const secs = t => (t || "0:0:0").split(":").reduce((a, b) => a * 60 + (+b || 0), 0);
-const hms = x => x == null ? "" : [Math.floor(x / 3600), Math.floor(x % 3600 / 60), Math.floor(x % 60)].join(":");
-async function status() {
-  let s; try { s = await api("/api/status"); } catch (e) { return; }
-  $("#srv").textContent = s.server || "library";
-  const sp = s.spotify || {}, so = (s.output || {}).source;
-  // Spotify (Soloist): while it holds the output, or plays, or is paused
-  // and nothing else does
-  const spot = sp.title && (so === "spotify" || (!so && sp.active && ["playing", "paused"].includes(sp.status)));
-  if (spot) {
-    s = Object.assign({}, s, {track: {title: sp.title, artist: sp.artist, album: sp.album, art: sp.art},
-      state: sp.status === "playing" ? "PLAYING" : "PAUSED_PLAYBACK", radio: null,
-      time: hms(sp.position), duration: hms(sp.duration)});
-  }
-  let t = s.track; const playing = s.state === "PLAYING" || s.state === "PAUSED_PLAYBACK";
-  const rd = s.radio && playing ? s.radio : null;
-  if (rd) { const n = rd.now || {};
-    t = {title: n.title || rd.name, artist: n.title ? n.artist : "", album: rd.name, art: n.art || ""}; }
-  const pr = rd ? rd.id : null;
-  if (pr !== playingRadio) { playingRadio = pr; if (stack[stack.length - 1]?.id === "radio") renderRadio(); }
-  $("#npT").textContent = t && playing ? t.title : "Nothing playing";
-  $("#npS").textContent = t && playing ? [t.artist, t.album].filter(Boolean).join(" · ") : "";
-  const art = $("#npArt");
-  art.style.backgroundImage = t && t.art && playing ? `url('${t.art}')` : "";
-  art.textContent = t && t.art && playing ? "" : "♪";
-  $("#npBar").style.width = rd ? "100%" : playing && secs(s.duration) ? (100 * secs(s.time) / secs(s.duration)) + "%" : "0";
-  const pp = $("#pp");
-  const isPlay = s.state === "PLAYING";
-  if (pp.dataset.a !== (isPlay ? "pause" : "resume") || !pp.innerHTML) {
-    pp.dataset.a = isPlay ? "pause" : "resume"; pp.innerHTML = isPlay ? ICON_PAUSE : ICON_PLAY; }
-  $("#npTime").innerHTML = rd ? '<span class="live">LIVE</span>' : playing ? clock(s.time) : "";
-  $("#npDur").textContent = rd ? quality(rd) : playing ? clock(s.duration) : "";
-  const o = s.output || {}, tx = o.tx;
-  let chain = "";
-  if (rd && tx) {
-    const same = tx.rate === rd.rate;
-    chain = `<span class="k">Stream</span> ${rd.codec} ${khz(rd.rate)} → <span class="k">Out</span> ${khz(tx.rate)} ` +
-      (same ? `<span class="ok">✓ native rate${rd.codec === "FLAC" ? ", lossless" : ""}</span>`
-            : '<span class="bad">resampled</span>');
-  } else if (o.bypass) chain = '<span class="k">Output</span> USB S/PDIF bypass <span class="ok">bit-perfect</span>';
-  else if (spot) {
-    const q = sp.quality || {}, c = sp.check || {};
-    chain = `<span class="k">Spotify</span> ` + (q.tier === "lossless" ? `lossless ${q.bits || 16}-bit ${khz(q.rate || 44100)}` : esc(q.tier || "")) +
-      (tx ? ` → <span class="k">Out</span> ${khz(tx.rate)}` : "") +
-      ({clean: ' <span class="ok">✓ bit-perfect</span>', altered: ' <span class="bad">✗ altered</span>',
-        checking: ' <span class="k">checking…</span>'}[c.verdict] || "");
-  } else if (t && playing && o.source === "upnp" && tx) {
-    const same = tx.rate === t.rate;
-    chain = `<span class="k">Track</span> ${khz(t.rate)} → <span class="k">Out</span> ${khz(tx.rate)} ` +
-      (same ? '<span class="ok">✓ native rate</span>' : '<span class="bad">resampled</span>');
-  } else if (o.source && tx) chain = `<span class="k">Output</span> ${esc(o.source)} · ${khz(tx.rate)}`;
-  // spdifmon: what the S/PDIF output really carries, and the verdict
-  const m = s.monitor || {};
-  if (m.locked && (playing || o.source)) {
-    chain += (chain ? " · " : "") + `<span class="k">Wire</span> ${m.rate ? m.rate.toFixed(2) + " Hz" : "?"}` +
-      (m.dop ? " · DoP" : m.bits ? ` · ${m.bits}-bit` : "") +
-      // the channel status tells the DAC another rate than it gets
-      (m.announced_ok === false && m.announced && m.announced.rate
-        ? ` <span class="bad">announced as ${khz(m.announced.rate)}</span>` : "");
-    const v = m.track || {}, last = m.last || {};
-    if (o.source === "upnp" && t && v.title === t.title) {
-      if (v.state === "verified") chain += ' <span class="ok">✓ bit-perfect, verified against the file</span>';
-      else if (v.state === "mismatch") chain += ' <span class="bad">✗ not bit-perfect</span>';
-      else if (["waiting", "hashing", "playing"].includes(v.state))
-        chain += ' <span class="k">checking…' + (last.state === "verified" ? " (last track ✓ bit-perfect)" : "") + '</span>';
-    }
-  }
-  $("#chain").innerHTML = chain;
-  $("#star").classList.toggle("on", !!s.starred);
-  $("#star").title = s.starred ? "Starred" : "Star this song";
-  const nt = t && playing ? t.title : null;
-  if (nt !== playingTitle) { playingTitle = nt; if (cur) render(); }
-}
-
-stack = [{id: TABS[0][1], title: TABS[0][0]}];
-load(); status(); setInterval(status, 2000);
-</script>
+<div id="app"></div>
+<noscript>This page needs JavaScript.</noscript>
+<script type="module" src="/app.js"></script>
 </body>
 </html>

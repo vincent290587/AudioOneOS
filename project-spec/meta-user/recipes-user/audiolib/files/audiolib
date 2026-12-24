@@ -42,7 +42,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 CONF = "/etc/audiolib.conf"
 CONF_LOCAL = "/data/etc/audiolib.conf"     # this box's own; outlives updates
 PAGE = os.environ.get("AUDIOLIB_PAGE", "/usr/share/audiolib/index.html")
-STATUS_PAGE = os.path.join(os.path.dirname(PAGE), "status.html")
 # Starred songs: on /data, so they survive updates. nowplaying publishes
 # what the screen shows (AirPlay included) in NOWPLAYING, its cover in
 # NOWPLAYING_ART.
@@ -221,6 +220,7 @@ class Radio:
         # meta source -> [(first seen, song)], newest last: a star pressed
         # just after a change may mean the song before
         self.history = {}
+        self.asking, self.slots = set(), threading.Semaphore(6)
 
     def item(self, sid):
         st = self.stations[sid]
@@ -275,8 +275,9 @@ class Radio:
                     if c.get("channel_name") == meta[1]:
                         n = c.get("now", {})
                         det = n.get("embeds", {}).get("details", {})
-                        v = {"title": n.get("broadcast_title", ""),
-                             "artist": det.get("location_long", "") or "",
+                        # their JSON has HTML in it: "Rich &amp; Johnny"
+                        v = {"title": html.unescape(n.get("broadcast_title") or ""),
+                             "artist": html.unescape(det.get("location_long") or ""),
                              "album": "",
                              "art": det.get("media", {}).get("picture_medium", "")}
         except (OSError, ValueError) as e:
@@ -288,6 +289,29 @@ class Radio:
                 h.append((time.time(), v))
                 del h[:-3]
         return v
+
+    def latest(self, sid):
+        """(what now() last found, whether it's being asked again): at once,
+        as one slow station must not hold up the page or the player."""
+        meta = self.stations[sid]["meta"]
+        if not meta:
+            return {}, False
+        with self.lock:
+            t, v = self.cache.get(meta, (None, None))
+            age = None if t is None else time.monotonic() - t
+            due = age is None or age >= 15
+            if due and meta not in self.asking:
+                self.asking.add(meta)
+                threading.Thread(target=self._ask, args=(sid, meta), daemon=True).start()
+        return (v if v and age < 300 else {}), due
+
+    def _ask(self, sid, meta):
+        try:
+            with self.slots:
+                self.now(sid)
+        finally:
+            with self.lock:
+                self.asking.discard(meta)
 
     def previous(self, sid, within=60):
         """The song before the current one, if the change was under
@@ -303,7 +327,7 @@ class Radio:
         out = []
         for st in self.stations.values():
             r = {k: st[k] for k in ("id", "group", "name", "codec", "kbps", "rate")}
-            r["now"] = self.now(st["id"])
+            r["now"], r["pending"] = self.latest(st["id"])
             out.append(r)
         return out
 
@@ -642,7 +666,7 @@ class Player:
         if sid:
             st = self.radio.stations[sid]
             out["radio"] = {k: st[k] for k in ("id", "name", "codec", "kbps", "rate")}
-            out["radio"]["now"] = self.radio.now(st["id"])
+            out["radio"]["now"] = self.radio.latest(st["id"])[0]
         return out
 
 
@@ -1618,6 +1642,24 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         log.debug("%s " + fmt, self.client_address[0], *args)
 
+    def file(self, name, ctype):
+        """A file of the page. The browser keeps it but asks each time
+        whether it's still the same, so an update shows at once."""
+        with open(os.path.join(os.path.dirname(self.server.page), name), "rb") as f:
+            body = f.read()
+        tag = '"%s"' % hashlib.sha1(body).hexdigest()[:16]
+        if self.headers.get("If-None-Match") == tag:
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.end_headers()
+            return
+        self.send_response(200)
+        for k, v in (("Content-Type", ctype), ("Content-Length", str(len(body))),
+                     ("Cache-Control", "no-cache"), ("ETag", tag)):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
     def send(self, code, body, ctype="application/json"):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
@@ -1646,11 +1688,11 @@ class Handler(BaseHTTPRequestHandler):
         lib, player = self.server.lib, self.server.player
         try:
             if u.path in ("/", "/index.html"):
-                with open(self.server.page, "rb") as f:
-                    return self.send(200, f.read(), "text/html; charset=utf-8")
+                return self.file("index.html", "text/html; charset=utf-8")
+            if u.path in ("/app.js", "/preact.js"):
+                return self.file(u.path[1:], "text/javascript; charset=utf-8")
             if u.path in ("/status", "/status.html"):
-                with open(STATUS_PAGE, "rb") as f:
-                    return self.send(200, f.read(), "text/html; charset=utf-8")
+                return self.file("status.html", "text/html; charset=utf-8")
             if u.path == "/api/system":
                 return self.send(200, system_status())
             if u.path == "/api/browse":

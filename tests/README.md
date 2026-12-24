@@ -27,3 +27,10 @@ only logged. It is a one-box project: override when it makes sense.
 
 Only when boot or update code changes: the acceptance tests in
 `docs/ab-update-spec.md` (6, 8, 11 and 12 were never run).
+
+## The library page
+
+`node tests/web/run.mjs [part of a name]` drives the page in headless Chrome
+against a made-up box with slow or failing answers (`run-pc.sh` runs it too).
+To try the page by hand before it is on the box: `tools/webui.py`, then
+http://localhost:8090. It plays on the real box.

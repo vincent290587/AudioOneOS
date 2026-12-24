@@ -1,0 +1,224 @@
+// The library page in a real browser (headless Chrome) against a made-up box
+// whose answers can be slow: node tests/web/run.mjs [part of a test's name]
+// Needs node 22+ and google-chrome or chromium; nothing else, no AudioOne.
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {spawn} from "node:child_process";
+
+const FILES = process.env.AUDIOLIB_FILES || path.join(import.meta.dirname, "../../project-spec/meta-user/recipes-user/audiolib/files");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ------------------------------------------------------------ the made-up box ---
+
+let box;
+const reset = () => box = {delay: {}, posts: [], gets: [], fail: {}, status: song("Nothing yet", "STOPPED"),
+  radios: ["fip", "nts1", "rp"].map(id => ({id, group: id === "rp" ? "Paradise" : "Live", name: id.toUpperCase(), codec: "AAC",
+    kbps: 192, rate: 48000, now: {title: "Song on " + id, artist: "Someone"}, pending: false}))};
+const song = (title, state = "PLAYING", more = {}) => ({state, time: "0:00:20", duration: "0:03:00", server: "Testlib",
+  track: {title, artist: "Artist", album: "Album 3", art: "", rate: 44100, bits: 16}, queue: {pos: 0, length: 9},
+  output: {source: "upnp", tx: {rate: 44100}}, monitor: {}, spotify: {}, starred: false, ...more});
+const tracks = (n, what, start) => Array.from({length: Math.max(0, Math.min(200, n - start))}, (_, i) => ({id: `${what}$t${start + i}`,
+  title: `${what} track ${start + i}`, artist: "Artist", album: "Album 3", track: start + i + 1, rate: 44100, bits: 16, duration: "0:03:00"}));
+function browse(id, start) {
+  const list = (n, kind, title) => ({id, title, start, total: n, items: [],
+    containers: Array.from({length: n}, (_, i) => ({id: `${id}$${i}`, title: `${title.replace(/s$/, "")} ${i}`, artist: "Artist", count: 4, art: "", kind}))});
+  if (id === "1$7") return list(65, "musicAlbum", "Albums");
+  if (id === "1$5") return list(12, "genre", "Genres");
+  if (id === "1$4") return {id, title: "All Music", start, total: 450, containers: [], items: tracks(450, "all", start)};
+  return {id, title: "Album " + id.split("$").pop(), start, total: 9, containers: [], items: tracks(9, "a" + id.split("$").pop(), start)};
+}
+function answer(u) {
+  const q = u.searchParams;
+  switch (u.pathname) {
+    case "/api/status": return box.status;
+    case "/api/radios": return box.radios;
+    case "/api/starred": return [{id: "s1", title: "Starred song", artist: "Someone", source: "Library", at: 1798000000}];
+    case "/api/browse": return browse(q.get("id"), +q.get("start") || 0);
+    case "/api/search": return {id: null, title: "", start: 0, total: 3, containers: [], items: tracks(3, "found " + q.get("q"), 0)};
+  }
+}
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, "http://x"), key = decodeURIComponent(req.url);
+  const send = (code, type, body) => { res.writeHead(code, {"Content-Type": type, "Cache-Control": "no-store"}); res.end(body); };
+  if (req.method === "POST") {
+    let b = ""; for await (const c of req) b += c;
+    box.posts.push([u.pathname, JSON.parse(b)]);
+    return send(box.fail[u.pathname] ? 502 : 200, "application/json", JSON.stringify(box.fail[u.pathname] ? {error: "made-up fault"} : {ok: true, added: true}));
+  }
+  const file = {"/": "index.html", "/app.js": "app.js", "/preact.js": "preact.js"}[u.pathname];
+  if (file) return send(200, file.endsWith("js") ? "text/javascript" : "text/html", fs.readFileSync(path.join(FILES, file)));
+  box.gets.push(key);
+  const now = JSON.stringify(answer(u) ?? null);      // as it was when asked
+  const d = Object.keys(box.delay).find(k => key.startsWith(k));
+  if (d) await sleep(box.delay[d]);
+  if (now === "null") return send(404, "application/json", "{}");
+  if (box.fail[u.pathname]) return send(502, "application/json", '{"error": "made-up fault"}');
+  send(200, "application/json", now);
+});
+
+// ------------------------------------------------------------------ browser ---
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "audioone-web-"));
+let chrome, ws, seq = 0;
+const waiting = {}, faults = [];
+async function start() {
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  // no sandbox: it needs rights a container lacks, and only our own page is opened
+  for (const bin of ["google-chrome", "chromium", "chromium-browser"]) {
+    chrome = spawn(bin, ["--headless=new", "--no-sandbox", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run",
+      "--password-store=basic", "about:blank"],
+      {stdio: ["ignore", "ignore", "pipe"]});
+    const port = await new Promise(r => { let t = ""; chrome.on("error", () => r()); chrome.on("exit", () => r());
+      chrome.stderr.on("data", d => { t += d; const m = t.match(/127\.0\.0\.1:(\d+)\/devtools/); if (m) r(m[1]); }); });
+    if (!port) continue;
+    const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x => x.type === "page");
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise(r => ws.onopen = r);
+    ws.onmessage = m => { const j = JSON.parse(m.data);
+      if (j.id) waiting[j.id](j); else if (j.method === "Runtime.exceptionThrown") faults.push(j.params.exceptionDetails.exception?.description); };
+    await cdp("Runtime.enable"); await cdp("Page.enable");
+    return true;
+  }
+}
+const cdp = (method, params = {}) => new Promise(r => { waiting[++seq] = r; ws.send(JSON.stringify({id: seq, method, params})); });
+async function js(expression) {
+  const r = (await cdp("Runtime.evaluate", {expression, awaitPromise: true, returnByValue: true})).result;
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description + "\n" + expression);
+  return r.result.value;
+}
+async function until(what, expression, ms = 3000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await js(expression)) return; await sleep(25); }
+  throw new Error(`not within ${ms} ms: ${what} (page: ${await shown()}, ${await js("location.hash")})`);
+}
+const open = async (hash = "") => { await cdp("Page.navigate", {url: "about:blank"}); await cdp("Page.navigate", {url: `http://127.0.0.1:${server.address().port}/${hash}`});
+  await until("the page", "!!document.querySelector('nav a')"); };
+const tab = t => js(`[...document.querySelectorAll('nav a')].find(a => a.textContent.includes('${t}')).click()`);
+const shown = () => js(`(m => !m ? 'nothing' : m.querySelector('.radio') ? 'radio' : m.querySelector('.stars') ? 'starred' : m.querySelector('.card') ? 'albums' :
+  m.querySelector('a.row') ? 'folders' : m.querySelector('.row') ? 'tracks' : m.textContent.trim())(document.querySelector('main'))`);
+const page = want => until(want, `(${"m => " + `m.querySelector('.radio') ? 'radio' : m.querySelector('.stars') ? 'starred' : m.querySelector('.card') ? 'albums' : m.querySelector('a.row') ? 'folders' : m.querySelector('.row') ? 'tracks' : ''`})(document.querySelector('main')) === '${want}'`);
+const type = t => js(`(q => { q.focus(); q.value = ${JSON.stringify(t)}; q.dispatchEvent(new Event('input', {bubbles: true})); })(document.querySelector('#q'))`);
+const equal = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
+// the page must stay `want` all this time, not just at the end
+async function stays(want, ms) { const end = Date.now() + ms; while (Date.now() < end) { equal(await shown(), want, "the page"); await sleep(30); } }
+
+// -------------------------------------------------------------------- tests ---
+
+const tests = {
+  async "a slow Radio answer doesn't replace Albums"() {
+    box.delay["/api/radios"] = 800;
+    await open(); await tab("Albums"); await page("albums"); await stays("albums", 1200);
+  },
+  async "a slow Albums answer doesn't replace Genres"() {
+    await open(); box.delay["/api/browse?id=1$7"] = 700;
+    await tab("Albums"); await sleep(50); await tab("Genres"); await page("folders"); await stays("folders", 1000);
+  },
+  async "the next song leaves Radio and Starred alone"() {
+    await open(); await tab("Albums"); await page("albums");
+    for (const [t, p] of [["Radio", "radio"], ["Starred", "starred"]]) {
+      await tab(t); await page(p);
+      box.status = song("Next on " + t);
+      await until("the new song", `document.querySelector('.np .t').textContent === 'Next on ${t}'`); await stays(p, 300);
+    }
+  },
+  async "the next song changes two rows, not the page"() {
+    box.status = song("a3 track 0"); await open("#/browse/1$7/1$7$3"); await page("tracks");
+    await until("the highlight", "document.querySelector('.row.playing')?.textContent.includes('a3 track 0')");
+    await js(`window.rows = [...document.querySelectorAll('.row')]; window.n = 0;
+      new MutationObserver(l => n += l.filter(x => x.type === 'childList').length).observe(document.querySelector('main'), {subtree: true, childList: true})`);
+    box.status = song("a3 track 1");
+    await until("the highlight", "document.querySelector('.row.playing')?.textContent.includes('a3 track 1')");
+    equal(await js("[document.querySelectorAll('.row.playing').length, rows.every(r => document.contains(r)), n]"), [1, true, 0], "rows highlighted, kept, rebuilt");
+  },
+  async "impatient tab clicks end on the last one"() {
+    box.delay = {"/api/radios": 300, "/api/browse?id=1$7": 200, "/api/browse?id=1$5": 100};
+    await open();
+    for (let i = 0; i < 6; i++) for (const t of ["Radio", "Albums", "Genres", "Starred"]) { await tab(t); await sleep(20); }
+    await page("starred"); await stays("starred", 600);
+    equal(await js("document.querySelector('nav .on').textContent"), "★ Starred", "the tab");
+  },
+  async "search: a late answer for fewer letters is not shown"() {
+    await open(); box.delay["/api/search?q=ho&"] = 900;
+    await type("ho"); await sleep(400); await type("hobbit");
+    await until("the results", "document.querySelector('.row')?.textContent.includes('found hobbit')");
+    const end = Date.now() + 1000;
+    while (Date.now() < end) { equal(await js("document.querySelector('.row').textContent.includes('found hobbit')"), true, "hobbit shown"); await sleep(30); }
+  },
+  async "search: a tab clicked while typing wins"() {
+    await open(); await type("hobbit"); await sleep(100); await tab("Albums"); await page("albums"); await stays("albums", 700);
+    equal(await js("document.querySelector('#q').value"), "", "the search box");
+  },
+  async "search: one Back leaves it, however many letters"() {
+    await open(); await tab("Albums"); await page("albums");
+    for (const t of ["ho", "hob", "hobbit"]) { await type(t); await sleep(420); }
+    await until("the results", "document.querySelector('.row')?.textContent.includes('found hobbit')");
+    await js("history.back()"); await page("albums");
+  },
+  async "Back returns to the same place in Albums"() {
+    await open(); await tab("Albums"); await page("albums"); await js("scrollTo(0, 900)"); await sleep(100);
+    await js("document.querySelectorAll('.card')[30].click()"); await page("tracks");
+    equal(await js("scrollY"), 0, "an album opens at its top");
+    await js("history.back()"); await page("albums"); equal(await js("scrollY"), 900, "scroll");
+    await js("history.forward()"); await page("tracks"); await js("history.back()"); await page("albums"); equal(await js("scrollY"), 900, "scroll, again");
+    await tab("Genres"); await page("folders"); await tab("Albums"); await page("albums"); equal(await js("scrollY"), 0, "a tab opens at its top");
+  },
+  async "reload keeps the page, the path and the place"() {
+    await open("#/browse/1$4"); await page("tracks"); await js("scrollTo(0, 700)"); await sleep(100);
+    await cdp("Page.reload"); await sleep(200); await page("tracks"); await sleep(50); equal(await js("scrollY"), 700, "scroll");
+    await open("#/browse/1$5/1$5$2/1$5$2$1"); await page("tracks");
+    await until("the path", "document.querySelector('.crumbs').textContent === 'Genres › Album 2 › Album 1'");
+  },
+  async "a page seen before appears at once"() {
+    await open(); await tab("Albums"); await page("albums"); await tab("Genres"); await page("folders"); box.delay["/api/"] = 1500;
+    await tab("Albums"); await sleep(60); equal(await shown(), "albums", "the page after 60 ms");
+  },
+  async "a long list loads on by itself, each track once"() {
+    await open("#/browse/1$4"); await page("tracks");
+    for (let i = 0; i < 40 && await js("document.querySelectorAll('.row').length") < 450; i++) { await js("scrollTo(0, 1e6)"); await sleep(60); }
+    equal(await js("(r => [r.length, new Set(r).size])([...document.querySelectorAll('.row .main > div:first-child')].map(x => x.textContent))"), [450, 450], "rows, different ones");
+  },
+  async "Radio: the stations at once, their songs as they come"() {
+    const full = box.radios; box.radios = full.map(r => ({...r, now: {}, pending: true}));
+    await open(); await page("radio"); box.radios = full;
+    await until("the songs", "document.querySelector('.radio .w').textContent.includes('Song on fip')");
+  },
+  async "impatient clicks play once; a failure is told without a pop-up"() {
+    await open("#/browse/1$7/1$7$3"); await page("tracks");
+    await js("for (let i = 0; i < 5; i++) document.querySelectorAll('.row')[2].click()"); await sleep(200);
+    equal(box.posts, [["/api/play", {container: "1$7$3", item: "a3$t2"}]], "requests");
+    await sleep(1600); box.fail["/api/play"] = true; await js("document.querySelector('.row').click()");
+    await until("the message", "document.querySelector('.toast')?.textContent.includes('made-up fault')");
+  },
+  async "a failed page can be tried again"() {
+    box.fail["/api/browse"] = true; await open("#/browse/1$7"); await until("the button", "!!document.querySelector('.msg .btn')");
+    box.fail = {}; await js("document.querySelector('.msg .btn').click()"); await page("albums");
+  },
+  async "keyboard: a station, an album and a track"() {
+    const enter = async () => { for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", {type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined}); };
+    await open(); await page("radio"); await js("document.querySelector('.radio').focus()"); await enter(); await sleep(150);
+    equal(box.posts[0], ["/api/play", {radio: "fip"}], "the station");
+    await sleep(1600); await tab("Albums"); await page("albums"); await js("document.querySelector('.card').focus()"); await enter(); await page("tracks");
+    await js("document.querySelector('.row').focus()"); await enter(); await sleep(150); equal(box.posts.length, 2, "requests");
+  },
+  async "names with HTML or quotes in them are only text"() {
+    box.radios[0].now = {title: `<img src=x onerror="window.bad=1"> & 'co'`, artist: "", art: `x'"); } body { display: none`};
+    await open(); await page("radio"); await sleep(200);
+    equal(await js("[window.bad, document.querySelector('.radio .w').textContent, getComputedStyle(document.body).display]"), [null, `<img src=x onerror="window.bad=1"> & 'co'`, "block"].map(x => x ?? undefined), "text");
+  },
+};
+
+if (!await start()) { console.log("SKIP  no Chrome found"); process.exit(0); }
+let failed = 0, n = 0;
+for (const [name, f] of Object.entries(tests)) {
+  if (process.argv[2] && !name.includes(process.argv[2])) continue;
+  reset(); faults.length = 0; n++;
+  await cdp("Emulation.setDeviceMetricsOverride", {width: 1440, height: 810, deviceScaleFactor: 1, mobile: false});
+  const t = Date.now();
+  try { await f(); if (faults.length) throw new Error("error in the page: " + faults[0]); console.log(`PASS  ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
+  catch (e) { failed++; console.log(`FAIL  ${name}: ${e.message}`); }
+}
+console.log(`${n - failed} passed, ${failed} failed`);
+chrome.on("exit", () => { fs.rmSync(profile, {recursive: true, force: true, maxRetries: 5}); process.exit(failed ? 1 : 0); });
+chrome.kill();

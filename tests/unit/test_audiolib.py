@@ -207,6 +207,22 @@ class ApiTest(unittest.TestCase):
         time.sleep(2)
         self.assertEqual(len(self.srv.player.queue), 4)
 
+    def test_the_page_is_kept_but_checked(self):
+        """An update of the box must show at once, yet nothing is sent twice."""
+        self.srv.page = common.path("audiolib", "index.html")
+        for p, kind in (("/", "text/html"), ("/app.js", "text/javascript"),
+                        ("/preact.js", "text/javascript"), ("/status", "text/html")):
+            r, data = self.req("GET", p)
+            self.assertEqual((r.status, r.headers["Cache-Control"]), (200, "no-cache"), p)
+            self.assertTrue(r.headers["Content-Type"].startswith(kind))
+            c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=5)
+            c.request("GET", p, headers={"If-None-Match": r.headers["ETag"]})
+            r2 = c.getresponse()
+            self.assertEqual((r2.status, r2.read()), (304, b""), p)
+            c.close()
+        self.assertEqual(self.req("GET", "/audiolib")[0].status, 404)
+        self.assertEqual(self.req("GET", "/../audiolib")[0].status, 404)
+
     def test_media_server_gone_is_an_error_not_a_hang(self):
         def gone(key):
             raise OSError("no route to host")
@@ -237,6 +253,38 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(len(lib.cached(("c", "1"))), 1)
         lib.LIST_TTL = -1
         self.assertIsNone(lib.cached(("c", "1")))
+
+
+
+class RadioTest(unittest.TestCase):
+    def test_slow_stations_do_not_hold_up_the_list(self):
+        asked = []
+
+        def slow(url):
+            asked.append(url)
+            time.sleep(0.4)
+            if "nts" in url:
+                return {"results": [{"channel_name": "1", "now": {
+                    "broadcast_title": "Rich &amp; Johnny&#039;s", "embeds": {}}}]}
+            if "paradise" in url:
+                raise OSError("no route to host")
+            return {"steps": {"a": {"start": 0, "end": 9e12, "embedType": "song", "title": "T"}}}
+        self.addCleanup(setattr, A, "fetch_json", A.fetch_json)
+        A.fetch_json = slow
+        r = A.Radio()
+        t = time.monotonic()
+        for _ in range(5):
+            first = r.listing()
+        self.assertLess(time.monotonic() - t, 0.2)
+        self.assertEqual(len(first), len(A.RADIOS))
+        self.assertTrue(first[0]["pending"])
+        time.sleep(2)
+        got = {x["id"]: x for x in r.listing()}
+        self.assertEqual(got["fip"]["now"]["title"], "T")
+        self.assertEqual(got["nts1"]["now"]["title"], "Rich & Johnny's")
+        self.assertEqual(got["rp"]["now"], {})
+        self.assertFalse(any(x["pending"] for x in got.values()))
+        self.assertEqual(len(asked), sum(1 for x in A.RADIOS if x[7]))      # each once
 
 
 if __name__ == "__main__":
