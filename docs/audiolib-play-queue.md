@@ -208,3 +208,7 @@ goes on from the current song. The queue always is in the order it plays.
 With shuffle on, added songs land anywhere in what's to come, "play next"
 ones right after the current song. `POST /api/play` takes `shuffle` too:
 switch it on and start with any song. Undo brings back the earlier mode.
+
+"Play all" and Shuffle start one track at once (`one_below`, about 0.2 s) and
+collect the rest meanwhile; all 892 songs take under 5 s. A queue that waits
+ignores what another controller plays on the box, and its end.

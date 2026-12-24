@@ -131,10 +131,10 @@ class PlayerTest(unittest.TestCase):
         class Lib:
             fetch = lambda s, key: self.items
         self.p.play([self.items[1]], 0)
-        self.p.attach_queue(Lib(), None, self.items[1])
+        self.p.attach_queue(Lib(), ("c", "x"), self.items[1])
         self.assertEqual((len(self.p.queue), self.p.pos), (4, 1))
         self.p.play([item(9)], 0)
-        self.p.attach_queue(Lib(), None, self.items[1])
+        self.p.attach_queue(Lib(), ("c", "x"), self.items[1])
         self.assertEqual(len(self.p.queue), 1)
 
 
@@ -281,12 +281,19 @@ class ApiTest(unittest.TestCase):
     def test_play_all_shuffled(self):
         p, lib = self.srv.player, self.srv.lib
         p.spotify = A.Spotify()
-        lib.tracks_below = lambda oid: [item(i) for i in range(50)]
+        def children(oid, start, count):
+            time.sleep(0.02 if count < 100 else 0.5)
+            return {"containers": [], "total": 50,
+                    "items": [item(i) for i in range(50)][start:start + count]}
+        lib._children = children
         firsts = set()
         for _ in range(6):
             p.started_at = 0
+            t = time.monotonic()
             self.req("POST", "/api/play", {"container": "all", "shuffle": True})
+            self.assertLess(time.monotonic() - t, 0.4)      # not after all 50
             firsts.add(p.uri)
+            time.sleep(0.8)
         self.assertGreater(len(firsts), 1)
         self.assertEqual(len(p.queue), 50)
         self.assertTrue(json.loads(self.req("GET", "/api/queue")[1])["shuffle"])
@@ -399,6 +406,24 @@ class QueueTest(unittest.TestCase):
         self.source = None
         p.resume()
         self.assertEqual((p.pos, p.uri), (0, item(2)["url"]))
+
+    def test_a_waiting_queue_ignores_what_another_controller_plays(self):
+        for interrupted in (False, True):
+            p = self.p = FakePlayer()
+            if interrupted:
+                p.play([item(1), item(2)], 0)
+                p.stop()
+                p.undo_change(p.undo["id"])
+            else:
+                self.source = "airplay"
+                p.add([item(1), item(2)])
+                self.source = None
+            n, pos = len(p.started), p.pos
+            for p.state, p.uri in (("PLAYING", "http://phone/x"), ("STOPPED", "http://phone/x")):
+                p.watch(2)
+            self.assertEqual((len(p.started), p.pos, len(p.queue)), (n, pos, 2))
+            p.resume()
+            self.assertEqual(p.uri, item(1)["url"])
 
     def test_another_source_takes_over_and_the_queue_survives(self):
         p = self.p
@@ -606,6 +631,15 @@ class QueueTest(unittest.TestCase):
                     "items": [item(i) for i in t], "total": len(c) + len(t)}
         lib._children = children
         t = lambda oid: [x["title"] for x in lib.tracks_below(oid)]
+        for oid in ("artist", "a2", "odd"):
+            self.assertEqual(lib.one_below(oid, False)["title"], t(oid)[0])
+        real, lib._children = lib._children, lambda oid, start, count: (
+            lambda r, n: dict(r, containers=r["containers"][start:start + count],
+                              items=r["items"][max(0, start - n):max(0, start - n + count)]))(
+            children(oid, 0, 0), len(tree[oid][0]))
+        got = {lib.one_below("artist", True)["title"] for _ in range(80)}
+        lib._children = real
+        self.assertEqual(got, set(self.titles(1, 2, 3, 4)))
         self.assertEqual(t("artist"), self.titles(1, 2, 3, 4))
         self.assertEqual(t("odd"), self.titles(4, 3, 2, 1))
 

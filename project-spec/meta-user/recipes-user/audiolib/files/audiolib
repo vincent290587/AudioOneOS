@@ -493,6 +493,25 @@ class Library:
         walk(oid, depth)
         return out[:self.MAX_ADD]
 
+    def one_below(self, oid, mixed):
+        """The first track tracks_below() would give, or any (mixed), in a
+        few short questions: it starts while the rest is collected."""
+        for _ in range(4 if mixed else 1):
+            at = oid
+            for _ in range(8):
+                r = self._children(at, 0, 20)
+                if mixed and r["total"] > 1:
+                    r = self._children(at, random.randrange(r["total"]), 1)
+                if r["items"]:
+                    return r["items"][0]
+                subs = r["containers"]
+                if not mixed:
+                    subs = [c for c in subs if not re.match(r"- .+ -$", c["title"])] or subs
+                if not subs:
+                    break
+                at = subs[0]["id"]
+        return None
+
     def all_items(self, oid):
         items, start = [], 0
         while True:
@@ -928,7 +947,7 @@ class Player:
         """Fetch the listing a track was started from and make it the queue,
         if that track is still the one playing on its own."""
         try:
-            items = lib.fetch(key)
+            items = lib.tracks_below(key[1]) if key[0] == "below" else lib.fetch(key)
         except OSError as e:
             log.warning("queue for %s: %s", item["title"], e)
             return
@@ -936,7 +955,7 @@ class Player:
             if not self.current or self.current.get("id") != item["id"] or len(self.queue) > 1:
                 return                  # something else plays now
             idx = next((i for i, it in enumerate(items)
-                        if it["id"] == item["id"]), None)
+                        if it["id"] == item["id"] or it["url"] == item["url"]), None)
             if idx is None:
                 return
             # keep the queue even if the track ended meanwhile: the watcher
@@ -1023,6 +1042,10 @@ class Player:
             try:
                 with self.lock:
                     if not self.queue:
+                        continue
+                    if self.waits():
+                        # what plays now isn't ours, and neither is its end
+                        self.last_state = None
                         continue
                     st = field(self.avt("GetTransportInfo"),
                                "CurrentTransportState")
@@ -2327,15 +2350,18 @@ class Handler(BaseHTTPRequestHandler):
                 key = (("s", body["search"]) if "search" in body
                        else ("c", body["container"]))
                 items = lib.cached(key)
-                if "container" in body and not body.get("item"):
-                    items = lib.tracks_below(body["container"])     # "play all"
-                if items is None and body.get("item"):
+                item = None
+                if "container" in body and not body.get("item"):    # "play all"
+                    key = ("below", body["container"])
+                    item = lib.one_below(key[1], turn_on or player.shuffle)
+                    items = None if item else lib.tracks_below(key[1])
+                if item or (items is None and body.get("item")):
                     # not listed lately: start the track now, build the
                     # queue in the background (docs/audiolib-play-queue.md)
-                    item = lib.item(body["item"])
+                    item = item or lib.item(body["item"])
                     if not item:
                         return self.send(404, {"error": "no such track"})
-                    started = player.play([item], 0, ticket)
+                    started = player.play([item], 0, ticket, turn_on)
                     if started:
                         threading.Thread(target=player.attach_queue,
                                          args=(lib, key, item), daemon=True).start()
