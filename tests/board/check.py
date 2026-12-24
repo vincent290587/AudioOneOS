@@ -122,7 +122,8 @@ class Sig:
 def tone(seed, seconds, rate, bits, kind="flac"):
     k = (seed, seconds, rate, bits, kind)
     if k not in Sig.made:
-        Sig.made[k] = Sig(f"check-{rate}-{bits}-{seed}", signals.noise(*k[:4]), rate, bits, kind)
+        # the length is part of the name: 2.5 s of tone 1 once replaced its 10 s
+        Sig.made[k] = Sig(f"check-{rate}-{bits}-{seed}-{seconds * 1000:.0f}ms", signals.noise(*k[:4]), rate, bits, kind)
     return Sig.made[k]
 
 
@@ -807,7 +808,13 @@ def soak(run, hours):
 
     def library(b):
         b.guard()
-        a, items = album(b)
+        # another album than the last: that one may just be moving on to the
+        # very track we choose, and then there is no start to time
+        for _ in range(5):
+            a, items = album(b)
+            if a != getattr(b, "last_album", None):
+                break
+        b.last_album = a
         short = [i for i in items if i["duration"][:4] in ("0:01", "0:02", "0:03", "0:04")]
         it = random.choice(short or items)
         snd, scr = click(b, a, it)
