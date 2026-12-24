@@ -1,5 +1,6 @@
 """nowplaying: what the screen says, the AirPlay metadata and K1."""
 import base64
+import json
 import os
 import tempfile
 import threading
@@ -81,6 +82,37 @@ class ViewTest(unittest.TestCase):
         a = common.load("audiolib")
         for t in (("Don't Stop!", "Émile & Co"), ("", None)):
             self.assertEqual(N.song_key(*t), a.song_key(*t))
+
+
+@unittest.skipUnless(N, "needs python3-pil")
+class PublishTest(unittest.TestCase):
+    def test_a_paused_airplay_song_keeps_its_name(self):
+        """The iPhone ends its session on a pause, which clears the song."""
+        with tempfile.TemporaryDirectory() as d:
+            for k, f in (("NP_JSON", "np.json"), ("NP_ART", "art")):
+                self.addCleanup(setattr, N, k, getattr(N, k))
+                setattr(N, k, os.path.join(d, f))
+            app = N.App.__new__(N.App)
+            app.out_png, app.last_air, app.last_mode = None, {}, "airplay"
+            app.pub_sig, app.pub_at, app.pub_art = None, 0, None
+            app.air = N.AirPlayMeta("/none")
+            for c, v in ((b"clip", b"1.2.3.4"), (b"dapo", b"3689"), (b"acre", b"tok"), (b"pbeg", b"")):
+                app.air.parse(meta(b"ssnc", c, v))
+
+            def publish(source):
+                m = N.Model("http://none")
+                m.status, m.mon, m.fetched = {"output": {"source": source}}, {}, time.monotonic()
+                app.publish(N.view(m, app.air.snapshot()), force=True)
+                with open(N.NP_JSON) as f:
+                    return json.load(f)
+            app.air.parse(meta(b"core", b"minm", b"Song") + meta(b"core", b"asar", b"Artist"))
+            self.assertEqual(publish("airplay")["title"], "Song")
+            app.air.parse(meta(b"ssnc", b"pend"))
+            closing = publish("airplay")            # the output closes 2 s later
+            self.assertEqual((closing["title"], closing["artist"], closing["playing"]),
+                             ("Song", "Artist", False))
+            paused = publish(None)
+            self.assertEqual((paused["mode"], paused["airplay"]["title"]), ("idle", "Song"))
 
 
 @unittest.skipUnless(N, "needs python3-pil")

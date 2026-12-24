@@ -1328,7 +1328,10 @@ class App:
         d = {k: v.get(k) for k in ("mode", "title", "artist", "album", "chip")}
         a = self.air.snapshot() if self.air and v.get("mode") == "airplay" else None
         if a:
-            self.last_air = {k: d[k] for k in ("title", "artist", "album")}
+            if a["title"]:              # a pause ends the session and clears it
+                self.last_air = {k: a[k] for k in ("title", "artist", "album")}
+            elif not a["playing"]:
+                d.update(self.last_air)
             d.update(playing=bool(a["playing"]), remote=a["remote"])
         elif v.get("mode") == "idle" and self.last_mode == "airplay" and self.air \
                 and self.air.snapshot()["remote"]:
