@@ -43,7 +43,10 @@ main { padding: 18px var(--side); max-width: 1600px; margin: 0 auto; }
 .art.none { display: grid; place-items: center; container-type: inline-size; }
 .art.none span { padding: 8%; text-align: center; color: rgba(255,255,255,.72); font-weight: 600; line-height: 1.15;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 24px 20px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(209px, 1fr)); gap: 24px 20px; }
+/* covers a tenth smaller than their column; the grid reaches as much further
+   to the right, so that the last cover still ends at the page's edge */
+@media (min-width: 701px) { .grid { margin-right: -22px; } .grid > .card { width: 90%; } }
 .card { color: inherit; text-decoration: none; min-width: 0; }
 .card .art { transition: transform .15s, box-shadow .15s; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 .card:hover .art { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--accent); }
@@ -78,6 +81,7 @@ main { padding: 18px var(--side); max-width: 1600px; margin: 0 auto; }
 .btn.go svg { width: 18px; height: 18px; fill: currentColor; }
 .rgroup { color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin: 22px 0 10px; font-weight: 400; }
 section:first-child .rgroup, .queue .rgroup { margin-top: 0; }
+h2.rgroup { color: var(--text); font-size: 20px; font-weight: 600; text-transform: none; letter-spacing: 0; margin: 38px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .card.radio { background: none; border: 0; padding: 0; text-align: left; font: inherit; }
 .card.radio > span { display: block; }
 .card.radio.on .art { box-shadow: 0 0 0 2px var(--accent); }
