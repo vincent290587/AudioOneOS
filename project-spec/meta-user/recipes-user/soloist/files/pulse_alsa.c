@@ -680,11 +680,35 @@ static snd_pcm_uframes_t alsa_queued(pa_stream *s)
 	return s->buffer - avail;
 }
 
+static long long tick(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC_COARSE, &t);	/* steps with jiffies */
+	return t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+/* Pause ALSA; returns the frames it still holds. The loopback plays a whole
+ * tick at a time (10 ms, 441 frames), and once paused its position isn't
+ * updated any more: so read it first, and again if a tick came in between. */
+static snd_pcm_uframes_t pause_alsa(pa_stream *s)
+{
+	snd_pcm_uframes_t q = 0;
+	for (int i = 0; i < 20; i++) {
+		long long t = tick();
+		q = alsa_queued(s);
+		if (!s->pcm || snd_pcm_state(s->pcm) != SND_PCM_STATE_RUNNING ||
+		    snd_pcm_pause(s->pcm, 1) < 0 || tick() == t)
+			break;
+		snd_pcm_pause(s->pcm, 0);
+	}
+	return q;
+}
+
 /* drop what ALSA holds: it never plays (call before snd_pcm_drop) */
 static void drop_alsa(pa_stream *s)
 {
 	uint64_t qa, qn;
-	ring_tail(alsa_queued(s), &qa, &qn);
+	ring_tail(pause_alsa(s), &qa, &qn);
 	alsa_acc -= qa;
 	alsa_nz -= qn;
 }
@@ -701,8 +725,8 @@ static void pcm_close(pa_stream *s)
 	if (!s->pcm)
 		return;
 	drop_queued(s);
-	status_write(s, 0);
 	snd_pcm_drop(s->pcm);
+	status_write(s, 0);	/* after the drop: nothing is queued any more */
 	snd_pcm_close(s->pcm);
 	s->pcm = NULL;
 	for (pa_stream **pp = &ml->streams; *pp; pp = &(*pp)->next)
