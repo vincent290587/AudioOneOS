@@ -210,13 +210,43 @@ const tests = {
     equal(box.posts, [["/api/play", {container: "1$7$3", item: "a3$t0"}]], "requests");
   },
   async "now playing: queue, jump in it and in the song, Back"() {
-    box.status = song("Two"); box.queue = {pos: 1, length: 3, items: ["One", "Two", "Three"].map((title, pos) => ({id: "q" + pos, title, artist: "A", duration: "0:03:00", pos}))};
+    box.status = song("Two"); box.queue = {pos: 1, length: 3, items: ["One", "Two", "Three"].map((title, pos) => ({id: "q" + pos, qid: 10 + pos, title, artist: "A", duration: "0:03:00", pos}))};
     await open(); await tab("Albums"); await page("albums"); await until("the song", "document.querySelector('.np .t').textContent === 'Two'");
     await js("document.querySelector('.np .what').click()"); await until("the queue", "document.querySelectorAll('.queue .row').length === 3");
     await js("document.querySelectorAll('.queue .row')[2].click()"); await sleep(150);
     await js(`(b => { const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.left + r.width / 2})); })(document.querySelector('.now .bar'))`); await sleep(150);
-    equal(box.posts[0], ["/api/play", {queue: 2, title: "Three"}], "the queue"); equal([box.posts[1][1].action, Math.round(box.posts[1][1].time)], ["seek", 90], "the jump");
+    equal(box.posts[0], ["/api/play", {queue: 12}], "the queue"); equal([box.posts[1][1].action, Math.round(box.posts[1][1].time)], ["seek", 90], "the jump");
     await js("document.querySelector('.back').click()"); await page("albums");
+  },
+  async "+ on a track, an album, a folder and a search: queued, nothing opened or played"() {
+    await open("#/browse/1$7/1$7$3"); await page("tracks");
+    await js("document.querySelectorAll('.row')[1].querySelector('.adders .add').click()"); await js("document.querySelectorAll('.row')[2].querySelector('.adders .soon').click()"); await sleep(100);
+    await js("[...document.querySelectorAll('.whole .btn')].find(b => b.textContent.includes('Add to queue')).click()"); await sleep(100);
+    await tab("Albums"); await page("albums"); await js("document.querySelectorAll('.card')[4].querySelector('.add').click()"); await sleep(100); equal(await shown(), "albums", "the page");
+    await tab("Genres"); await page("folders"); await js("document.querySelectorAll('a.row')[2].querySelector('.add').click()"); await sleep(100); equal(await shown(), "folders", "the page");
+    await open("#/search/hobbit"); await until("the results", "!!document.querySelector('.whole')"); await js("document.querySelector('.whole .btn:last-child').click()"); await sleep(100);
+    equal(box.posts, [[{item: "a3$t1"}, false], [{item: "a3$t2"}, true], [{container: "1$7$3"}, false], [{container: "1$7$4"}, false], [{container: "1$5$2"}, false], [{search: "hobbit"}, false]]
+      .map(([add, soon]) => ["/api/queue", {add, soon}]), "requests");
+  },
+  async "the queue: dragged, removed, cleared; the current track stays"() {
+    box.status = song("T1"); const items = Array.from({length: 6}, (_, pos) => ({id: "i" + pos, qid: 20 + pos, title: "T" + pos, artist: "A", duration: "0:03:00", pos})); box.queue = {pos: 1, length: 6, items};
+    await open("#/now"); await until("the queue", "document.querySelectorAll('.queue .row').length === 6");
+    equal(await js("document.querySelectorAll('.queue .grip').length"), 4, "rows that can move");
+    const at = async i => js(`(r => { const b = (r.querySelector('.grip') || r.querySelector('.n')).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })(document.querySelectorAll('.queue .row')[${i}])`);
+    const mouse = (type, [x, y]) => cdp("Input.dispatchMouseEvent", {type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1});
+    const names = () => js("[...document.querySelectorAll('.queue .main > div:first-child')].map(x => x.textContent).join(' ')");
+    const drag = async (from, to) => { const a = await at(from), b = [a[0], (await at(to))[1]]; await mouse("mousePressed", a); for (const f of [.3, .6, 1]) await mouse("mouseMoved", [a[0], a[1] + (b[1] - a[1]) * f]); await sleep(60); };
+    const [x0] = await at(5); await drag(5, 0); await mouse("mouseReleased", [x0, 60]); await sleep(150);
+    equal(await names(), "T0 T1 T2 T3 T4 T5", "as the box has it, which here changes nothing"); equal(box.posts.pop(), ["/api/queue", {move: 25, before: 22}], "up");
+    const end = await at(5); await drag(2, 5); await mouse("mouseReleased", end); await sleep(150); equal(box.posts.pop(), ["/api/queue", {move: 22, before: null}], "down to the end");
+    await js("document.querySelectorAll('.queue .x')[1].click()"); await sleep(100); equal(box.posts.pop(), ["/api/queue", {remove: 23}], "removed");
+    await js("document.querySelector('.qhead .btn').click()"); await sleep(100); equal(box.posts, [["/api/queue", {clear: true}]], "cleared, and nothing played");
+  },
+  async "a queue that waits says so, and changes made elsewhere show"() {
+    box.status = song("old", "STOPPED", {output: {source: null}, queue: {pos: -1, length: 1, rev: 1, waiting: "First"}}); box.queue = {pos: -1, length: 1, rev: 1, items: [{id: "a", qid: 1, title: "First", pos: 0, duration: ""}]};
+    await open("#/now"); await until("what waits", "document.querySelector('.now h2').textContent === 'First' && document.querySelectorAll('.queue .row').length === 1");
+    box.queue = {...box.queue, length: 2, items: [...box.queue.items, {id: "b", qid: 2, title: "Second", pos: 1, duration: ""}]}; box.status = song("old", "STOPPED", {output: {source: null}, queue: {pos: -1, length: 2, rev: 2, waiting: "First"}});
+    await until("the added one", "document.querySelectorAll('.queue .row').length === 2");
   },
   async "the clock runs on between answers and doesn't jump back"() {
     box.status = song("S"); await open(); await until("the song", "document.querySelector('.np .t').textContent === 'S'");

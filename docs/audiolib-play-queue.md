@@ -171,3 +171,16 @@ skip), the end-of-track race / boundary test (the splice), the soak.
   Y 3.550 s, resumed at Y 3.749 s: **~0.2 s skipped** (the dropped ALSA
   buffer), after a 2 ms fragment and the TX preroll's 200 ms of silence.
   gmrender's RelTime after resume reads ~2 s ahead (display only).
+
+## Adding to the queue
+
+`POST /api/queue` puts a track, a container with everything below it, or a
+search at the end of the queue, or (`soon`) right after the current track;
+it also removes, moves and clears. Each entry has its own `qid`, so the same
+track can be in it twice. The current track always stays.
+
+Added while nothing plays, it starts. While Spotify, AirPlay or another
+UPnP controller plays, the queue waits (`pos` -1) until Play is pressed.
+When another source takes over, audiohub first writes who plays now and then
+stops gmrender: audiolib sees it isn't the end of a track and keeps the queue
+at that track (`interrupted`).

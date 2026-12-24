@@ -212,7 +212,23 @@ function elapsed(p) {
 }
 
 const getQueue = () => api("/api/queue");
-const queueChanged = () => { if (route.get().page === "now") setTimeout(() => ask("queue", getQueue), 700); };
+const queueChanged = () => ask("queue", getQueue);
+
+// what: {item}, {container} or {search}; soon: right after the current track
+async function add(what, name, soon) {
+  const slow = setTimeout(() => say(`Adding “${name}”…`), 600);
+  try {
+    const r = await api("/api/queue", {add: what, soon});
+    const n = r.added > 1 ? `${r.added} tracks` : `“${name}”`;
+    say(r.how === "started" ? `Playing ${n}` : r.how === "waiting" ? `${n} in the queue, waiting for you to press Play`
+      : soon ? `${n} will play next` : `${n} added to the queue`);
+  } catch (e) { say("Not added: " + e.message); }
+  clearTimeout(slow); queueChanged(); poll.now();
+}
+async function edit(change) {
+  try { await api("/api/queue", change); } catch (e) { say(e.message); }
+  await queueChanged(); poll.now();
+}
 
 // ------------------------------------------------------------------- parts ---
 
@@ -231,8 +247,14 @@ function Cover({art, big, name, cls = ""}) {
   // as large as its longest word allows
   const size = Math.min(13, 128 / Math.max(6, ...(name || "").split(/[\s-]+/).map(w => w.length)));
   const seen = usePicture(art ? "" : big);      // no thumbnail, but maybe one in the file
-  return art || seen ? html`<div class="art ${cls}" style=${bg(big, art)}></div>`
-    : html`<div class="art none ${cls}" style=${{backgroundImage: `linear-gradient(150deg, hsl(${h} 26% 27%), hsl(${(h + 40) % 360} 30% 15%))`}}><span style=${{fontSize: `clamp(8px, ${size.toFixed(1)}cqw, 30px)`}}>${name || "♪"}</span></div>`;
+  return art || seen ? html`<span class="art ${cls}" style=${bg(big, art)}></span>`
+    : html`<span class="art none ${cls}" style=${{backgroundImage: `linear-gradient(150deg, hsl(${h} 26% 27%), hsl(${(h + 40) % 360} 30% 15%))`}}><span style=${{fontSize: `clamp(8px, ${size.toFixed(1)}cqw, 30px)`}}>${name || "♪"}</span></span>`;
+}
+// "+" and "play next" on a row or a cover; not a click on what is under them
+function Adders({what, name}) {
+  const b = (t, d, soon, cls) => html`<button class=${cls} title=${t} aria-label=${`${t}: ${name}`}
+    onClick=${e => { e.preventDefault(); e.stopPropagation(); add(what, name, soon); }} onKeyDown=${e => e.stopPropagation()}><${Icon} d=${d}/></button>`;
+  return html`<span class="adders">${b("Play next", I.soon, true, "soon")}${b("Add to the queue", I.add, false, "add")}</span>`;
 }
 // a button that asks once more before it does something for good
 function Sure({onYes, title, children}) {
@@ -248,6 +270,10 @@ const I = {
   next: "M15.8 5H18v14h-2.2zM4 5.6v12.8a.8.8 0 0 0 1.2.7l9.2-6.4a.8.8 0 0 0 0-1.4L5.2 4.9a.8.8 0 0 0-1.2.7z",
   stop: "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
   play: "M8 5.1v13.8a.9.9 0 0 0 1.4.8l10.6-6.9a.9.9 0 0 0 0-1.6L9.4 4.3A.9.9 0 0 0 8 5.1z",
+  add: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
+  soon: "M4 6h11v2H4zM4 11h7v2H4zM4 16h7v2H4zM14 11.2v7.6a.7.7 0 0 0 1.1.6l5.6-3.8a.7.7 0 0 0 0-1.2l-5.6-3.8a.7.7 0 0 0-1.1.6z",
+  list: "M4 6h16v2H4zM4 11h16v2H4zM4 16h10v2H4z",
+  grip: "M9 5h2v2H9zM13 5h2v2h-2zM9 11h2v2H9zM13 11h2v2h-2zM9 17h2v2H9zM13 17h2v2h-2z",
   pause: "M6.2 5h1.8a1.2 1.2 0 0 1 1.2 1.2v11.6A1.2 1.2 0 0 1 8 19H6.2A1.2 1.2 0 0 1 5 17.8V6.2A1.2 1.2 0 0 1 6.2 5zM16 5h1.8A1.2 1.2 0 0 1 19 6.2v11.6a1.2 1.2 0 0 1-1.2 1.2H16a1.2 1.2 0 0 1-1.2-1.2V6.2A1.2 1.2 0 0 1 16 5z"};
 
 const Loading = () => html`<div class="msg wait">Loading…</div>`;
@@ -304,13 +330,12 @@ function Radio() {
   if (!list) return c.error ? html`<${Failed} what="Radio" error=${c.error} retry=${() => ask("radio", () => api("/api/radios"))}/>` : html`<${Loading}/>`;
   const groups = [...new Set(list.map(r => r.group))];
   return groups.map((g, i) => html`<section key=${g}><h2 class="rgroup">${g}</h2>
-    <div class="rgrid ${i ? "" : "big"}">${list.filter(r => r.group === g).map(r => {
-      const n = r.now || {}, on = p.radio?.id === r.id, soon = wanted.get() === r.id;
-      return html`<button key=${r.id} class="radio ${on || soon ? "on" : ""}" onClick=${() => play(r.id, {radio: r.id})}>
-        <${Cover} art=${n.art} name=${r.name}/>
-        <span class="txt"><span class="n">${r.name}${on ? html`<span class="live">ON AIR</span>` : soon ? html`<span class="live soon">STARTING</span>` : ""}</span>
-          <span class="w">${join(" – ", n.artist, n.title) || "\u00a0"}</span>
-          <span class="q">${quality(r)} · ${khz(r.rate)}</span></span></button>`; })}</div></section>`);
+    <div class="grid">${list.filter(r => r.group === g).map(r => {
+      const n = r.now || {}, on = p.radio?.id === r.id, soon = wanted.get() === r.id, what = join(" – ", n.artist, n.title);
+      return html`<button key=${r.id} class="card radio ${on || soon ? "on" : ""}" title=${what || r.name} onClick=${() => play(r.id, {radio: r.id})}>
+        <span class="pic"><${Cover} art=${n.art} name=${r.name}/>${on ? html`<span class="live">ON AIR</span>` : soon ? html`<span class="live soon">STARTING</span>` : ""}</span>
+        <span class="t">${r.name}</span><span class="s w">${what || "\u00a0"}</span>
+        <span class="q">${quality(r)} · ${khz(r.rate)}</span></button>`; })}</div></section>`);
 }
 
 function Starred() {
@@ -341,7 +366,7 @@ function Starred() {
 function Browse({ids}) {
   const id = ids[ids.length - 1], what = listing.browse(id), {data, error} = useListing(what);
   return html`${ids.length > 1 ? html`<${Path} ids=${ids}/>` : ""}
-    <${List} data=${data} error=${error} what=${what} open=${x => browseUrl([...ids, x.id])} from=${{container: id}}/>`;
+    <${List} data=${data} error=${error} what=${what} open=${x => browseUrl([...ids, x.id])} from=${{container: id, deep: ids.length > 1}}/>`;
 }
 
 function Path({ids}) {
@@ -369,7 +394,7 @@ function List({data, error, what, open, from}) {
   if (!data) return error ? html`<${Failed} what="Library" error=${error} retry=${() => ask(what[0], lister(what[1]))}/>` : html`<${Loading}/>`;
   const c = data.containers, it = data.items, left = data.total - c.length - it.length;
   const covers = c.some(x => x.art || x.kind === "musicAlbum");
-  const start = x => play(x.id, {...from, item: x.id});
+  const start = x => play(x.id, {...(from.search !== undefined ? {search: from.search} : {container: from.container}), item: x.id});
   // all of one album: its cover and name on top, and not again in each row
   const album = from.container && !c.length && it.length && left <= 0 && it[0].album && it.every(x => x.album === it[0].album) && it[0];
   const artist = album && it.every(x => x.artist === album.artist) ? album.artist : "";
@@ -379,20 +404,30 @@ function List({data, error, what, open, from}) {
     ${album ? html`<div class="album"><${Cover} art=${it.find(x => x.art)?.art} big=${cover("album", from.container, album.album)} name=${album.album}/>
       <div><h2>${album.album}</h2><div class="by">${artist || "Several artists"}</div>
         <div class="facts">${it.length} track${it.length > 1 ? "s" : ""} · ${long(it.reduce((a, x) => a + secs(x.duration), 0))} ${alike ? html`<${Badge} x=${album}/>` : ""}</div>
-        <button class="btn go" onClick=${() => start(it[0])}><${Icon} d=${I.play}/>Play album</button></div></div>` : ""}
+        <${Whole} what=${{container: from.container}} name=${album.album} all="Play album" onPlay=${() => start(it[0])}/></div></div>`
+      : from.search !== undefined ? it.length ? html`<${Whole} what=${from} name=${from.search} all="Play all" onPlay=${() => start(it[0])}/>` : ""
+      // not for the tabs' own lists: nobody queues "Albums"
+      : from.deep && (c.length || it.length) ? html`<${Whole} what=${{container: from.container}} name=${titles[from.container] || "all"} all="Play all" onPlay=${() => play("all", {container: from.container})}/>` : ""}
     ${c.length ? covers
       ? html`<div class="grid">${c.map(x => html`<a class="card" key=${x.id} href=${open(x)} title=${x.title} onClick=${() => name(x.id, x.title)}>
-          <${Cover} art=${x.art} big=${x.kind === "musicAlbum" ? cover("album", x.id, x.title) : ""} name=${x.title}/>
+          <span class="pic"><${Cover} art=${x.art} big=${x.kind === "musicAlbum" ? cover("album", x.id, x.title) : ""} name=${x.title}/><${Adders} what=${{container: x.id}} name=${x.title}/></span>
           <div class="t">${x.title || "Unknown"}</div><div class="s">${x.artist || `${x.count} items`}</div></a>`)}</div>`
       : html`<div class="rows cols">${c.map(x => html`<a class="row" key=${x.id} href=${open(x)} onClick=${() => name(x.id, x.title)}>
-          <div class="main"><div>${x.title || "Unknown"}</div></div><div class="d">${x.count}</div></a>`)}</div>` : ""}
+          <div class="main"><div>${x.title || "Unknown"}</div></div><${Adders} what=${{container: x.id}} name=${x.title || "Unknown"}/><div class="d">${x.count}</div></a>`)}</div>` : ""}
     ${it.length ? html`<div class="rows">${it.map((x, i) => { const on = isPlaying(x, p) || want === x.id; return html`<div key=${x.id} role="button" tabindex="0"
           class="row ${on ? "playing" : ""}" onClick=${() => start(x)}
           onKeyDown=${e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); start(x); } }}>
         <div class="n">${on ? html`<${Icon} d=${I.play}/>` : x.track || i + 1}</div>
         <div class="main"><div>${x.title}</div>${album ? artist ? "" : html`<div class="sub">${x.artist}</div>` : html`<div class="sub">${join(" · ", x.artist, x.album)}</div>`}</div>
-        ${alike ? "" : html`<${Badge} x=${x}/>`}<div class="d">${mmss(secs(x.duration))}</div></div>`; })}</div>` : ""}
+        <${Adders} what=${{item: x.id}} name=${x.title}/>${alike ? "" : html`<${Badge} x=${x}/>`}<div class="d">${mmss(secs(x.duration))}</div></div>`; })}</div>` : ""}
     ${left > 0 ? html`<${More} key=${c.length + it.length} what=${what} left=${left}/>` : ""}`;
+}
+
+// play or queue everything on the page
+function Whole({what, name, all, onPlay}) {
+  return html`<div class="whole"><button class="btn go" onClick=${onPlay}><${Icon} d=${I.play}/>${all}</button>
+    <button class="btn" title="Play next" aria-label="Play next" onClick=${() => add(what, name, true)}><${Icon} d=${I.soon}/><span>Play next</span></button>
+    <button class="btn" title="Add to queue" aria-label="Add to queue" onClick=${() => add(what, name, false)}><${Icon} d=${I.add}/><span>Add to queue</span></button></div>`;
 }
 
 // loads the rest as the reader comes near the end
@@ -504,31 +539,65 @@ function Controls({s, p}) {
 
 const openNow = () => { if (route.get().page === "now") history.length > 1 ? history.back() : location.hash = "#/radio"; else location.hash = "#/now"; };
 function Player() {
-  const s = status.use(), p = playing(s);
+  const s = status.use(), p = playing(s), q = s?.queue || {}, left = q.length ? q.length - q.pos - 1 : 0;
   return html`<div class="np ${p.on ? "" : "idle"}">
     <button class="what" title="Now playing" onClick=${openNow}>
       <${Cover} art=${p.art} big=${p.big} name=${p.on ? p.album || p.title : ""}/>
-      <span class="info"><span class="t">${p.on ? p.title : "Nothing playing"}</span>
-        <span class="s">${join(" · ", p.artist, p.album)}</span></span></button>
+      <span class="info"><span class="t">${p.on ? p.title : q.waiting || "Nothing playing"}</span>
+        <span class="s">${p.on ? join(" · ", p.artist, p.album) : q.waiting ? "Waiting in the queue: press Play" : ""}</span></span></button>
     <div class="mid"><${Controls} s=${s} p=${p}/><${Time} p=${p}/></div>
-    <${Sound} s=${s} p=${p}/></div>`;
+    <div class="right"><${Sound} s=${s} p=${p}/><button class="tolist" title="The queue" aria-label=${`The queue, ${left} to come`} onClick=${openNow}><${Icon} d=${I.list}/>${left > 0 ? html`<b>${left}</b>` : ""}</button></div></div>`;
+}
+
+// The queue: click plays, the grip drags, ✕ removes. While dragging, rows only
+// glide aside (moved in the page, the grip would lose the pointer).
+function Queue({q}) {
+  const want = wanted.use(), [drag, setDrag] = useState(null), items = q.items;
+  const first = items.findIndex(i => i.pos > q.pos);          // nothing goes before the current track
+  const y = e => e.clientY + scrollY;
+  const grab = (e, x) => {
+    e.preventDefault(); e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId);
+    const from = items.indexOf(x); setDrag({qid: x.qid, from, to: from, y0: y(e), dy: 0, h: e.currentTarget.closest(".row").offsetHeight}); };
+  const move = e => { if (!drag) return;
+    if (e.clientY < 90) scrollBy(0, -14); else if (e.clientY > innerHeight - 90) scrollBy(0, 14);
+    const dy = Math.max((first - drag.from) * drag.h, Math.min((items.length - 1 - drag.from) * drag.h, y(e) - drag.y0));
+    setDrag({...drag, dy, to: drag.from + Math.round(dy / drag.h)}); };
+  const drop = e => { if (!drag) return;
+    const {from, to} = drag;
+    if (from !== to && e.type === "pointerup") {
+      const l = [...items], [x] = l.splice(from, 1); l.splice(to, 0, x);
+      put("queue", {...cache.get("queue"), data: {...q, items: l.map((x, i) => ({...x, pos: items[i].pos}))}});
+      edit({move: x.qid, before: l[to + 1]?.qid ?? null});
+    }
+    setDrag(null); };
+  const shift = i => !drag ? "" : i === drag.from ? `translateY(${drag.dy}px)` : i > drag.from && i <= drag.to ? `translateY(${-drag.h}px)`
+    : i < drag.from && i >= drag.to ? `translateY(${drag.h}px)` : "";
+  const step = (x, d) => { const to = items.indexOf(x) + d; if (to < first || to >= items.length) return;
+    edit({move: x.qid, before: items[d < 0 ? to : to + 1]?.qid ?? null}); };
+  const go = x => play("q" + x.qid, {queue: x.qid});
+  return html`<div class="rows ${drag ? "dragging" : ""}">${items.map((x, i) => { const mine = x.pos === q.pos; return html`<div key=${x.qid} role="button" tabindex="0"
+      class="row ${mine ? "playing" : x.pos < q.pos ? "past" : ""} ${drag?.qid === x.qid ? "drag" : ""}" style=${{transform: shift(i)}} onClick=${() => go(x)}
+      onKeyDown=${e => { if (e.target !== e.currentTarget) return; if (e.key === "Enter") go(x);
+        if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key) && x.pos > q.pos) { e.preventDefault(); step(x, e.key === "ArrowUp" ? -1 : 1); } }}>
+    <div class="n">${mine || want === "q" + x.qid ? html`<${Icon} d=${I.play}/>` : x.pos + 1}</div>
+    <div class="main"><div>${x.title}</div><div class="sub">${join(" · ", x.artist, x.album)}</div></div><div class="d">${mmss(secs(x.duration))}</div>
+    ${x.pos > q.pos ? html`<button class="x" title="Remove" aria-label=${"Remove " + x.title} onClick=${e => { e.stopPropagation(); edit({remove: x.qid}); }}>✕</button>
+      <span class="grip" title="Drag to move" onPointerDown=${e => grab(e, x)} onPointerMove=${move} onPointerUp=${drop} onPointerCancel=${drop} onClick=${e => e.stopPropagation()}><${Icon} d=${I.grip}/></span>` : html`<span class="nogrip"></span>`}</div>`; })}</div>`;
 }
 
 function Now() {
-  const s = status.use(), p = playing(s), {data: q} = useData("queue", getQueue, 0), want = wanted.use();
-  useEffect(() => { ask("queue", getQueue); }, [p.title]);
+  const s = status.use(), p = playing(s), {data: q} = useData("queue", getQueue, 0), sq = s?.queue || {};
+  useEffect(() => { ask("queue", getQueue); }, [sq.rev, sq.pos]);
   useScroll(true);
   const art = p.spotify?.art_large || p.art;
   return html`${art || p.big ? html`<div class="tint" key="tint" style=${bg(p.big, art)}></div>` : ""}<button class="back" onClick=${openNow}>← Back</button><div class="now">
     <section class="big"><${Cover} art=${art} big=${p.big} name=${p.on ? p.album || p.title : "♪"}/>
-      <h2>${p.on ? p.title : "Nothing playing"}</h2><div class="by">${join(" · ", p.artist, p.album)}</div>
+      <h2>${p.on ? p.title : sq.waiting || "Nothing playing"}</h2><div class="by">${join(" · ", p.artist, p.album)}</div>
       <${Time} p=${p}/><${Controls} s=${s} p=${p}/><${Sound} s=${s} p=${p}/></section>
-    ${q?.items?.length > 1 && p.track ? html`<section class="queue"><div class="rgroup">Playing ${q.pos + 1} of ${q.length}</div>
-      <div class="rows">${q.items.map(x => html`<div key=${x.pos} role="button" tabindex="0" class="row ${x.pos === q.pos ? "playing" : x.pos < q.pos ? "past" : ""}"
-          onClick=${() => play("q" + x.pos, {queue: x.pos, title: x.title})}
-          onKeyDown=${e => { if (e.key === "Enter") play("q" + x.pos, {queue: x.pos, title: x.title}); }}>
-        <div class="n">${x.pos === q.pos || want === "q" + x.pos ? html`<${Icon} d=${I.play}/>` : x.pos + 1}</div>
-        <div class="main"><div>${x.title}</div><div class="sub">${x.artist}</div></div><div class="d">${mmss(secs(x.duration))}</div></div>`)}</div></section>` : ""}
+    ${q?.length > (p.radio ? 1 : 0) ? html`<section class="queue"><div class="qhead"><span class="rgroup">${q.pos < 0 ? `Queue: ${q.length} waiting` : `Queue: ${q.pos + 1} of ${q.length}`}</span>
+      ${q.length - q.pos > 1 ? html`<button class="btn" onClick=${() => edit({clear: true})}>Clear</button>` : ""}</div>
+      <${Queue} q=${q}/>${q.length > q.items.at(-1).pos + 1 ? html`<div class="msg">and ${q.length - q.items.at(-1).pos - 1} more</div>` : ""}</section>`
+      : html`<section class="queue empty"><div class="msg">The queue is empty. Add songs, albums or folders with +.</div></section>`}
   </div>`;
 }
 

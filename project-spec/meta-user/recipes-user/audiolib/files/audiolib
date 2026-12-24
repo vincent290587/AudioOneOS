@@ -465,6 +465,33 @@ class Library:
             self._keep(("s", q0), out["items"])
         return out
 
+    MAX_ADD = 2000
+
+    def tracks_below(self, oid, depth=6):
+        """Every track in a container and the containers in it (an artist's
+        albums, a folder's folders), in the server's order, each once."""
+        out, seen = [], set()
+
+        def walk(oid, depth):
+            start = 0
+            while len(out) < self.MAX_ADD:
+                r = self._children(oid, start, 500)
+                for it in r["items"]:
+                    if it["url"] not in seen:
+                        seen.add(it["url"])
+                        out.append(it)
+                # MiniDLNA's "- All Albums -" has the same tracks once more,
+                # sorted by title: only if there's nothing else
+                subs = r["containers"]
+                subs = [c for c in subs if not re.match(r"- .+ -$", c["title"])] or subs
+                for c in subs if depth else ():
+                    walk(c["id"], depth - 1)
+                start += 500
+                if start >= r["total"]:
+                    return
+        walk(oid, depth)
+        return out[:self.MAX_ADD]
+
     def all_items(self, oid):
         items, start = [], 0
         while True:
@@ -619,10 +646,14 @@ class Player:
     def __init__(self, port, radio):
         self.port, self.radio = port, radio
         self.stopped_by_user = False
+        # the queue: copies of the items, each with its own "qid"; pos -1 with
+        # a queue: it waits, as something else was playing when it was filled
         self.queue, self.pos = [], -1
+        self.qids, self.rev = itertools.count(1), 0     # rev: bumps on a change
         self.current = None             # the item we asked gmrender to play
         self.lock = threading.Lock()
         self.last_state = None
+        self.interrupted = False        # stopped because another source took over
         # impatient clicks: each play request takes a ticket before its
         # (possibly slow) container fetch; only the newest one plays, and
         # the same track asked again within REPEAT_S isn't restarted
@@ -683,7 +714,7 @@ class Player:
         self.avt("Play", [("Speed", 1)])
         self.current = item
         self.started_at = time.monotonic()
-        self.last_state = "PLAYING"
+        self.last_state, self.interrupted = "PLAYING", False
         log.info("play %s - %s (%s Hz)", item["artist"], item["title"],
                  item["rate"])
         threading.Thread(target=self._time_start, args=(item, t0, before), daemon=True).start()
@@ -700,10 +731,70 @@ class Player:
                     and time.monotonic() - self.started_at < self.REPEAT_S):
                 log.info("%s already starting: repeat ignored", it["title"])
                 if len(items) > len(self.queue):
-                    self.queue, self.pos = items, index
+                    self._set_queue(items, index)
                 return False
-            self.queue, self.pos = items, index
-            self._start(it)
+            self._set_queue(items, index)
+            self._start(self.queue[index])
+            return True
+
+    def _entry(self, it):
+        return dict(it, qid=next(self.qids))
+
+    def _set_queue(self, items, index):
+        self.queue, self.pos = [self._entry(i) for i in items], index
+        self.rev += 1
+
+    @staticmethod
+    def _others_play():
+        """Something else than our renderer has the output."""
+        return output_status().get("source") not in (None, "upnp")
+
+    MAX_QUEUE = 5000
+
+    def add(self, items, soon=False):
+        """Put tracks at the end of the queue, or (soon) after the current
+        one. Returns "queued", "started" (nothing was playing) or "waiting"
+        (something else is: it isn't interrupted)."""
+        with self.lock:
+            new = [self._entry(i) for i in items[:max(0, self.MAX_QUEUE - len(self.queue))]]
+            if not new:
+                return "full"
+            self.rev += 1
+            if self.queue:
+                at = self.pos + 1 if soon else len(self.queue)
+                self.queue[at:at] = new
+                return "waiting" if self.pos < 0 else "queued"
+            self.queue = new
+            if self._others_play() or self.transport() in (
+                    "PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
+                self.pos, self.current, self.last_state = -1, None, None
+                return "waiting"
+            self.pos = 0
+            self._start(new[0])
+            return "started"
+
+    def _find(self, qid):
+        return next((i for i, x in enumerate(self.queue) if x["qid"] == qid), None)
+
+    def edit(self, remove=None, move=None, before=None, clear=False):
+        """Change the queue around the current track, which stays. move goes
+        before the entry `before` (None: to the end)."""
+        with self.lock:
+            cur = self.queue[self.pos] if self.pos >= 0 else None
+            q = list(self.queue)
+            if clear:
+                q = [cur] if cur else []
+            else:
+                i = self._find(remove if remove is not None else move)
+                if i is None or (remove is not None and q[i] is cur):
+                    return False
+                x = q.pop(i)
+                if move is not None:
+                    at = next((k for k, y in enumerate(q) if y["qid"] == before), len(q))
+                    q.insert(at, x)
+            self.queue = q
+            self.pos = next((k for k, y in enumerate(q) if y is cur), -1) if cur else -1
+            self.rev += 1
             return True
 
     def attach_queue(self, lib, key, item):
@@ -715,7 +806,7 @@ class Player:
             log.warning("queue for %s: %s", item["title"], e)
             return
         with self.lock:
-            if self.current is not item or len(self.queue) > 1:
+            if not self.current or self.current.get("id") != item["id"] or len(self.queue) > 1:
                 return                  # something else plays now
             idx = next((i for i, it in enumerate(items)
                         if it["id"] == item["id"]), None)
@@ -725,12 +816,12 @@ class Player:
             # dropped a 1-item queue; put the position back on it
             if not self.queue:
                 self.last_state = "PLAYING"
-            self.queue, self.pos = items, idx
+            self._set_queue(items, idx)
             log.info("queue: %d tracks", len(items))
 
     def play_radio(self, sid):
         with self.lock:
-            self.queue, self.pos = [self.radio.item(sid)], 0
+            self._set_queue([self.radio.item(sid)], 0)
             self._start(self.queue[0])
 
     def step(self, delta):
@@ -739,24 +830,23 @@ class Player:
                 self.pos += delta
                 self._start(self.queue[self.pos])
 
-    def jump(self, pos, title):
-        """Play an entry of the queue, if it is still the one meant."""
+    def jump(self, qid):
+        """Play an entry of the queue, if it is still there."""
         with self.lock:
-            if not (0 <= pos < len(self.queue) and self.queue[pos]["title"] == title):
+            i = self._find(qid)
+            if i is None:
                 return False
-            self.pos = pos
-            self._start(self.queue[pos])
+            self.pos = i
+            self._start(self.queue[i])
             return True
 
-    def upcoming(self, before=2, after=50):
+    def upcoming(self, before=3, after=300):
         """The queue around the current track, for the page."""
         with self.lock:
             q, pos = self.queue, self.pos
-            if pos < 0 or (self.current and self.current.get("radio")):
-                return {"pos": -1, "length": 0, "items": []}
             a = max(0, pos - before)
-            return {"pos": pos, "length": len(q), "items": [
-                dict({k: it.get(k, "") for k in ("id", "title", "artist", "album", "art",
+            return {"pos": pos, "length": len(q), "rev": self.rev, "items": [
+                dict({k: it.get(k, "") for k in ("id", "qid", "title", "artist", "album", "art",
                                                  "duration")}, pos=a + i)
                 for i, it in enumerate(q[a:pos + after + 1])]}
 
@@ -784,11 +874,16 @@ class Player:
 
     def resume(self):
         with self.lock:
-            self.avt("Play", [("Speed", 1)])
+            if self.queue and (self.pos < 0 or self.interrupted):
+                self.pos = max(0, self.pos)     # it waited: now it's its turn
+                self._start(self.queue[self.pos])
+            else:
+                self.avt("Play", [("Speed", 1)])
 
     def stop(self):
         with self.lock:
             self.queue, self.pos, self.current = [], -1, None
+            self.rev += 1
             self.avt("Stop")
 
     def _watch(self):
@@ -806,6 +901,14 @@ class Player:
                     if self.current and uri and uri != self.current["url"]:
                         log.info("another controller took over: queue dropped")
                         self.queue, self.pos, self.current = [], -1, None
+                        self.rev += 1
+                        continue
+                    if st == "STOPPED" and self.last_state in ("PLAYING", "PAUSED_PLAYBACK") \
+                            and self.current and self._others_play():
+                        # audiohub stopped us for another source: the queue
+                        # stays, and Play goes on with this track
+                        self.interrupted, self.last_state = True, None
+                        log.info("another source took over: the queue waits")
                         continue
                     if st == "STOPPED" and self.last_state == "PLAYING":
                         if self.current and self.current.get("radio"):
@@ -820,6 +923,7 @@ class Player:
                             self._start(self.queue[self.pos])
                             continue
                         self.queue, self.pos = [], -1
+                        self.rev += 1
                     self.last_state = st
             except OSError as e:
                 log.debug("watch: %s", e)
@@ -844,7 +948,10 @@ class Player:
                         "title", "artist", "album", "art", "rate", "bits")}
         except OSError as e:
             out["error"] = str(e)
-        out["queue"] = {"pos": self.pos, "length": len(self.queue)}
+        out["queue"] = {"pos": self.pos, "length": len(self.queue), "rev": self.rev}
+        q, pos = self.queue, self.pos   # no lock: a jump may hold it for 2 s
+        if q and (pos < 0 or self.interrupted):
+            out["queue"]["waiting"] = q[min(max(0, pos), len(q) - 1)]["title"]
         cur = self.current
         if cur and cur.get("id") and out.get("track", {}).get("title") == cur["title"]:
             out["track"]["id"] = cur["id"]
@@ -1778,6 +1885,9 @@ API_DOC = {
                                                "640 pixels at most (404: none)",
         "GET /api/queue": "the tracks around the current one in the play queue",
         "GET /api/system": "board health: uptime, temperature, storage, services",
+        "POST /api/queue": "body {\"add\": {\"item\"|\"container\"|\"search\": ...}, "
+                           "\"soon\": true: after the current track}, or {\"remove\": qid}, "
+                           "{\"move\": qid, \"before\": qid}, {\"clear\": true}; not cross-origin",
         "POST /api/star": "star what plays now (body {}); not cross-origin",
         "POST /api/unstar": "body {\"id\": ...}: remove an entry; not cross-origin",
     },
@@ -2045,13 +2155,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, {"ok": True})
                 if "queue" in body:
                     player.ticket()     # an older, slower request must not win
-                    ok = player.jump(int(body["queue"]), body.get("title"))
+                    ok = player.jump(int(body["queue"]))
                     return self.send(200 if ok else 409, {"ok": True} if ok else
                                      {"error": "the queue has changed"})
                 ticket = player.ticket()
                 key = (("s", body["search"]) if "search" in body
                        else ("c", body["container"]))
                 items = lib.cached(key)
+                if "container" in body and not body.get("item"):
+                    items = lib.tracks_below(body["container"])     # "play all"
                 if items is None and body.get("item"):
                     # not listed lately: start the track now, build the
                     # queue in the background (docs/audiolib-play-queue.md)
@@ -2075,6 +2187,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {"error": "nothing to play"})
                 started = player.play(items, idx, ticket)
                 return self.send(200, {"ok": True, "started": started})
+            if u.path == "/api/queue":
+                # add: {item} | {container} | {search}, soon: right after the
+                # current track; or remove, move (before), clear
+                if "add" in body:
+                    a = body["add"]
+                    if "item" in a:
+                        items = [x for x in [lib.item(a["item"])] if x]
+                    elif "search" in a:
+                        items = lib.cached(("s", a["search"])) or lib.fetch(("s", a["search"]))
+                    else:
+                        items = lib.tracks_below(a["container"])
+                    if not items:
+                        return self.send(404, {"error": "no tracks in it"})
+                    how = player.add(items, bool(body.get("soon")))
+                    if how == "full":
+                        return self.send(409, {"error": "the queue is full"})
+                    return self.send(200, {"ok": True, "added": len(items), "how": how})
+                ok = player.edit(body.get("remove"), body.get("move"), body.get("before"),
+                                 bool(body.get("clear")))
+                return self.send(200 if ok else 409, {"ok": True} if ok else
+                                 {"error": "the queue has changed"})
             if u.path == "/api/star":
                 # star what plays now (a radio entry keeps the song before
                 # in "previous" when it changed under a minute ago)

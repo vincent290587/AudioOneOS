@@ -713,6 +713,9 @@ class Hub:
                 want and want.type not in ("spdif", "direct")
                 and want.rate != self.loop_rate):
             self.current = want
+            # first the news, then the switch: it stops a UPnP player, and
+            # audiolib must see why (not the end of a track: play the next)
+            self.write_status()
             self.route(want)
         elif want is None and self.bypass != self.idle_bypass():
             self.route(None)        # carrier seen or lost while idle

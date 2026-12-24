@@ -210,13 +210,13 @@ class ApiTest(unittest.TestCase):
     def test_queue_jump_and_seek(self):
         p = self.srv.player
         p.spotify = A.Spotify()         # not started: nothing active
-        p.queue, p.pos = [item(i) for i in range(80)], 10
+        p._set_queue([item(i) for i in range(80)], 10)
         q = json.loads(self.req("GET", "/api/queue")[1])
-        self.assertEqual((q["pos"], q["length"], q["items"][0]["pos"]), (10, 80, 8))
+        self.assertEqual((q["pos"], q["length"], q["items"][0]["pos"]), (10, 80, 7))
         self.assertNotIn("url", q["items"][0])
-        r, _ = self.req("POST", "/api/play", {"queue": 12, "title": item(12)["title"]})
+        r, _ = self.req("POST", "/api/play", {"queue": p.queue[12]["qid"]})
         self.assertEqual((r.status, p.pos), (200, 12))
-        r, _ = self.req("POST", "/api/play", {"queue": 13, "title": "another list by now"})
+        r, _ = self.req("POST", "/api/play", {"queue": 99999})
         self.assertEqual((r.status, p.pos), (409, 12))
         self.assertEqual(self.req("POST", "/api/play", {"queue": "x"})[0].status, 400)
         self.assertEqual(self.req("POST", "/api/control", {"action": "seek", "time": 75.4})[0].status, 200)
@@ -252,9 +252,9 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.req("GET", "/../audiolib")[0].status, 404)
 
     def test_media_server_gone_is_an_error_not_a_hang(self):
-        def gone(key):
+        def gone(*a):
             raise OSError("no route to host")
-        self.srv.lib.fetch = gone
+        self.srv.lib.fetch = self.srv.lib._children = gone
         r, _ = self.req("POST", "/api/play", {"container": "c"})
         self.assertEqual(r.status, 502)
 
@@ -282,6 +282,106 @@ class LibraryTest(unittest.TestCase):
         lib.LIST_TTL = -1
         self.assertIsNone(lib.cached(("c", "1")))
 
+
+
+class QueueTest(unittest.TestCase):
+    def setUp(self):
+        self.p = FakePlayer()
+        self.source = None
+        self.addCleanup(setattr, A, "output_status", A.output_status)
+        A.output_status = lambda: {"source": self.source}
+
+    def names(self):
+        return [x["title"] for x in self.p.queue]
+
+    def titles(self, *n):
+        return [item(i)["title"] for i in n]
+
+    def test_add_at_the_end_and_next(self):
+        p = self.p
+        p.play([item(1), item(2)], 0)
+        self.assertEqual(p.add([item(3)]), "queued")
+        self.assertEqual(p.add([item(4), item(5)], soon=True), "queued")
+        self.assertEqual(self.names(), self.titles(1, 4, 5, 2, 3))
+        self.assertEqual((p.pos, len(p.started)), (0, 1))       # it plays on
+        p.state = "STOPPED"
+        p.watch()
+        self.assertEqual((p.pos, p.uri), (1, item(4)["url"]))
+
+    def test_the_same_track_twice(self):
+        p = self.p
+        p.play([item(1)], 0)
+        p.add([item(1), item(1)])
+        ids = [x["qid"] for x in p.queue]
+        self.assertEqual(len(set(ids)), 3)
+        self.assertTrue(p.edit(remove=ids[1]))
+        self.assertEqual([x["qid"] for x in p.queue], [ids[0], ids[2]])
+
+    def test_added_to_nothing_it_plays(self):
+        self.assertEqual(self.p.add([item(1), item(2)]), "started")
+        self.assertEqual((self.p.pos, self.p.uri), (0, item(1)["url"]))
+
+    def test_added_while_spotify_plays_it_waits(self):
+        p = self.p
+        self.source = "spotify"
+        self.assertEqual(p.add([item(1)]), "waiting")
+        self.assertEqual(p.add([item(2)], soon=True), "waiting")
+        p.watch(5)
+        self.assertEqual((p.started, p.pos, len(p.queue)), ([], -1, 2))
+        self.source = None
+        p.resume()
+        self.assertEqual((p.pos, p.uri), (0, item(2)["url"]))
+
+    def test_another_source_takes_over_and_the_queue_survives(self):
+        p = self.p
+        p.play([item(1), item(2), item(3)], 1)
+        p.watch()
+        self.source, p.state = "airplay", "STOPPED"     # audiohub stopped us
+        p.watch(5)
+        self.assertEqual((len(p.started), p.pos, len(p.queue)), (1, 1, 3))
+        self.source = None
+        p.watch(3)
+        self.assertEqual(len(p.started), 1)
+        p.resume()
+        self.assertEqual((p.uri, p.pos), (item(2)["url"], 1))
+        p.state = "STOPPED"             # and on it goes
+        p.watch()
+        self.assertEqual(p.uri, item(3)["url"])
+
+    def test_edit_keeps_the_current_track(self):
+        p = self.p
+        p.play([item(i) for i in range(6)], 2)
+        q = [x["qid"] for x in p.queue]
+        self.assertFalse(p.edit(remove=q[2]))
+        self.assertTrue(p.edit(remove=q[0]))
+        self.assertTrue(p.edit(move=q[5], before=q[1]))
+        self.assertTrue(p.edit(move=q[3]))
+        self.assertEqual(self.names(), self.titles(5, 1, 2, 4, 3))
+        self.assertEqual(p.queue[p.pos]["qid"], q[2])
+        self.assertFalse(p.edit(remove=12345))
+        p.edit(clear=True)
+        self.assertEqual((self.names(), p.pos), (self.titles(2), 0))
+
+    def test_tracks_after_a_radio(self):
+        self.p.play_radio("fip")
+        self.assertEqual(self.p.add([item(1)]), "queued")
+        self.p.step(1)
+        self.assertEqual(self.p.uri, item(1)["url"])
+
+    def test_an_artist_each_track_once_in_album_order(self):
+        lib = A.Library("x", "")
+        tree = {"artist": ([("all", "- All Albums -"), ("a1", "One"), ("a2", "Two")], []),
+                "all": ([], [4, 3, 2, 1]), "a1": ([], [1, 2]), "a2": ([], [3, 4, 2]),
+                "odd": ([("all", "- All Albums -")], [])}
+
+        def children(oid, start, count):
+            c, t = tree[oid]
+            return {"containers": [{"id": i, "title": n} for i, n in c],
+                    "items": [item(i) for i in t], "total": len(c) + len(t)}
+        lib._children = children
+        t = lambda oid: [x["title"] for x in lib.tracks_below(oid)]
+        self.assertEqual(t("artist"), self.titles(1, 2, 3, 4))
+        self.assertEqual(t("odd"), self.titles(4, 3, 2, 1))
 
 
 class RadioTest(unittest.TestCase):
