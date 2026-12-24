@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // ------------------------------------------------------------ the made-up box ---
 
 let box;
-const reset = () => box = {delay: {}, posts: [], gets: [], fail: {}, status: song("Nothing yet", "STOPPED"),
+const reset = () => box = {queue: {pos: -1, length: 0, items: []}, delay: {}, posts: [], gets: [], fail: {}, status: song("Nothing yet", "STOPPED"),
   radios: ["fip", "nts1", "rp"].map(id => ({id, group: id === "rp" ? "Paradise" : "Live", name: id.toUpperCase(), codec: "AAC",
     kbps: 192, rate: 48000, now: {title: "Song on " + id, artist: "Someone"}, pending: false}))};
 const song = (title, state = "PLAYING", more = {}) => ({state, time: "0:00:20", duration: "0:03:00", server: "Testlib",
@@ -34,6 +34,7 @@ function answer(u) {
   switch (u.pathname) {
     case "/api/status": return box.status;
     case "/api/radios": return box.radios;
+    case "/api/queue": return box.queue;
     case "/api/starred": return [{id: "s1", title: "Starred song", artist: "Someone", source: "Library", at: 1798000000}];
     case "/api/browse": return browse(q.get("id"), +q.get("start") || 0);
     case "/api/search": return {id: null, title: "", start: 0, total: 3, containers: [], items: tracks(3, "found " + q.get("q"), 0)};
@@ -127,7 +128,7 @@ const tests = {
     box.status = song("a3 track 0"); await open("#/browse/1$7/1$7$3"); await page("tracks");
     await until("the highlight", "document.querySelector('.row.playing')?.textContent.includes('a3 track 0')");
     await js(`window.rows = [...document.querySelectorAll('.row')]; window.n = 0;
-      new MutationObserver(l => n += l.filter(x => x.type === 'childList').length).observe(document.querySelector('main'), {subtree: true, childList: true})`);
+      new MutationObserver(l => n += l.filter(x => !x.target.closest('.row .n')).length).observe(document.querySelector('main'), {subtree: true, childList: true})`);
     box.status = song("a3 track 1");
     await until("the highlight", "document.querySelector('.row.playing')?.textContent.includes('a3 track 1')");
     equal(await js("[document.querySelectorAll('.row.playing').length, rows.every(r => document.contains(r)), n]"), [1, true, 0], "rows highlighted, kept, rebuilt");
@@ -201,6 +202,43 @@ const tests = {
     equal(box.posts[0], ["/api/play", {radio: "fip"}], "the station");
     await sleep(1600); await tab("Albums"); await page("albums"); await js("document.querySelector('.card').focus()"); await enter(); await page("tracks");
     await js("document.querySelector('.row').focus()"); await enter(); await sleep(150); equal(box.posts.length, 2, "requests");
+  },
+  async "an album: named once, and played from its button"() {
+    await open("#/browse/1$7/1$7$3"); await until("the album", "document.querySelector('.album h2')?.textContent === 'Album 3'");
+    equal(await js("[document.querySelectorAll('.row .sub').length, document.querySelector('.facts').textContent.trim()]"), [0, "9 tracks · 27 min 44.1 kHz / 16-bit"], "the rows' second lines, the facts");
+    await js("document.querySelector('.btn.go').click()"); await sleep(150);
+    equal(box.posts, [["/api/play", {container: "1$7$3", item: "a3$t0"}]], "requests");
+  },
+  async "now playing: queue, jump in it and in the song, Back"() {
+    box.status = song("Two"); box.queue = {pos: 1, length: 3, items: ["One", "Two", "Three"].map((title, pos) => ({id: "q" + pos, title, artist: "A", duration: "0:03:00", pos}))};
+    await open(); await tab("Albums"); await page("albums"); await until("the song", "document.querySelector('.np .t').textContent === 'Two'");
+    await js("document.querySelector('.np .what').click()"); await until("the queue", "document.querySelectorAll('.queue .row').length === 3");
+    await js("document.querySelectorAll('.queue .row')[2].click()"); await sleep(150);
+    await js(`(b => { const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.left + r.width / 2})); })(document.querySelector('.now .bar'))`); await sleep(150);
+    equal(box.posts[0], ["/api/play", {queue: 2, title: "Three"}], "the queue"); equal([box.posts[1][1].action, Math.round(box.posts[1][1].time)], ["seek", 90], "the jump");
+    await js("document.querySelector('.back').click()"); await page("albums");
+  },
+  async "the clock runs on between answers and doesn't jump back"() {
+    box.status = song("S"); await open(); await until("the song", "document.querySelector('.np .t').textContent === 'S'");
+    const seen = []; const times = [20, 22, 23, 26];      // whole seconds, a little early or late
+    for (let i = 0; i < 24; i++) { if (i % 8 === 0) box.status = song("S", "PLAYING", {time: "0:00:" + times[i / 8]}); seen.push(await js("parseFloat(document.querySelector('.np .bar b').style.width)")); await sleep(250); }
+    if (seen.some((x, i) => i && x < seen[i - 1])) throw new Error("went back: " + seen);
+    if (seen.at(-1) - seen[0] < 2) throw new Error("stood still: " + seen);
+  },
+  async "AirPlay: its song shown, its buttons off"() {
+    box.status = song("old", "STOPPED", {output: {source: "airplay", tx: {rate: 44100}}, airplay: {title: "From the phone", artist: "X", album: "Y", art: ""}});
+    await open(); await until("the song", "document.querySelector('.np .t').textContent === 'From the phone'");
+    equal(await js("[...document.querySelectorAll('.np .ctl button')].map(b => b.disabled)"), [false, true, true, true, true], "buttons off");
+  },
+  async "nothing hangs over the edge, from phone to desktop"() {
+    box.radios[0].name = "A station with quite a long name"; box.status = song("A very long title that goes on and on and on and doesn't seem to end anywhere");
+    for (const w of [360, 390, 700, 701, 900, 1120, 1121, 1440, 1920]) {
+      await cdp("Emulation.setDeviceMetricsOverride", {width: w, height: 800, deviceScaleFactor: 1, mobile: w < 500});
+      for (const h of ["#/radio", "#/starred", "#/browse/1$7", "#/browse/1$7/1$7$3", "#/browse/1$5", "#/now"]) {
+        await open(h); await sleep(40);
+        equal(await js("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, `${h} at ${w}`);
+      }
+    }
   },
   async "names with HTML or quotes in them are only text"() {
     box.radios[0].now = {title: `<img src=x onerror="window.bad=1"> & 'co'`, artist: "", art: `x'"); } body { display: none`};

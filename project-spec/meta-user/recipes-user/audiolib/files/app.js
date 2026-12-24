@@ -19,6 +19,8 @@ const secs = t => (t || "").split(":").reduce((a, b) => a * 60 + (+b || 0), 0);
 const mmss = n => { n = Math.floor(n); const h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60);
   return n > 0 ? (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(n % 60).padStart(2, "0") : ""; };
 const khz = r => r ? (r % 1000 ? (r / 1000).toFixed(1) : r / 1000) + " kHz" : "";
+const long = n => { const h = Math.floor(n / 3600), m = Math.round(n % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
+const format = x => /flac/.test(x.mime) ? "FLAC" : /mpeg|mp3/.test(x.mime) ? "MP3" : /wav|L16/i.test(x.mime) ? "WAV" : /mp4|aac/.test(x.mime) ? "AAC" : "";
 const bg = u => u ? {backgroundImage: `url(${JSON.stringify(u)})`} : {backgroundImage: ""};
 const when = t => new Date(t * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
 const join = (sep, ...x) => x.filter(Boolean).join(sep);
@@ -73,7 +75,7 @@ function parse(hash) {
   const args = rest.map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   if (page === "browse" && args[0]) return {page, ids: args};
   if (page === "search" && args[0]) return {page, q: args.join("/")};
-  return {page: page === "starred" ? "starred" : "radio"};
+  return {page: ["starred", "now"].includes(page) ? page : "radio"};
 }
 const browseUrl = ids => "#/browse/" + ids.map(x => encodeURIComponent(x).replace(/%24/g, "$")).join("/");
 const searchUrl = q => "#/search/" + encodeURIComponent(q);
@@ -167,6 +169,10 @@ function playing(s) {
     return {on: true, state: sp.status === "playing" ? "PLAYING" : "PAUSED_PLAYBACK", spotify: sp,
       title: sp.title, artist: sp.artist, album: sp.album, art: sp.art,
       time: secs(hms(sp.position)), duration: secs(hms(sp.duration))};
+  if (so === "airplay") {
+    const a = s.airplay || {};
+    return {on: true, state: "PLAYING", airplay: true, title: a.title || "AirPlay", artist: a.artist, album: a.album, art: a.art};
+  }
   const on = s.state === "PLAYING" || s.state === "PAUSED_PLAYBACK";
   if (!on) return {state: s.state, on};
   if (s.radio) {
@@ -186,11 +192,42 @@ async function play(want, body) {
   if (wanted.get()) return;             // one at a time: impatient clicks would restart it
   wanted.set(want);
   clearTimeout(wantedTimer);
-  try { await api("/api/play", body); wantedTimer = setTimeout(() => wanted.set(null), 1500); setTimeout(poll.now, 700); }
+  try { await api("/api/play", body); queueChanged(); wantedTimer = setTimeout(() => wanted.set(null), 1500); setTimeout(poll.now, 700); }
   catch (e) { wanted.set(null); say("Could not play: " + e.message); }
 }
 
+// The box tells the time every 2 s in whole seconds: between, the clock runs
+// on by itself, and small differences don't make it jump back.
+const clock = {title: null, base: 0, at: 0, run: false};
+function elapsed(p) {
+  const now = performance.now() / 1000, run = p.state === "PLAYING";
+  const guess = clock.base + (clock.run ? now - clock.at : 0);
+  if (clock.from !== p.time || clock.title !== p.title || clock.run !== run) {
+    const jump = clock.title !== p.title || Math.abs(p.time - guess) > 2.5;
+    Object.assign(clock, {title: p.title, base: jump ? p.time : guess, at: now, run, from: p.time});
+  }
+  return Math.min(p.duration || Infinity, clock.base + (run ? now - clock.at : 0));
+}
+
+const getQueue = () => api("/api/queue");
+const queueChanged = () => { if (route.get().page === "now") setTimeout(() => ask("queue", getQueue), 700); };
+
 // ------------------------------------------------------------------- parts ---
+
+// a cover, or the name on a colour of its own (always the same for a name)
+function Cover({art, name, cls = ""}) {
+  let h = 0; for (const c of name || "") h = (h * 31 + c.charCodeAt(0)) % 360;
+  // as large as its longest word allows
+  const size = Math.min(13, 128 / Math.max(6, ...(name || "").split(/[\s-]+/).map(w => w.length)));
+  return art ? html`<div class="art ${cls}" style=${bg(art)}></div>`
+    : html`<div class="art none ${cls}" style=${{backgroundImage: `linear-gradient(150deg, hsl(${h} 26% 27%), hsl(${(h + 40) % 360} 30% 15%))`}}><span style=${{fontSize: `clamp(8px, ${size.toFixed(1)}cqw, 30px)`}}>${name || "♪"}</span></div>`;
+}
+// a button that asks once more before it does something for good
+function Sure({onYes, title, children}) {
+  const [ask, setAsk] = useState(false);
+  useEffect(() => { if (ask) { const t = setTimeout(() => setAsk(false), 3000); return () => clearTimeout(t); } }, [ask]);
+  return html`<button title=${title} aria-label=${title} class=${ask ? "sure" : ""} onClick=${() => ask ? onYes() : setAsk(true)}>${ask ? "Remove?" : children}</button>`;
+}
 
 const Icon = ({d}) => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${d}/></svg>`;
 const I = {
@@ -205,22 +242,24 @@ const Loading = () => html`<div class="msg wait">Loading…</div>`;
 const Failed = ({what, error, retry}) => html`<div class="msg">${what} unavailable: ${error}
   <div><button class="btn" onClick=${retry}>Try again</button></div></div>`;
 
-function Badge({rate, bits}) {
+function Badge({x}) {
+  const {rate, bits} = x;
   if (!rate) return null;
   const cls = rate >= 176400 ? "ultra" : rate > 48000 ? "hires" : "";
-  return html`<span class="badge ${cls}">${khz(rate)}${bits ? ` / ${bits}-bit` : ""}</span>`;
+  return html`<span class="badge ${cls}">${join(" ", format(x), khz(rate))}${bits ? ` / ${bits}-bit` : ""}</span>`;
 }
 
 function Header() {
   const r = route.use(), s = status.use(), off = offline.use();
   const root = r.page === "browse" ? "#/browse/" + r.ids[0] : "#/" + r.page;
+  const nav = useRef();
+  // on a phone the tabs scroll: bring the open one into view
+  useEffect(() => { const a = nav.current.querySelector(".on"); if (a) nav.current.scrollLeft = a.offsetLeft - 60; }, [root]);
   return html`<header>
-    <div class="top">
-      <h1>AudioOne <small class=${off ? "bad" : ""}>${off ? "not answering" : s?.server || "library"}</small></h1>
-      <${Search}/>
-      <a class="link" href="/status">Status</a>
-    </div>
-    <nav>${TABS.map(([t, url]) => html`<a key=${url} href=${url} class=${url === root ? "on" : ""} onClick=${again}>${t}</a>`)}</nav>
+    <h1><a href="#/radio" onClick=${again}>AudioOne</a></h1>
+    <nav ref=${nav}>${TABS.map(([t, url]) => html`<a key=${url} href=${url} class=${url === root ? "on" : ""} onClick=${again}>${t}</a>`)}</nav>
+    <${Search}/>
+    <a class="link ${off || s?.attention ? "bad" : ""}" href="/status" title="The box's state">${off ? "Not answering" : s?.attention ? "Needs attention" : "Status"}</a>
   </header>`;
 }
 
@@ -256,7 +295,7 @@ function Radio() {
     <div class="rgrid ${i ? "" : "big"}">${list.filter(r => r.group === g).map(r => {
       const n = r.now || {}, on = p.radio?.id === r.id, soon = wanted.get() === r.id;
       return html`<button key=${r.id} class="radio ${on || soon ? "on" : ""}" onClick=${() => play(r.id, {radio: r.id})}>
-        <span class="art" style=${bg(n.art)}>${n.art ? "" : r.name}</span>
+        <${Cover} art=${n.art} name=${r.name}/>
         <span class="txt"><span class="n">${r.name}${on ? html`<span class="live">ON AIR</span>` : soon ? html`<span class="live soon">STARTING</span>` : ""}</span>
           <span class="w">${join(" – ", n.artist, n.title) || "\u00a0"}</span>
           <span class="q">${quality(r)} · ${khz(r.rate)}</span></span></button>`; })}</div></section>`);
@@ -275,7 +314,7 @@ function Starred() {
     <div class="rows stars">${list.map(x => {
       const v = x.previous, q = join(" ", x.artist, x.title);
       return html`<div class="row" key=${x.id}>
-        <div class="thumb" style=${bg(x.art)}>${x.art ? "" : "★"}</div>
+        <${Cover} art=${x.art} name=${x.title} cls="thumb"/>
         <div class="main"><div>${x.title}</div>
           <div class="sub">${join(" · ", x.artist, x.album, x.year)}</div>
           <div class="sub">${join(" · ", x.source === "Radio" ? x.station : x.source, when(x.at))}</div>
@@ -284,7 +323,7 @@ function Starred() {
         <div class="acts">
           <a href=${searchUrl(x.title)} title="Search the library">Library</a>
           <a href=${"https://duckduckgo.com/?q=" + encodeURIComponent(q)} target="_blank" rel="noopener" title="Search the web">Web</a>
-          <button title="Remove" onClick=${() => confirm(`Remove “${x.title}”?`) && change("/api/unstar", x)}>✕</button></div></div>`; })}</div>`;
+          <${Sure} title="Remove" onYes=${() => change("/api/unstar", x)}>✕</${Sure}></div></div>`; })}</div>`;
 }
 
 function Browse({ids}) {
@@ -319,20 +358,28 @@ function List({data, error, what, open, from}) {
   const c = data.containers, it = data.items, left = data.total - c.length - it.length;
   const covers = c.some(x => x.art || x.kind === "musicAlbum");
   const start = x => play(x.id, {...from, item: x.id});
+  // all of one album: its cover and name on top, and not again in each row
+  const album = from.container && !c.length && it.length && left <= 0 && it[0].album && it.every(x => x.album === it[0].album) && it[0];
+  const artist = album && it.every(x => x.artist === album.artist) ? album.artist : "";
+  const alike = album && it.every(x => x.rate === album.rate && x.bits === album.bits && x.mime === album.mime);
   return html`
     ${!c.length && !it.length ? html`<div class="msg">Nothing here</div>` : ""}
+    ${album ? html`<div class="album"><${Cover} art=${it.find(x => x.art)?.art} name=${album.album}/>
+      <div><h2>${album.album}</h2><div class="by">${artist || "Several artists"}</div>
+        <div class="facts">${it.length} track${it.length > 1 ? "s" : ""} · ${long(it.reduce((a, x) => a + secs(x.duration), 0))} ${alike ? html`<${Badge} x=${album}/>` : ""}</div>
+        <button class="btn go" onClick=${() => start(it[0])}><${Icon} d=${I.play}/>Play album</button></div></div>` : ""}
     ${c.length ? covers
-      ? html`<div class="grid">${c.map(x => html`<a class="card" key=${x.id} href=${open(x)} onClick=${() => name(x.id, x.title)}>
-          <div class="art" style=${bg(x.art)}>${x.art ? "" : "♪"}</div>
-          <div class="t">${x.title}</div><div class="s">${x.artist || `${x.count} items`}</div></a>`)}</div>`
-      : html`<div class="rows">${c.map(x => html`<a class="row" key=${x.id} href=${open(x)} onClick=${() => name(x.id, x.title)}>
-          <div class="main"><div>${x.title}</div></div><div class="d">${x.count}</div></a>`)}</div>` : ""}
-    ${it.length ? html`<div class="rows">${it.map((x, i) => html`<div key=${x.id} role="button" tabindex="0"
-          class="row ${isPlaying(x, p) || want === x.id ? "playing" : ""}" onClick=${() => start(x)}
+      ? html`<div class="grid">${c.map(x => html`<a class="card" key=${x.id} href=${open(x)} title=${x.title} onClick=${() => name(x.id, x.title)}>
+          <${Cover} art=${x.art} name=${x.title}/>
+          <div class="t">${x.title || "Unknown"}</div><div class="s">${x.artist || `${x.count} items`}</div></a>`)}</div>`
+      : html`<div class="rows cols">${c.map(x => html`<a class="row" key=${x.id} href=${open(x)} onClick=${() => name(x.id, x.title)}>
+          <div class="main"><div>${x.title || "Unknown"}</div></div><div class="d">${x.count}</div></a>`)}</div>` : ""}
+    ${it.length ? html`<div class="rows">${it.map((x, i) => { const on = isPlaying(x, p) || want === x.id; return html`<div key=${x.id} role="button" tabindex="0"
+          class="row ${on ? "playing" : ""}" onClick=${() => start(x)}
           onKeyDown=${e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); start(x); } }}>
-        <div class="n">${x.track || i + 1}</div>
-        <div class="main"><div>${x.title}</div><div class="sub">${join(" · ", x.artist, x.album)}</div></div>
-        <${Badge} rate=${x.rate} bits=${x.bits}/><div class="d">${mmss(secs(x.duration))}</div></div>`)}</div>` : ""}
+        <div class="n">${on ? html`<${Icon} d=${I.play}/>` : x.track || i + 1}</div>
+        <div class="main"><div>${x.title}</div>${album ? artist ? "" : html`<div class="sub">${x.artist}</div>` : html`<div class="sub">${join(" · ", x.artist, x.album)}</div>`}</div>
+        ${alike ? "" : html`<${Badge} x=${x}/>`}<div class="d">${mmss(secs(x.duration))}</div></div>`; })}</div>` : ""}
     ${left > 0 ? html`<${More} key=${c.length + it.length} what=${what} left=${left}/>` : ""}`;
 }
 
@@ -357,10 +404,10 @@ function Chain({s, p}) {
   else if (p.spotify) {
     const q = p.spotify.quality || {}, v = (p.spotify.check || {}).verdict;
     out.push(html`${k("Spotify")} ${q.tier === "lossless" ? `lossless ${q.bits || 16}-bit ${khz(q.rate || 44100)}` : q.tier || ""}${
-      tx ? html` → ${k("Out")} ${khz(tx.rate)}` : ""} ${v === "clean" ? ok("✓ bit-perfect") : v === "altered" ? bad("✗ altered") : v === "checking" ? k("checking…") : ""}`);
+      tx ? html` → ${k("Out")} ${khz(tx.rate)}` : ""} ${v === "clean" ? ok("✓ bit-perfect") : v === "altered" ? bad("✗ altered") : v === "partly" ? html`${ok("✓ bit-perfect now")} ${k(`(${Math.max(1, Math.round((p.spotify.check.changed || 0) / 88200))} s of it were mixed: crossfade?)`)}` : v === "checking" ? k("checking…") : ""}`);
   } else if (p.on && p.track && o.source === "upnp" && tx) out.push(html`${k("Track")} ${khz(p.track.rate)} → ${k("Out")} ${khz(tx.rate)} ${
       tx.rate === p.track.rate ? ok("✓ native rate") : bad("resampled")}`);
-  else if (o.source && tx) out.push(html`${k("Output")} ${o.source} · ${khz(tx.rate)}`);
+  else if (o.source && tx) out.push(html`${k("Output")} ${{airplay: "AirPlay", spdif: "USB", h1: "USB", bt: "Bluetooth", upnp: "UPnP"}[o.source] || o.source} · ${khz(tx.rate)}`);
   // spdifmon: what the S/PDIF output really carries, and the verdict
   if (m.locked && (p.on || o.source)) {
     const v = m.track || {}, mine = o.source === "upnp" && p.track && v.title === p.title;
@@ -377,45 +424,87 @@ function Chain({s, p}) {
 
 const control = action => async () => {
   try { await api("/api/control", {action}); } catch (e) { say("The player didn't take that: " + e.message); }
-  setTimeout(poll.now, 400); };
+  setTimeout(poll.now, 400); queueChanged(); };
 async function star() {
   try { const r = await api("/api/star", {}); if (!r.added) say("Already starred"); }
   catch (e) { say("Nothing to star: " + e.message); return; }
   poll.now(); ask("starred", () => api("/api/starred")); }
 
+async function seek(p, time) {
+  Object.assign(clock, {base: time, at: performance.now() / 1000, from: null});
+  try { await api("/api/control", {action: "seek", time}); } catch (e) { say("Could not jump there: " + e.message); }
+  setTimeout(poll.now, 700); }
+
+// the time line; for tracks of the library also a place to jump from
+function Time({p}) {
+  const [, tick] = useState(0), can = !!p.track && p.duration > 0;
+  useEffect(() => { if (p.state !== "PLAYING" || p.radio || p.airplay) return;
+    const t = setInterval(() => { if (!document.hidden) tick(n => n + 1); }, 500); return () => clearInterval(t); }, [p.state, p.title]);
+  if (p.airplay || !p.on) return html`<div class="time"></div>`;
+  if (p.radio) return html`<div class="time"><span class="live">LIVE</span><span class="q">${quality(p.radio)}</span></div>`;
+  const now = elapsed(p), part = p.duration ? 100 * now / p.duration : 0;
+  return html`<div class="time"><span>${mmss(now) || "0:00"}</span>
+    <div class="bar ${can ? "can" : ""}" role=${can ? "slider" : "progressbar"} tabindex=${can ? 0 : undefined} aria-label="Position"
+      aria-valuemin="0" aria-valuemax=${Math.round(p.duration)} aria-valuenow=${Math.round(now)}
+      onClick=${e => { if (!can) return; const b = e.currentTarget.getBoundingClientRect(); seek(p, Math.max(0, Math.min(p.duration - 1, (e.clientX - b.left) / b.width * p.duration))); }}
+      onKeyDown=${e => { const d = {ArrowLeft: -10, ArrowRight: 10}[e.key]; if (can && d) { e.preventDefault(); seek(p, Math.max(0, Math.min(p.duration - 1, now + d))); } }}>
+      <i><b style=${{width: part + "%"}}></b></i></div>
+    <span>${mmss(p.duration)}</span></div>`;
+}
+
+function Controls({s, p}) {
+  const go = p.state === "PLAYING", b = (cls, t, d, f, off) =>
+    html`<button class=${cls} title=${off ? "Use your phone for AirPlay" : t} aria-label=${t} disabled=${off} onClick=${f}><${Icon} d=${d}/></button>`;
+  return html`<div class="ctl">
+    ${b("star" + (s?.starred ? " on" : ""), s?.starred ? "Starred" : "Star this song", I.star, star)}
+    ${b("prev", "Previous", I.prev, control("prev"), p.airplay)}
+    ${b("main", go ? "Pause" : "Play", go ? I.pause : I.play, control(go ? "pause" : "resume"), p.airplay)}
+    ${b("next", "Next", I.next, control("next"), p.airplay)}
+    ${b("stop", "Stop", I.stop, control("stop"), p.airplay)}
+  </div>`;
+}
+
+const openNow = () => { if (route.get().page === "now") history.length > 1 ? history.back() : location.hash = "#/radio"; else location.hash = "#/now"; };
 function Player() {
-  const s = status.use(), p = playing(s), go = p.state === "PLAYING", b = (cls, t, d, f) =>
-    html`<button class=${cls} title=${t} aria-label=${t} onClick=${f}><${Icon} d=${d}/></button>`;
-  const width = p.radio ? 100 : p.on && p.duration ? Math.min(100, 100 * p.time / p.duration) : 0;
-  return html`<div class="np">
-    <div class="art" style=${bg(p.art)}>${p.art ? "" : "♪"}</div>
-    <div class="info">
-      <div class="t">${p.on ? p.title : "Nothing playing"}</div>
-      <div class="s">${join(" · ", p.artist, p.album)}</div>
-      <div class="bar"><i key=${p.title} style=${{width: width + "%"}}></i></div>
-      <div class="times"><span>${p.radio ? html`<span class="live">LIVE</span>` : p.on ? mmss(p.time) || "0:00" : ""}</span>
-        <span>${p.radio ? quality(p.radio) : p.on ? mmss(p.duration) : ""}</span></div>
-    </div>
-    <div class="ctl">
-      ${b("star" + (s?.starred ? " on" : ""), s?.starred ? "Starred" : "Star this song", I.star, star)}
-      ${b("", "Previous", I.prev, control("prev"))}
-      ${b("main", go ? "Pause" : "Play", go ? I.pause : I.play, control(go ? "pause" : "resume"))}
-      ${b("", "Stop", I.stop, control("stop"))}
-      ${b("", "Next", I.next, control("next"))}
-    </div>
+  const s = status.use(), p = playing(s);
+  return html`<div class="np ${p.on ? "" : "idle"}">
+    <button class="what" title="Now playing" onClick=${openNow}>
+      <${Cover} art=${p.art} name=${p.on ? p.album || p.title : ""}/>
+      <span class="info"><span class="t">${p.on ? p.title : "Nothing playing"}</span>
+        <span class="s">${join(" · ", p.artist, p.album)}</span></span></button>
+    <div class="mid"><${Controls} s=${s} p=${p}/><${Time} p=${p}/></div>
     <${Chain} s=${s} p=${p}/></div>`;
+}
+
+function Now() {
+  const s = status.use(), p = playing(s), {data: q} = useData("queue", getQueue, 0), want = wanted.use();
+  useEffect(() => { ask("queue", getQueue); }, [p.title]);
+  useScroll(true);
+  const art = p.spotify?.art_large || p.art;
+  return html`<button class="back" onClick=${openNow}>← Back</button><div class="now">
+    <section class="big"><${Cover} art=${art} name=${p.on ? p.album || p.title : "♪"}/>
+      <h2>${p.on ? p.title : "Nothing playing"}</h2><div class="by">${join(" · ", p.artist, p.album)}</div>
+      <${Time} p=${p}/><${Controls} s=${s} p=${p}/><${Chain} s=${s} p=${p}/></section>
+    ${q?.items?.length > 1 && p.track ? html`<section class="queue"><div class="rgroup">Playing ${q.pos + 1} of ${q.length}</div>
+      <div class="rows">${q.items.map(x => html`<div key=${x.pos} role="button" tabindex="0" class="row ${x.pos === q.pos ? "playing" : x.pos < q.pos ? "past" : ""}"
+          onClick=${() => play("q" + x.pos, {queue: x.pos, title: x.title})}
+          onKeyDown=${e => { if (e.key === "Enter") play("q" + x.pos, {queue: x.pos, title: x.title}); }}>
+        <div class="n">${x.pos === q.pos || want === "q" + x.pos ? html`<${Icon} d=${I.play}/>` : x.pos + 1}</div>
+        <div class="main"><div>${x.title}</div><div class="sub">${x.artist}</div></div><div class="d">${mmss(secs(x.duration))}</div></div>`)}</div></section>` : ""}
+  </div>`;
 }
 
 function Toast() { const t = toast.use(); return t ? html`<div class="toast" role="status">${t}</div>` : null; }
 
 function App() {
   const r = route.use();
-  useEffect(() => { document.title = join(" · ", {radio: "Radio", starred: "Starred", search: r.q && `“${r.q}”`,
+  useEffect(() => { document.title = join(" · ", {radio: "Radio", now: "Now playing", starred: "Starred", search: r.q && `“${r.q}”`,
     browse: r.ids && (titles[r.ids.at(-1)] || "Library")}[r.page], "AudioOne"); });
   const page = r.page === "browse" ? html`<${Browse} key=${r.ids.join("/")} ids=${r.ids}/>`
     : r.page === "search" ? html`<${Found} key="search" q=${r.q}/>`
+    : r.page === "now" ? html`<${Now} key="now"/>`
     : r.page === "starred" ? html`<${Starred} key="starred"/>` : html`<${Radio} key="radio"/>`;
-  return html`<${Header}/><main>${page}</main><${Player}/><${Toast}/>`;
+  return html`<${Header}/><main class=${"p-" + r.page}>${page}</main><${Player}/><${Toast}/>`;
 }
 
 render(html`<${App}/>`, document.getElementById("app"));

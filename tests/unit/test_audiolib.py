@@ -207,6 +207,22 @@ class ApiTest(unittest.TestCase):
         time.sleep(2)
         self.assertEqual(len(self.srv.player.queue), 4)
 
+    def test_queue_jump_and_seek(self):
+        p = self.srv.player
+        p.spotify = A.Spotify()         # not started: nothing active
+        p.queue, p.pos = [item(i) for i in range(80)], 10
+        q = json.loads(self.req("GET", "/api/queue")[1])
+        self.assertEqual((q["pos"], q["length"], q["items"][0]["pos"]), (10, 80, 8))
+        self.assertNotIn("url", q["items"][0])
+        r, _ = self.req("POST", "/api/play", {"queue": 12, "title": item(12)["title"]})
+        self.assertEqual((r.status, p.pos), (200, 12))
+        r, _ = self.req("POST", "/api/play", {"queue": 13, "title": "another list by now"})
+        self.assertEqual((r.status, p.pos), (409, 12))
+        self.assertEqual(self.req("POST", "/api/play", {"queue": "x"})[0].status, 400)
+        self.assertEqual(self.req("POST", "/api/control", {"action": "seek", "time": 75.4})[0].status, 200)
+        self.assertEqual(p.calls[-1], "Seek")
+        self.assertEqual(self.req("POST", "/api/control", {"action": "seek", "time": "x"})[0].status, 400)
+
     def test_the_page_is_kept_but_checked(self):
         """An update of the box must show at once, yet nothing is sent twice."""
         self.srv.page = common.path("audiolib", "index.html")
@@ -285,6 +301,28 @@ class RadioTest(unittest.TestCase):
         self.assertEqual(got["rp"]["now"], {})
         self.assertFalse(any(x["pending"] for x in got.values()))
         self.assertEqual(len(asked), sum(1 for x in A.RADIOS if x[7]))      # each once
+
+
+
+class SpotifyVerdictTest(unittest.TestCase):
+    def test_a_mixed_start_is_not_an_altered_song(self):
+        real, A.time = A.time, common.Clock(time, 1000.0)
+        self.addCleanup(setattr, A, "time", real)
+        s, q = A.Spotify(), {"tier": "lossless", "source_bit_depth": 16}
+        s.changed_at, n, off, got = 1000.0, 0, 0, []
+        for t in range(0, 30, 2):       # crossfade: 5 s off the grid
+            A.time.t = 1000.0 + t
+            n, off = n + 2 * 88200, off + (2 * 88200 if 2 < t <= 6 else 0)
+            got.append(s.verdict(q, {"samples": n, "off_grid_16": off})[0])
+        self.assertEqual(got[0], "checking")
+        self.assertNotIn("altered", got)
+        self.assertEqual(got[-1], "partly")
+        s.snap = None
+        for t in range(30, 60, 2):      # changed all along
+            A.time.t = 1000.0 + t
+            n, off = n + 2 * 88200, off + 88200
+            v = s.verdict(q, {"samples": n, "off_grid_16": off})[0]
+        self.assertEqual(v, "altered")
 
 
 if __name__ == "__main__":

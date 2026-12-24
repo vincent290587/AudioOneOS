@@ -896,6 +896,8 @@ def source_view(model, air):
             v["badge"] = ("Lossless, bit-perfect", GOOD, "tick")
         elif verdict == "checking":
             v["badge"] = ("Lossless, checking", DIM, "dot")
+        elif verdict == "partly":       # crossfade: the song's start was mixed
+            v["badge"] = ("Lossless, start mixed", DIM, "dot")
         elif verdict == "altered":
             v["badge"] = ("Altered by Spotify", BAD, "cross")
         elif verdict == "lossy":

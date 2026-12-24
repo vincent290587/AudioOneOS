@@ -368,6 +368,13 @@ class Library:
                     raise OSError(f"media server {self.name!r} not found")
             return self.ctl
 
+    def find(self):
+        """Look for the server at the start, not at the first click."""
+        try:
+            self.control()
+        except OSError as e:
+            log.info("%s", e)
+
     def call(self, action, args):
         try:
             return soap(self.control(), CD, action, args)
@@ -593,6 +600,32 @@ class Player:
                 self.pos += delta
                 self._start(self.queue[self.pos])
 
+    def jump(self, pos, title):
+        """Play an entry of the queue, if it is still the one meant."""
+        with self.lock:
+            if not (0 <= pos < len(self.queue) and self.queue[pos]["title"] == title):
+                return False
+            self.pos = pos
+            self._start(self.queue[pos])
+            return True
+
+    def upcoming(self, before=2, after=50):
+        """The queue around the current track, for the page."""
+        with self.lock:
+            q, pos = self.queue, self.pos
+            if pos < 0 or (self.current and self.current.get("radio")):
+                return {"pos": -1, "length": 0, "items": []}
+            a = max(0, pos - before)
+            return {"pos": pos, "length": len(q), "items": [
+                dict({k: it.get(k, "") for k in ("id", "title", "artist", "album", "art",
+                                                 "duration")}, pos=a + i)
+                for i, it in enumerate(q[a:pos + after + 1])]}
+
+    def seek(self, seconds):
+        s = max(0, int(seconds))
+        self.avt("Seek", [("Unit", "REL_TIME"),
+                          ("Target", "%d:%02d:%02d" % (s // 3600, s // 60 % 60, s % 60))])
+
     def stop(self):
         with self.lock:
             self.queue, self.pos, self.current = [], -1, None
@@ -738,6 +771,7 @@ class Spotify(threading.Thread):
         self.track = None           # uri of the current track
         self.snap = None            # (shim counters, monotonic) at its start
         self.changed_at = 0.0
+        self.off, self.off_at = 0, 0.0      # off-grid samples of this track, last seen growing
         self.version = {"mtime": None, "text": None}
 
     def run(self):
@@ -782,6 +816,7 @@ class Spotify(threading.Thread):
             uri = (self.pb.get("item") or {}).get("uri")
             if uri != self.track:
                 self.track, self.snap, self.changed_at = uri, None, time.monotonic()
+                self.off, self.off_at = 0, 0.0
 
     def control(self, action):
         a = self.ACTIONS.get(action)
@@ -823,27 +858,33 @@ class Spotify(threading.Thread):
             return None
 
     def verdict(self, quality, shim):
-        """The grid check of the current track: lossy, checking, clean or
-        altered (Soloist changed samples). The first 2 s after a track
-        change are left out (decoding runs ahead of playback)."""
+        """The grid check of the current track, (verdict, samples checked,
+        samples changed): lossy, checking, clean, altered (Soloist changes
+        samples), or partly: it did for a while and no longer does, as in the
+        first seconds of each song with Spotify's crossfade on. The first
+        2 s after a track change are left out (decoding runs ahead)."""
         if (quality or {}).get("tier") != "lossless":
-            return "lossy", 0
+            return "lossy", 0, 0
         bits = quality.get("source_bit_depth") or 16
         key = "off_grid_%d" % (16 if bits <= 16 else 24)
         if not shim or key not in shim:
-            return "unknown", 0
+            return "unknown", 0, 0
         now = time.monotonic()
         with self.lock:
             if self.snap is None and now - self.changed_at > 2:
                 self.snap = shim
             snap = self.snap
-        if snap is None:
-            return "checking", 0
-        n = shim["samples"] - snap["samples"]
-        off = shim[key] - snap[key]
+            if snap is None:
+                return "checking", 0, 0
+            n, off = shim["samples"] - snap["samples"], shim[key] - snap[key]
+            if off != self.off:
+                self.off, self.off_at = off, now
+            quiet = now - self.off_at
         if off:
-            return "altered", n
-        return ("clean" if n >= 10 * 88200 else "checking"), n
+            if quiet > 4:
+                return "partly", n, off
+            return ("altered" if n >= 10 * 88200 else "checking"), n, off
+        return ("clean" if n >= 10 * 88200 else "checking"), n, 0
 
     def status(self):
         with self.lock:
@@ -869,7 +910,7 @@ class Spotify(threading.Thread):
             dur = (dec.get("playback") or {}).get("duration_ms")
             uri = item.get("uri") or ""
             q = pb.get("audio_quality") or {}
-            v, n = self.verdict(q, shim)
+            v, n, off = self.verdict(q, shim)
             st.update({
                 "status": pb.get("status"),
                 "title": (dec.get("identity") or {}).get("name", ""),
@@ -889,7 +930,7 @@ class Spotify(threading.Thread):
                            .get("identity", {}).get("name", ""),
                 "quality": {"tier": q.get("tier"), "bits": q.get("source_bit_depth"),
                             "rate": (shim or {}).get("rate")},
-                "check": {"verdict": v, "samples": n},
+                "check": {"verdict": v, "samples": n, "changed": off},
             })
         if shim:
             st["shim"] = {k: shim.get(k) for k in ("format", "rate", "playing", "corked")}
@@ -1571,6 +1612,7 @@ API_DOC = {
         "GET /api/starred/art/<id>": "a starred AirPlay cover (JPEG/PNG)",
         "GET /api/status": "what plays now (UPnP/radio; Spotify in \"spotify\"), "
                            "output and S/PDIF monitor",
+        "GET /api/queue": "the tracks around the current one in the play queue",
         "GET /api/system": "board health: uptime, temperature, storage, services",
         "POST /api/star": "star what plays now (body {}); not cross-origin",
         "POST /api/unstar": "body {\"id\": ...}: remove an entry; not cross-origin",
@@ -1586,6 +1628,19 @@ def shown():
     except (OSError, ValueError):
         return {}
     return np if time.time() - np.get("t", 0) < 10 and np.get("mode") != "idle" else {}
+
+
+def airplay(np):
+    """What an AirPlay sender plays, as far as the screen knows it."""
+    d = {k: np.get(k) or "" for k in ("title", "artist", "album")} \
+        if np.get("mode") == "airplay" else {"title": "", "artist": "", "album": ""}
+    d["art"] = ""
+    if d["title"] and np.get("art_file"):
+        try:                            # the time: a new address for a new cover
+            d["art"] = "/api/airplay/art?v=%d" % (os.stat(NOWPLAYING_ART).st_mtime * 1000)
+        except OSError:
+            pass
+    return d
 
 
 def current_song(player):
@@ -1726,6 +1781,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {"error": "no such art"})
                 ctype = "image/png" if b[:4] == b"\x89PNG" else "image/jpeg"
                 return self.send(200, b, ctype)
+            if u.path == "/api/queue":
+                return self.send(200, player.upcoming())
+            if u.path == "/api/airplay/art":
+                try:
+                    with open(NOWPLAYING_ART, "rb") as f:
+                        b = f.read()
+                except OSError:
+                    return self.send(404, {"error": "no cover"})
+                return self.send(200, b, "image/png" if b[:4] == b"\x89PNG" else "image/jpeg")
             if u.path == "/api/status":
                 st = player.status()
                 st["output"] = output_status()
@@ -1735,7 +1799,11 @@ class Handler(BaseHTTPRequestHandler):
                     st["monitor"] = {}
                 st["server"] = lib.name
                 st["spotify"] = player.spotify.status()
-                cur = shown() or st.get("radio", {}).get("now") or st.get("track") or {}
+                np = shown()
+                if st["output"].get("source") == "airplay":
+                    st["airplay"] = airplay(np)
+                st["attention"] = bool((caretaker() or {}).get("attention"))
+                cur = np or st.get("radio", {}).get("now") or st.get("track") or {}
                 if st["output"].get("source") == "spotify":
                     cur = st["spotify"]
                 st["starred"] = bool(cur.get("title")) and \
@@ -1761,6 +1829,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(404, {"error": "unknown station"})
                     player.play_radio(body["radio"])
                     return self.send(200, {"ok": True})
+                if "queue" in body:
+                    player.ticket()     # an older, slower request must not win
+                    ok = player.jump(int(body["queue"]), body.get("title"))
+                    return self.send(200 if ok else 409, {"ok": True} if ok else
+                                     {"error": "the queue has changed"})
                 ticket = player.ticket()
                 key = (("s", body["search"]) if "search" in body
                        else ("c", body["container"]))
@@ -1846,12 +1919,16 @@ class Handler(BaseHTTPRequestHandler):
                     player.stop()
                 elif a in ("next", "prev"):
                     player.step(1 if a == "next" else -1)
+                elif a == "seek":
+                    player.seek(float(body.get("time", 0)))
                 else:
                     return self.send(400, {"error": "unknown action"})
                 return self.send(200, {"ok": True})
         except (OSError, ET.ParseError) as e:
             log.warning("%s: %s", u.path, e)
             return self.send(502, {"error": str(e)})
+        except (KeyError, TypeError, ValueError) as e:
+            return self.send(400, {"error": f"bad request: {e}"})
         self.send(404, {"error": "not found"})
 
 
@@ -1882,6 +1959,7 @@ def main():
     srv = ThreadingHTTPServer(("", conf["http"].getint("port")), Handler)
     srv.daemon_threads = True
     srv.lib = Library(conf["library"]["server"], conf["library"]["fallback"])
+    threading.Thread(target=srv.lib.find, daemon=True).start()
     srv.radio = Radio()
     srv.player = Player(conf["renderer"].getint("port"), srv.radio)
     srv.player.spotify = Spotify()

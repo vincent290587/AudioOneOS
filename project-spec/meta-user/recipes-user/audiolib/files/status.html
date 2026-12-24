@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AudioOne status</title>
+<title>Status · AudioOne</title>
 <style>
-:root {
+:root { color-scheme: dark;
   --bg: #121417; --panel: #1b1e23; --line: #2a2e35; --text: #e8e6e3;
   --dim: #9aa0a8; --accent: #e0a44c; --ok: #6cc28a; --warn: #e5675a;
 }
@@ -51,19 +51,31 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
 #api p { margin: 0 0 10px; color: var(--dim); }
 #api pre { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--bg);
   border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#sum { grid-column: 1 / -1; display: flex; gap: 16px; align-items: center; padding: 18px 20px; }
+#sum .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--dim); flex: none; }
+#sum.fine .dot { background: var(--ok); } #sum.warn .dot { background: var(--warn); }
+#sum b { font-size: 20px; font-weight: 600; } #sum ul { margin: 6px 0 0; padding-left: 18px; }
+#sum .dim { font-size: 14px; }
+details { grid-column: 1 / -1; }
+summary { cursor: pointer; color: var(--dim); padding: 8px 2px; font-size: 14px; }
+summary:hover { color: var(--text); }
+details > div { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); align-items: start; margin-top: 8px; }
 </style>
 </head>
 <body>
-<header><h1>AudioOne status</h1><span id="age"></span><a href="/">Library</a></header>
+<header><h1>AudioOne status</h1><span id="age"></span><a href="/" id="back">← Library</a></header>
 <main>
-  <section id="out"><h2>Output</h2><div class="dim">Loading…</div></section>
-  <section id="sig"><h2>Signal integrity</h2></section>
-  <section id="in"><h2>Sources</h2></section>
-  <section id="sys"><h2>System</h2></section>
-  <section id="upd"><h2>Updates (A/B)</h2></section>
-  <section id="svc"><h2>Services</h2></section>
+  <section id="sum"><span class="dot"></span><div>Looking…</div></section>
+  <section id="out"><h2>Output</h2></section>
   <section id="care"><h2>Logbook</h2></section>
   <section id="spot"><h2>Spotify Connect</h2></section>
+  <section id="in"><h2>Sources</h2></section>
+  <section id="svc"><h2>Services</h2></section>
+  <section id="upd"><h2>Updates (A/B)</h2></section>
+  <details id="tech"><summary>Technical details: signal, clocks, system</summary><div>
+    <section id="sig"><h2>Signal integrity</h2></section>
+    <section id="sys"><h2>System</h2></section></div></details>
+  <details id="setup"><summary>Set up: Spotify playlist for starred songs, API</summary><div>
   <section id="splink"><h2>Stars → Spotify playlist</h2>
     <p class="dim" style="margin:0 0 8px;font-size:14px">Starred songs go to the private playlist
       “AudioOne ★” in your Spotify account. Link it once (and again every 180 days):</p>
@@ -107,6 +119,7 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: 
     <p style="margin-top:12px">For an AI agent, for example:</p>
     <pre id="prompt"></pre>
   </section>
+  </div></details>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -119,12 +132,35 @@ const dur = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3
 const dl = rows => "<dl>" + rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") + "</dl>";
 const SRC = {spdif: "USB (S/PDIF)", h1: "USB (I2S)", bt: "Bluetooth", airplay: "AirPlay", spotify: "Spotify", upnp: "UPnP"};
 let last = 0;
+$("#back").onclick = e => { if (document.referrer.startsWith(location.origin) && history.length > 1) { e.preventDefault(); history.back(); } };
+
+// one answer first: is everything fine, and if not, what is wrong
+function summary(sys, st) {
+  const c = sys.caretaker, now = Date.now() / 1000, bad = [], m = st.monitor || {};
+  if (!c || c.age > 60) bad.push("The caretaker isn't running: nothing would restart a failed service.");
+  else c.attention.forEach(x => bad.push(x));
+  Object.entries(sys.services || {}).forEach(([k, up]) => { if (!up && !bad.some(b => b.startsWith(k))) bad.push(`${k} isn't running`); });
+  if (sys.recovery) bad.push("Running the recovery system: neither slot started.");
+  else if (sys.health && sys.health !== "good") bad.push(`The running slot isn't confirmed: ${sys.health}`);
+  (sys.slots || []).forEach(s => { if (s.boot_status !== "good" && s.state !== "booted") bad.push(`Slot ${s.bootname}, the fallback, isn't good`); });
+  if (sys.temp_c > 75) bad.push(`Hot: ${sys.temp_c} °C`);
+  if (sys.data && sys.data.free < 2 ** 30) bad.push("Less than 1 GB free on /data");
+  if (m.track && m.track.state === "mismatch") bad.push("The current track isn't bit-perfect");
+  const days = t => Math.floor((t - now) / 86400);
+  const sp = st.spotify || {}, pl = sys.spotify_playlist || {};
+  if (sp.expires && days(sp.expires) < 14) bad.push(`Spotify's program expires in ${days(sp.expires)} days: tools/soloist-update.sh`);
+  if (pl.linked && pl.expires && days(pl.expires) < 14) bad.push(`The Spotify playlist link expires in ${days(pl.expires)} days: link it again below`);
+  const box = $("#sum"); box.className = bad.length ? "warn" : "fine";
+  const n = c ? c.totals.count["tracks verified"] || 0 : 0;
+  box.lastElementChild.innerHTML = bad.length ? `<b>${bad.length === 1 ? "One thing needs" : bad.length + " things need"} attention</b><ul>${bad.map(b => `<li>${esc(b)}</li>`).join("")}</ul>`
+    : `<b>All good</b><div class="dim">Up for ${dur(sys.uptime)}${n ? ` · ${n} tracks verified bit-perfect since the last checkup` : ""}</div>`;
+}
 
 function output(st) {
   const o = st.output || {}, m = st.monitor || {}, src = o.source;
   let head = src ? (SRC[src] || src) : "Idle";
   if (o.bypass) head += ' <span class="ok">· bypass</span>';
-  const tx = o.tx ? `${khz(o.tx.rate)} · ${esc(o.tx.format)}` : "closed";
+  const tx = o.tx ? [khz(o.tx.rate), esc(o.tx.format)].filter(Boolean).join(" · ") : "closed";
   const a = m.announced || {};
   const ann = a.rate ? `${khz(a.rate)}${a.bits ? " · " + a.bits + "-bit" : ""}` +
     (m.announced_ok === false ? ' <span class="bad">≠ measured</span>' : m.announced_ok ? ' <span class="ok">✓</span>' : "") : "—";
@@ -136,8 +172,8 @@ function output(st) {
   $("#out").innerHTML = "<h2>Output</h2>" + `<div class="big">${head}</div>` + dl([
     ["S/PDIF", m.locked ? `<span class="ok">locked</span> · ${m.rate ? (m.rate / 1000).toFixed(3) + " kHz" : "—"}` +
        (m.ppm != null ? ` · ${m.ppm > 0 ? "+" : ""}${m.ppm} ppm` : "") : '<span class="dim">no signal</span>'],
-    ["Bits", m.bits ? m.bits + "-bit" + (m.dop ? " · DoP" : "") : "—"],
-    ["Announced", ann],
+    m.locked && ["Bits", m.bits ? m.bits + "-bit" + (m.dop ? " · DoP" : "") : "—"],
+    m.locked && ["Announced", ann],
     ["Transmitter", tx],
     ["Parity errors", m.parity_errors ?? "—"],
     ["Bit-perfect", ver],
@@ -159,7 +195,7 @@ function integrity(st) {
     `${new Date(e.time * 1000).toLocaleTimeString()} ${esc(e.kind)} ×${e.n}`).join("<br>");
   $("#sig").innerHTML = "<h2>Signal integrity</h2>" + dl([
     ["Breaks", n(g.breaks, "line rests mid-stream")],
-    ["Gaps", n(g.gaps, "silences inside the music") + (g.gap_last_ms ? ` <span class="dim">· last ${g.gap_last_ms} ms</span>` : "")],
+    ["Silences", `${g.gaps} <span class="dim">short digital silences; recordings have them too, so no fault by itself</span>`],
     ["Clicks", n(g.clicks, "jumps over the threshold")],
     ["Parity", n(g.parity, "errors")],
     ["Streams", `${g.locks} started <span class="dim">· since ${esc(since)}</span>`],
@@ -232,6 +268,7 @@ function spotify(st, sys) {
   const qual = q.tier ? (q.tier === "lossless" ? `lossless · ${q.bits || 16}-bit · ${khz(q.rate || 44100)}` : esc(q.tier)) : "—";
   const chk = {clean: '<span class="ok">✓ bit-perfect (every sample on its grid)</span>',
     checking: '<span class="dim">checking…</span>', altered: '<span class="bad">✗ samples altered by Soloist</span>',
+    partly: `<span class="ok">✓ bit-perfect now</span> <span class="dim">· ${Math.max(1, Math.round((c.changed || 0) / 88200))} s of this song were mixed, as with crossfade</span>`,
     lossy: '<span class="dim">lossy stream: not checkable</span>'}[c.verdict] || "—";
   const what = s.title ? `${esc(s.artist)} – ${esc(s.title)}` + (s.status !== "playing" ? ` <span class="dim">(${esc(s.status)})</span>` : "") : "—";
   $("#spot").innerHTML = "<h2>Spotify Connect</h2>" + dl([
@@ -290,12 +327,13 @@ $("#lkfin").onclick = async () => {
   } catch (e) { $("#lkmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
 };
 
+let tries = 0;
 async function tick() {
   try {
     const [sys, st] = await Promise.all([fetch("/api/system").then(r => r.json()),
                                          fetch("/api/status").then(r => r.json())]);
     window._st = st;
-    output(st); integrity(st); sources(sys); system(sys); updates(sys); services(sys); care(sys); spotify(st, sys);
+    summary(sys, st); output(st); integrity(st); sources(sys); system(sys); updates(sys); services(sys); care(sys); spotify(st, sys);
     const pl = sys.spotify_playlist || {};
     if (pl.client_id && !$("#lkid").value) $("#lkid").value = pl.client_id;
     last = Date.now();
@@ -303,6 +341,7 @@ async function tick() {
   const age = last ? Math.round((Date.now() - last) / 1000) : null;
   $("#age").textContent = age == null ? "" : age > 5 ? `no answer for ${age} s` : "live";
   $("#age").className = age > 5 ? "bad" : "dim";
+  if (age > 10 || (!last && ++tries > 2)) { $("#sum").className = "warn"; $("#sum").lastElementChild.innerHTML = "<b>AudioOne doesn't answer</b>"; }
 }
 function api() {
   const base = `http://${location.host || "audioone.local"}`;
@@ -317,7 +356,7 @@ function api() {
 }
 api();
 tick();
-setInterval(tick, 2000);
+setInterval(() => { if (!document.hidden) tick(); }, 2000);
 </script>
 </body>
 </html>
