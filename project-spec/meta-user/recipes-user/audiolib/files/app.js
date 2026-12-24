@@ -448,7 +448,7 @@ function sound(s, p) {
 
 function Sound({s, p}) {
   const [open, setOpen] = useState(false), box = useRef(), q = sound(s, p);
-  useEffect(() => { if (!open) return;
+  useLayoutEffect(() => { if (!open) return;     // at once: a quick click must not slip through
     const f = e => { if (e.key === "Escape" || (e.type === "pointerdown" && !box.current?.contains(e.target))) setOpen(false); };
     addEventListener("pointerdown", f); addEventListener("keydown", f);
     return () => { removeEventListener("pointerdown", f); removeEventListener("keydown", f); }; }, [open]);
