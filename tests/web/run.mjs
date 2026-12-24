@@ -225,10 +225,16 @@ const tests = {
     if (seen.some((x, i) => i && x < seen[i - 1])) throw new Error("went back: " + seen);
     if (seen.at(-1) - seen[0] < 2) throw new Error("stood still: " + seen);
   },
-  async "AirPlay: its song shown, its buttons off"() {
+  async "AirPlay: its song, and its buttons if the sender can be reached"() {
     box.status = song("old", "STOPPED", {output: {source: "airplay", tx: {rate: 44100}}, airplay: {title: "From the phone", artist: "X", album: "Y", art: ""}});
     await open(); await until("the song", "document.querySelector('.np .t').textContent === 'From the phone'");
-    equal(await js("[...document.querySelectorAll('.np .ctl button')].map(b => b.disabled)"), [false, true, true, true, true], "buttons off");
+    const off = () => js("[...document.querySelectorAll('.np .ctl button')].map(b => b.disabled)");
+    equal(await off(), [false, true, true, true, true], "buttons off");
+    // the sender can be controlled, and is paused: the output is idle then
+    box.status = song("old", "STOPPED", {output: {source: null}, airplay: {title: "Paused one", art: "", remote: true, playing: false},
+      spotify: {title: "Spotify song", active: true, status: "paused"}});
+    await until("the paused song", "document.querySelector('.np .t').textContent === 'Paused one'"); equal(await off(), Array(5).fill(false), "buttons off");
+    await js("document.querySelector('.np .main').click()"); await sleep(100); equal(box.posts, [["/api/control", {action: "resume"}]], "requests");
   },
   async "a paused track stays, though Spotify is paused under it"() {
     const spotify = {title: "Spotify song", active: true, status: "paused", position: 5, duration: 100};
@@ -236,6 +242,16 @@ const tests = {
     await open(); await until("the track", "document.querySelector('.np .t').textContent === 'My track'");
     box.status = song("My track", "STOPPED", {output: {source: null}, spotify});
     await until("Spotify, once the track is over", "document.querySelector('.np .t').textContent === 'Spotify song'");
+  },
+  async "the sound: one line, its measurements on a click"() {
+    const mon = {locked: true, rate: 44100.4, bits: 16, track: {title: "S", state: "verified", source: {format: "flac", rate: 44100, bits: 16}}};
+    box.status = song("S", "PLAYING", {monitor: mon}); await open();
+    await until("the line", "document.querySelector('.np .sound button')?.textContent === '✓ Bit-perfect44.1 kHz / 16-bit'");
+    equal(await js("!!document.querySelector('.sound dl')"), false, "open"); await js("document.querySelector('.np .sound button').click()");
+    await until("the measurements", "document.querySelector('.sound dl')?.textContent.includes('44100.40 Hz')");
+    await js("document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}))"); await until("closed again", "!document.querySelector('.sound dl')");
+    box.status = song("S", "PLAYING", {monitor: {...mon, track: {...mon.track, state: "mismatch"}}});
+    await until("the fault", "document.querySelector('.np .sound .bad')?.textContent === '✗ Not bit-perfect'");
   },
   async "nothing hangs over the edge, from phone to desktop"() {
     box.radios[0].name = "A station with quite a long name"; box.status = song("A very long title that goes on and on and on and doesn't seem to end anywhere");

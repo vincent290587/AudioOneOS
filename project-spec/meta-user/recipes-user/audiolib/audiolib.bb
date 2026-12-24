@@ -38,4 +38,4 @@ do_install() {
 CONFFILES:${PN} = "${sysconfdir}/audiolib.conf"
 RDEPENDS:${PN} = "python3-core python3-json python3-logging python3-io \
                   python3-netclient python3-xml python3-html \
-                  python3-threading python3-netserver"
+                  python3-threading python3-netserver python3-pillow"

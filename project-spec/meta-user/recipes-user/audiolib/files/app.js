@@ -9,8 +9,7 @@
 import {html, render, useState, useEffect, useLayoutEffect, useRef} from "/preact.js";
 
 const TABS = [["Radio", "#/radio"], ["★ Starred", "#/starred"], ["Albums", "#/browse/1$7"],
-              ["Artists", "#/browse/1$6"], ["Genres", "#/browse/1$5"], ["Folders", "#/browse/1$14"],
-              ["Playlists", "#/browse/1$F"], ["All tracks", "#/browse/1$4"]];
+              ["Artists", "#/browse/1$6"], ["Genres", "#/browse/1$5"], ["Folders", "#/browse/1$14"]];
 const FRESH_MS = 60000;                 // a listing this young isn't asked again
 
 // ---------------------------------------------------------------- helpers ---
@@ -21,7 +20,10 @@ const mmss = n => { n = Math.floor(n); const h = Math.floor(n / 3600), m = Math.
 const khz = r => r ? (r % 1000 ? (r / 1000).toFixed(1) : r / 1000) + " kHz" : "";
 const long = n => { const h = Math.floor(n / 3600), m = Math.round(n % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 const format = x => /flac/.test(x.mime) ? "FLAC" : /mpeg|mp3/.test(x.mime) ? "MP3" : /wav|L16/i.test(x.mime) ? "WAV" : /mp4|aac/.test(x.mime) ? "AAC" : "";
-const bg = u => u ? {backgroundImage: `url(${JSON.stringify(u)})`} : {backgroundImage: ""};
+// one picture over the other: the first shows once it's there, if it ever is
+const bg = (...u) => ({backgroundImage: u.filter(Boolean).map(x => `url(${JSON.stringify(x)})`).join(", ")});
+// the cover inside the music file, sharper than the media server's thumbnail
+const cover = (kind, id, name) => id ? `/api/cover?${kind}=${encodeURIComponent(id)}&n=${encodeURIComponent(name || "")}` : "";
 const when = t => new Date(t * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
 const join = (sep, ...x) => x.filter(Boolean).join(sep);
 const quality = r => r.codec === "FLAC" ? "FLAC lossless" : `${r.codec} ${r.kbps} kbit/s`;
@@ -162,7 +164,10 @@ const hms = x => x == null ? "" : [Math.floor(x / 3600), Math.floor(x % 3600 / 6
 // what the player shows: Spotify, a station or a track
 function playing(s) {
   if (!s) return {state: "", on: false};
-  const sp = s.spotify || {}, so = (s.output || {}).source;
+  const sp = s.spotify || {}, so = (s.output || {}).source, a = s.airplay;
+  // AirPlay: while it has the output, or paused and nothing played since
+  if (so === "airplay" || a) return {on: true, state: !a || a.playing !== false ? "PLAYING" : "PAUSED_PLAYBACK", airplay: a || {},
+    title: a?.title || "AirPlay", artist: a?.artist, album: a?.album, art: a?.art, time: a?.position || 0, duration: a?.duration || 0};
   // Spotify (Soloist): while it holds the output, or plays, or is paused
   // and nothing else is (a paused track came after it, or it had been stopped)
   if (sp.title && (so === "spotify" || (!so && sp.active && (sp.status === "playing" ||
@@ -170,10 +175,6 @@ function playing(s) {
     return {on: true, state: sp.status === "playing" ? "PLAYING" : "PAUSED_PLAYBACK", spotify: sp,
       title: sp.title, artist: sp.artist, album: sp.album, art: sp.art,
       time: secs(hms(sp.position)), duration: secs(hms(sp.duration))};
-  if (so === "airplay") {
-    const a = s.airplay || {};
-    return {on: true, state: "PLAYING", airplay: true, title: a.title || "AirPlay", artist: a.artist, album: a.album, art: a.art};
-  }
   const on = s.state === "PLAYING" || s.state === "PAUSED_PLAYBACK";
   if (!on) return {state: s.state, on};
   if (s.radio) {
@@ -182,7 +183,7 @@ function playing(s) {
       artist: n.title ? n.artist : "", album: s.radio.name, art: n.art};
   }
   const t = s.track || {};
-  return {on: !!t.title, state: s.state, track: t, title: t.title, artist: t.artist, album: t.album, art: t.art,
+  return {on: !!t.title, state: s.state, track: t, title: t.title, artist: t.artist, album: t.album, art: t.art, big: cover("item", t.id, t.title),
     time: secs(s.time), duration: secs(s.duration)};
 }
 // both the title and, where known, artist and album: "Intro" is on many albums
@@ -215,12 +216,22 @@ const queueChanged = () => { if (route.get().page === "now") setTimeout(() => as
 
 // ------------------------------------------------------------------- parts ---
 
+// true once the picture at `url` is known to exist
+const pictures = new Set();
+function usePicture(url) {
+  const [, tick] = useState(0);
+  useEffect(() => { if (!url || pictures.has(url)) return;
+    let on = true; const i = new Image(); i.onload = () => { pictures.add(url); if (on) tick(n => n + 1); }; i.src = url;
+    return () => { on = false; }; }, [url]);
+  return pictures.has(url);
+}
 // a cover, or the name on a colour of its own (always the same for a name)
-function Cover({art, name, cls = ""}) {
+function Cover({art, big, name, cls = ""}) {
   let h = 0; for (const c of name || "") h = (h * 31 + c.charCodeAt(0)) % 360;
   // as large as its longest word allows
   const size = Math.min(13, 128 / Math.max(6, ...(name || "").split(/[\s-]+/).map(w => w.length)));
-  return art ? html`<div class="art ${cls}" style=${bg(art)}></div>`
+  const seen = usePicture(art ? "" : big);      // no thumbnail, but maybe one in the file
+  return art || seen ? html`<div class="art ${cls}" style=${bg(big, art)}></div>`
     : html`<div class="art none ${cls}" style=${{backgroundImage: `linear-gradient(150deg, hsl(${h} 26% 27%), hsl(${(h + 40) % 360} 30% 15%))`}}><span style=${{fontSize: `clamp(8px, ${size.toFixed(1)}cqw, 30px)`}}>${name || "♪"}</span></div>`;
 }
 // a button that asks once more before it does something for good
@@ -365,13 +376,13 @@ function List({data, error, what, open, from}) {
   const alike = album && it.every(x => x.rate === album.rate && x.bits === album.bits && x.mime === album.mime);
   return html`
     ${!c.length && !it.length ? html`<div class="msg">Nothing here</div>` : ""}
-    ${album ? html`<div class="album"><${Cover} art=${it.find(x => x.art)?.art} name=${album.album}/>
+    ${album ? html`<div class="album"><${Cover} art=${it.find(x => x.art)?.art} big=${cover("album", from.container, album.album)} name=${album.album}/>
       <div><h2>${album.album}</h2><div class="by">${artist || "Several artists"}</div>
         <div class="facts">${it.length} track${it.length > 1 ? "s" : ""} · ${long(it.reduce((a, x) => a + secs(x.duration), 0))} ${alike ? html`<${Badge} x=${album}/>` : ""}</div>
         <button class="btn go" onClick=${() => start(it[0])}><${Icon} d=${I.play}/>Play album</button></div></div>` : ""}
     ${c.length ? covers
       ? html`<div class="grid">${c.map(x => html`<a class="card" key=${x.id} href=${open(x)} title=${x.title} onClick=${() => name(x.id, x.title)}>
-          <${Cover} art=${x.art} name=${x.title}/>
+          <${Cover} art=${x.art} big=${x.kind === "musicAlbum" ? cover("album", x.id, x.title) : ""} name=${x.title}/>
           <div class="t">${x.title || "Unknown"}</div><div class="s">${x.artist || `${x.count} items`}</div></a>`)}</div>`
       : html`<div class="rows cols">${c.map(x => html`<a class="row" key=${x.id} href=${open(x)} onClick=${() => name(x.id, x.title)}>
           <div class="main"><div>${x.title || "Unknown"}</div></div><div class="d">${x.count}</div></a>`)}</div>` : ""}
@@ -395,32 +406,57 @@ function More({what, left}) {
 
 // ------------------------------------------------------------------ player ---
 
-// where the sound comes from and whether it leaves unchanged
-function Chain({s, p}) {
-  const o = s?.output || {}, tx = o.tx, m = s?.monitor || {}, out = [];
-  const k = t => html`<span class="k">${t}</span>`, ok = t => html`<span class="ok">${t}</span>`, bad = t => html`<span class="bad">${t}</span>`;
-  if (p.radio && tx) out.push(html`${k("Stream")} ${p.radio.codec} ${khz(p.radio.rate)} → ${k("Out")} ${khz(tx.rate)} ${
-      tx.rate === p.radio.rate ? ok("✓ native rate" + (p.radio.codec === "FLAC" ? ", lossless" : "")) : bad("resampled")}`);
-  else if (o.bypass) out.push(html`${k("Output")} USB S/PDIF bypass ${ok("bit-perfect")}`);
+// Is the sound what it should be? One line; the measurements behind it open
+// with a click.
+function sound(s, p) {
+  const o = s?.output || {}, tx = o.tx, m = s?.monitor || {}, rows = [];
+  const add = (k, v, cls) => { if (v) rows.push([k, v, cls]); };
+  let verdict = null;                   // [text, "ok" | "bad" | "k"]
+  if (!tx && !o.bypass) return null;
+  if (p.radio) {
+    add("Stream", join(" · ", quality(p.radio), khz(p.radio.rate)));
+    verdict = tx.rate !== p.radio.rate ? ["Resampled", "bad"] : p.radio.codec === "FLAC" ? ["✓ Lossless", "ok"] : null;
+  } else if (o.bypass) { add("Source", "USB, straight to the output"); verdict = ["✓ Bit-perfect", "ok"]; }
   else if (p.spotify) {
-    const q = p.spotify.quality || {}, v = (p.spotify.check || {}).verdict;
-    out.push(html`${k("Spotify")} ${q.tier === "lossless" ? `lossless ${q.bits || 16}-bit ${khz(q.rate || 44100)}` : q.tier || ""}${
-      tx ? html` → ${k("Out")} ${khz(tx.rate)}` : ""} ${v === "clean" ? ok("✓ bit-perfect") : v === "altered" ? bad("✗ altered") : v === "partly" ? html`${ok("✓ bit-perfect now")} ${k(`(${Math.max(1, Math.round((p.spotify.check.changed || 0) / 88200))} s of it were mixed: crossfade?)`)}` : v === "checking" ? k("checking…") : ""}`);
-  } else if (p.on && p.track && o.source === "upnp" && tx) out.push(html`${k("Track")} ${khz(p.track.rate)} → ${k("Out")} ${khz(tx.rate)} ${
-      tx.rate === p.track.rate ? ok("✓ native rate") : bad("resampled")}`);
-  else if (o.source && tx) out.push(html`${k("Output")} ${{airplay: "AirPlay", spdif: "USB", h1: "USB", bt: "Bluetooth", upnp: "UPnP"}[o.source] || o.source} · ${khz(tx.rate)}`);
-  // spdifmon: what the S/PDIF output really carries, and the verdict
-  if (m.locked && (p.on || o.source)) {
-    const v = m.track || {}, mine = o.source === "upnp" && p.track && v.title === p.title;
-    out.push(html`${out.length ? " · " : ""}${k("Wire")} ${m.rate ? m.rate.toFixed(2) + " Hz" : "?"}${m.dop ? " · DoP" : m.bits ? ` · ${m.bits}-bit` : ""} ${
-      // the channel status tells the DAC another rate than it gets
-      m.announced_ok === false && m.announced?.rate ? bad(`announced as ${khz(m.announced.rate)} `) : ""}${
-      !mine ? "" : v.state === "verified" ? ok("✓ bit-perfect, verified against the file")
-      : v.state === "mismatch" ? bad("✗ not bit-perfect")
-      : ["waiting", "hashing", "playing"].includes(v.state)
-        ? k("checking…" + (m.last?.state === "verified" ? " (last track ✓ bit-perfect)" : "")) : ""}`);
+    const q = p.spotify.quality || {}, c = p.spotify.check || {}, n = Math.max(1, Math.round((c.changed || 0) / 88200));
+    add("Source", q.tier === "lossless" ? `Spotify lossless, ${khz(q.rate || 44100)} / ${q.bits || 16}-bit` : join(" ", "Spotify", q.tier));
+    if (c.verdict === "partly") add("Mixed", `${n} s of this song, as with Spotify's crossfade`);
+    verdict = {clean: ["✓ Bit-perfect", "ok"], partly: ["✓ Bit-perfect now", "ok"], altered: ["✗ Altered by Spotify", "bad"], checking: ["Checking…", "k"]}[c.verdict];
+  } else if (p.airplay) add("Source", "AirPlay, 44.1 kHz / 16-bit");
+  else if (p.track && o.source === "upnp") {
+    const v = m.track?.title === p.title ? m.track : {}, src = v.source || {};
+    add("File", join(" · ", (src.format || "").toUpperCase(), khz(p.track.rate)) + (src.bits ? ` / ${src.bits}-bit` : ""));
+    if (tx.rate !== p.track.rate) verdict = ["Resampled", "bad"];
+    else if (v.state === "verified") { verdict = ["✓ Bit-perfect", "ok"]; add("Checked", "every sample, against the file"); }
+    else if (v.state === "mismatch") { verdict = ["✗ Not bit-perfect", "bad"]; add("Checked", "differs from the file", "bad"); }
+    else if (["waiting", "hashing", "playing"].includes(v.state)) {
+      verdict = m.last?.state === "verified" ? ["✓ Bit-perfect so far", "ok"] : ["Checking…", "k"];
+      add("Checked", "this track at its end" + (m.last?.state === "verified" ? "; the last one was bit-perfect" : ""));
+    } else verdict = ["✓ Native rate", "ok"];
+  } else if (!o.source) return null;
+  else add("Source", {spdif: "USB", h1: "USB", bt: "Bluetooth"}[o.source] || o.source);
+  // spdifmon: what the S/PDIF output really carries
+  if (tx) add("Output", khz(tx.rate));
+  if (m.locked) {
+    add("Measured", (m.rate ? m.rate.toFixed(2) + " Hz" : "?") + (m.dop ? ", DoP" : m.bits ? `, ${m.bits}-bit` : ""));
+    // the channel status tells the DAC another rate than it gets
+    if (m.announced_ok === false && m.announced?.rate) { add("Announced", khz(m.announced.rate) + ": wrong", "bad"); verdict = ["✗ Wrong rate announced", "bad"]; }
   }
-  return html`<div class="chain">${out}</div>`;
+  const rate = khz(tx?.rate || m.nominal), bits = m.dop ? "DSD" : p.spotify?.quality?.bits || (m.track?.title === p.title && m.track?.source?.bits) || m.bits;
+  return {verdict, facts: rate && rate + (bits === "DSD" ? " / DSD" : bits ? ` / ${bits}-bit` : ""), rows};
+}
+
+function Sound({s, p}) {
+  const [open, setOpen] = useState(false), box = useRef(), q = sound(s, p);
+  useEffect(() => { if (!open) return;
+    const f = e => { if (e.key === "Escape" || (e.type === "pointerdown" && !box.current?.contains(e.target))) setOpen(false); };
+    addEventListener("pointerdown", f); addEventListener("keydown", f);
+    return () => { removeEventListener("pointerdown", f); removeEventListener("keydown", f); }; }, [open]);
+  if (!q || !p.on) return html`<div class="sound"></div>`;
+  return html`<div class="sound" ref=${box}>
+    <button aria-expanded=${open} title="How this is measured" onClick=${() => setOpen(!open)}>
+      ${q.verdict ? html`<span class=${q.verdict[1]}>${q.verdict[0]}</span>` : ""}<span class="k">${q.facts}</span></button>
+    ${open ? html`<dl>${q.rows.map(([k, v, cls]) => html`<dt key=${k}>${k}</dt><dd class=${cls || ""}>${v}</dd>`)}</dl>` : ""}</div>`;
 }
 
 const control = action => async () => {
@@ -439,9 +475,9 @@ async function seek(p, time) {
 // the time line; for tracks of the library also a place to jump from
 function Time({p}) {
   const [, tick] = useState(0), can = !!p.track && p.duration > 0;
-  useEffect(() => { if (p.state !== "PLAYING" || p.radio || p.airplay) return;
+  useEffect(() => { if (p.state !== "PLAYING" || p.radio) return;
     const t = setInterval(() => { if (!document.hidden) tick(n => n + 1); }, 500); return () => clearInterval(t); }, [p.state, p.title]);
-  if (p.airplay || !p.on) return html`<div class="time"></div>`;
+  if (!p.on || (p.airplay && !p.duration)) return html`<div class="time"></div>`;
   if (p.radio) return html`<div class="time"><span class="live">LIVE</span><span class="q">${quality(p.radio)}</span></div>`;
   const now = elapsed(p), part = p.duration ? 100 * now / p.duration : 0;
   return html`<div class="time"><span>${mmss(now) || "0:00"}</span>
@@ -454,14 +490,15 @@ function Time({p}) {
 }
 
 function Controls({s, p}) {
+  const far = p.airplay && !p.airplay.remote;   // the sender didn't say how to reach it
   const go = p.state === "PLAYING", b = (cls, t, d, f, off) =>
-    html`<button class=${cls} title=${off ? "Use your phone for AirPlay" : t} aria-label=${t} disabled=${off} onClick=${f}><${Icon} d=${d}/></button>`;
+    html`<button key=${t} class=${cls} title=${off ? "Use your phone for AirPlay" : t} aria-label=${t} disabled=${off} onClick=${f}><${Icon} d=${d}/></button>`;
   return html`<div class="ctl">
     ${b("star" + (s?.starred ? " on" : ""), s?.starred ? "Starred" : "Star this song", I.star, star)}
-    ${b("prev", "Previous", I.prev, control("prev"), p.airplay)}
-    ${b("main", go ? "Pause" : "Play", go ? I.pause : I.play, control(go ? "pause" : "resume"), p.airplay)}
-    ${b("next", "Next", I.next, control("next"), p.airplay)}
-    ${b("stop", "Stop", I.stop, control("stop"), p.airplay)}
+    ${b("prev", "Previous", I.prev, control("prev"), far)}
+    ${b("main", go ? "Pause" : "Play", go ? I.pause : I.play, control(go ? "pause" : "resume"), far)}
+    ${b("next", "Next", I.next, control("next"), far)}
+    ${b("stop", "Stop", I.stop, control("stop"), far)}
   </div>`;
 }
 
@@ -470,11 +507,11 @@ function Player() {
   const s = status.use(), p = playing(s);
   return html`<div class="np ${p.on ? "" : "idle"}">
     <button class="what" title="Now playing" onClick=${openNow}>
-      <${Cover} art=${p.art} name=${p.on ? p.album || p.title : ""}/>
+      <${Cover} art=${p.art} big=${p.big} name=${p.on ? p.album || p.title : ""}/>
       <span class="info"><span class="t">${p.on ? p.title : "Nothing playing"}</span>
         <span class="s">${join(" · ", p.artist, p.album)}</span></span></button>
     <div class="mid"><${Controls} s=${s} p=${p}/><${Time} p=${p}/></div>
-    <${Chain} s=${s} p=${p}/></div>`;
+    <${Sound} s=${s} p=${p}/></div>`;
 }
 
 function Now() {
@@ -482,10 +519,10 @@ function Now() {
   useEffect(() => { ask("queue", getQueue); }, [p.title]);
   useScroll(true);
   const art = p.spotify?.art_large || p.art;
-  return html`<button class="back" onClick=${openNow}>← Back</button><div class="now">
-    <section class="big"><${Cover} art=${art} name=${p.on ? p.album || p.title : "♪"}/>
+  return html`${art || p.big ? html`<div class="tint" key="tint" style=${bg(p.big, art)}></div>` : ""}<button class="back" onClick=${openNow}>← Back</button><div class="now">
+    <section class="big"><${Cover} art=${art} big=${p.big} name=${p.on ? p.album || p.title : "♪"}/>
       <h2>${p.on ? p.title : "Nothing playing"}</h2><div class="by">${join(" · ", p.artist, p.album)}</div>
-      <${Time} p=${p}/><${Controls} s=${s} p=${p}/><${Chain} s=${s} p=${p}/></section>
+      <${Time} p=${p}/><${Controls} s=${s} p=${p}/><${Sound} s=${s} p=${p}/></section>
     ${q?.items?.length > 1 && p.track ? html`<section class="queue"><div class="rgroup">Playing ${q.pos + 1} of ${q.length}</div>
       <div class="rows">${q.items.map(x => html`<div key=${x.pos} role="button" tabindex="0" class="row ${x.pos === q.pos ? "playing" : x.pos < q.pos ? "past" : ""}"
           onClick=${() => play("q" + x.pos, {queue: x.pos, title: x.title})}

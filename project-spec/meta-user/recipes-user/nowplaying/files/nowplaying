@@ -40,6 +40,7 @@ import math
 import os
 import re
 import select
+import socket
 import struct
 import sys
 import threading
@@ -182,6 +183,7 @@ def wrap(draw, text, fnt, width, lines):
 
 # what the screen shows, for audiolib's star
 NP_JSON, NP_ART = "/run/nowplaying.json", "/run/nowplaying-art"
+NP_SOCK = "/run/nowplaying.sock"        # AirPlay remote control for audiolib
 
 FBIOGET_VSCREENINFO, FBIOPUT_VSCREENINFO = 0x4600, 0x4601
 FB_ACTIVATE_FORCE = 0x80          # fb_var_screeninfo.activate (field 21)
@@ -634,6 +636,37 @@ class AirPlayMeta(threading.Thread):
             else:
                 return
             self.version += 1
+
+
+class Remote(threading.Thread):
+    """Lets audiolib's page control the AirPlay sender, which only this
+    program can: one word (play, next, prev) a connection, answered ok or no."""
+
+    def __init__(self, air, path=NP_SOCK):
+        super().__init__(daemon=True)
+        self.air, self.path = air, path
+
+    def run(self):
+        try:
+            if os.path.exists(self.path):
+                os.unlink(self.path)
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.bind(self.path)
+            os.chmod(self.path, 0o600)
+            s.listen(4)
+        except OSError as e:
+            log.warning("%s: %s", self.path, e)
+            return
+        while True:
+            c, _ = s.accept()
+            with c:
+                try:
+                    c.settimeout(2)
+                    word = c.recv(16).decode("ascii", "replace").strip()
+                    log.info("page: %s -> AirPlay sender", word)
+                    c.sendall(b"ok" if self.air.control(word) else b"no")
+                except OSError as e:
+                    log.debug("remote: %s", e)
 
 
 class Art(threading.Thread):
@@ -1237,6 +1270,7 @@ class App:
         self.light = Backlight(d.getfloat("fade", 0.8)) if isinstance(out, Framebuffer) else None
         self.busy_at, self.blanked, self.dimmed = time.monotonic(), False, None
         self.last_view, self.pub_sig, self.pub_at, self.pub_art = None, None, 0.0, None
+        self.last_air = {}          # the last AirPlay song
         self.last_mode = None       # the last source shown playing
         self.out_png = isinstance(out, PngOut)
 
@@ -1293,11 +1327,19 @@ class App:
         now = time.time()
         d = {k: v.get(k) for k in ("mode", "title", "artist", "album", "chip")}
         a = self.air.snapshot() if self.air and v.get("mode") == "airplay" else None
+        if a:
+            self.last_air = {k: d[k] for k in ("title", "artist", "album")}
+            d.update(playing=bool(a["playing"]), remote=a["remote"])
+        elif v.get("mode") == "idle" and self.last_mode == "airplay" and self.air \
+                and self.air.snapshot()["remote"]:
+            d["airplay"] = self.last_air    # paused: it can still be resumed
         sig = (json.dumps(d, sort_keys=True), a and a["version"])
         if not force and sig == self.pub_sig and now - self.pub_at < 4:
             return
         self.pub_sig, self.pub_at = sig, now
         d["t"] = now
+        if a and v.get("duration"):
+            d.update(elapsed=round(v["elapsed"], 1), duration=round(v["duration"], 1))
         if a and a.get("picture"):
             d["art_file"] = True
             if a["version"] != self.pub_art:
@@ -1513,6 +1555,7 @@ def main():
     if os.path.exists(conf["airplay"]["pipe"]) and not a.once:
         air = AirPlayMeta(conf["airplay"]["pipe"])
         air.start()
+        Remote(air).start()
     app = App(conf, out, model, air)
     if not a.png and CTRL_Y is not None:
         Touch(conf["touch"], app.tap).start()

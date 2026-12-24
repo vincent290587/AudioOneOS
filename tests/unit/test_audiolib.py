@@ -337,5 +337,135 @@ class SpotifyVerdictTest(unittest.TestCase):
         self.assertEqual(v, "altered")
 
 
+
+class CoverTest(unittest.TestCase):
+    """Pictures inside music files, served by a real little web server."""
+
+    PIC = b"\xff\xd8front" + bytes(range(256)) * 40
+
+    def cover(self, data):
+        self.files["/f"] = data
+        return A.embedded_cover("http://127.0.0.1:%d/f" % self.srv.server_port)
+
+    def setUp(self):
+        files = self.files = {}
+
+        class H(A.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    self.wfile.write(files[self.path])
+                except OSError:
+                    pass
+        self.srv = A.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    @staticmethod
+    def flac(*blocks):
+        out = b"fLaC"
+        for i, (t, b) in enumerate(blocks):
+            out += bytes([t | (128 if i == len(blocks) - 1 else 0)]) + len(b).to_bytes(3, "big") + b
+        return out + b"\xff\xf8" + b"audio" * 1000
+
+    @staticmethod
+    def picture(kind, data):
+        n = lambda x: x.to_bytes(4, "big")
+        return n(kind) + n(10) + b"image/jpeg" + n(3) + b"abc" + bytes(16) + n(len(data)) + data
+
+    def test_flac(self):
+        info = (0, bytes(34))
+        self.assertEqual(self.cover(self.flac(info, (6, self.picture(4, b"back")), (1, bytes(9000)),
+                                              (6, self.picture(3, self.PIC)))), self.PIC)
+        self.assertEqual(self.cover(self.flac(info, (6, self.picture(4, b"back")))), b"back")
+        self.assertIsNone(self.cover(self.flac(info)))
+        with self.assertRaises(ValueError):
+            self.cover(self.flac(info, (6, self.picture(3, self.PIC)))[:300])
+
+    def test_id3(self):
+        def tag(ver, frames, flags=0):
+            n = len(frames)
+            return b"ID3" + bytes([ver, 0, flags, n >> 21, n >> 14 & 127, n >> 7 & 127, n & 127]) + frames
+        text = b"TIT2" + (6).to_bytes(4, "big") + b"\0\0" + b"\0Title"
+        a = b"\0image/jpeg\0\x03desc\0" + self.PIC
+        self.assertEqual(self.cover(tag(3, text + b"APIC" + len(a).to_bytes(4, "big") + b"\0\0" + a) + b"x" * 99), self.PIC)
+        a = b"\x01image/jpeg\0\x03" + "dé".encode("utf-16") + b"\0\0" + self.PIC
+        n = len(a)
+        size = bytes([n >> 21, n >> 14 & 127, n >> 7 & 127, n & 127])
+        self.assertEqual(self.cover(tag(4, b"APIC" + size + b"\0\0" + a)), self.PIC)
+        a = b"\0JPG\x03\0" + self.PIC
+        self.assertEqual(self.cover(tag(2, b"PIC" + len(a).to_bytes(3, "big") + a)), self.PIC)
+        self.assertIsNone(self.cover(tag(3, text)))
+        self.assertIsNone(self.cover(b"\xff\xfb" + bytes(500)))
+
+    def test_kept_and_not_asked_twice(self):
+        with tempfile.TemporaryDirectory() as d:
+            c, asked = A.Covers(None, d), []
+            c.scale = lambda raw: raw
+            real = A.embedded_cover
+            self.addCleanup(setattr, A, "embedded_cover", real)
+            A.embedded_cover = lambda url: asked.append(url) or (self.PIC if "1" in url else None)
+            one, two = dict(item(1), url="u1"), dict(item(2), url="u2")
+            for _ in range(3):
+                self.assertEqual(c.of_item(one), self.PIC)
+                self.assertIsNone(c.of_item(two))
+            self.assertEqual(asked, ["u1", "u2"])
+
+
+class AirPlayTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for k in ("NOWPLAYING", "NOWPLAYING_ART", "NOWPLAYING_SOCK"):
+            self.addCleanup(setattr, A, k, getattr(A, k))
+            setattr(A, k, os.path.join(self.tmp.name, k))
+
+    def shows(self, **d):
+        with open(A.NOWPLAYING, "w") as f:
+            json.dump(dict({"t": time.time()}, **d), f)
+
+    def test_what_it_plays(self):
+        self.shows(mode="airplay", title="T", playing=True, remote=True, elapsed=10, duration=100)
+        a = A.airplay("airplay")
+        self.assertEqual((a["title"], a["playing"], a["remote"], round(a["position"])), ("T", True, True, 10))
+        self.assertIsNone(A.airplay("upnp"))
+        self.assertIsNone(A.airplay(None))
+        self.shows(mode="airplay", title="T")       # the program of an older slot
+        self.assertFalse(A.airplay("airplay")["remote"])
+        self.shows(mode="idle", airplay={"title": "T"})     # paused: can be resumed
+        a = A.airplay(None)
+        self.assertEqual((a["title"], a["playing"], a["remote"]), ("T", False, True))
+        self.shows(t=time.time() - 60, mode="idle", airplay={"title": "T"})
+        self.assertIsNone(A.airplay(None))
+
+    def test_control_reaches_the_sender_through_nowplaying(self):
+        N = common.load("nowplaying")
+        N.log.disabled = True
+        got = []
+
+        class Air:
+            def control(self, word):
+                got.append(word)
+                return word != "prev"
+        N.Remote(Air(), A.NOWPLAYING_SOCK).start()
+        while not os.path.exists(A.NOWPLAYING_SOCK):
+            time.sleep(0.01)
+        time.sleep(0.05)
+        on, off = {"playing": True}, {"playing": False}
+        self.assertTrue(A.airplay_control(on, "pause"))
+        self.assertTrue(A.airplay_control(off, "pause"))    # already: no toggle
+        self.assertTrue(A.airplay_control(off, "resume"))
+        self.assertTrue(A.airplay_control(on, "next"))
+        self.assertFalse(A.airplay_control(on, "prev"))
+        self.assertFalse(A.airplay_control(on, "seek"))
+        self.assertEqual(got, ["play", "play", "next", "prev"])
+
+
 if __name__ == "__main__":
     unittest.main()

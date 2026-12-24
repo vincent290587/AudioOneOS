@@ -17,6 +17,7 @@ import collections
 import configparser
 import csv
 import html
+import http.client
 import io
 import itertools
 import json
@@ -48,6 +49,9 @@ PAGE = os.environ.get("AUDIOLIB_PAGE", "/usr/share/audiolib/index.html")
 STARS_DIR = os.environ.get("AUDIOLIB_STARS", "/data/audiolib")
 NOWPLAYING = "/run/nowplaying.json"
 NOWPLAYING_ART = "/run/nowplaying-art"
+NOWPLAYING_SOCK = "/run/nowplaying.sock"    # its remote control of an AirPlay sender
+# Covers from the music files, scaled: a cache, so it may be deleted
+COVERS_DIR = os.environ.get("AUDIOLIB_COVERS", "/data/audiolib/covers")
 # Spotify Connect (soloist recipe): Spotify Soloist's WebSocket API through
 # soloist-ctl, and the runtime files of soloist-run and its libpulse shim
 SOLOIST_CTL = "/usr/bin/soloist-ctl"
@@ -472,6 +476,141 @@ class Library:
                 return items
 
 
+# -------------------------------------------------------------- covers ---
+
+def embedded_cover(url):
+    """The picture inside a FLAC or MP3 file, or None. Reads only the start
+    of the file, up to the end of the picture."""
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=10) as r:
+        head = r.read(10)
+        if head[:4] == b"fLaC":
+            buf, left, best = head[4:], 12 << 20, None
+
+            def take(n):
+                nonlocal buf, left
+                while len(buf) < n:
+                    got = r.read(n - len(buf))
+                    if not got:
+                        raise ValueError("file ends in its header")
+                    buf += got
+                out, buf = buf[:n], buf[n:]
+                left -= n
+                if left < 0:
+                    raise ValueError("header too long")
+                return out
+            while True:
+                h = take(4)
+                body = take(int.from_bytes(h[1:4], "big"))
+                if h[0] & 127 == 6:     # PICTURE
+                    kind = int.from_bytes(body[:4], "big")
+                    p = 8 + int.from_bytes(body[4:8], "big")
+                    p += 4 + int.from_bytes(body[p:p + 4], "big") + 16
+                    pic = body[p + 4:p + 4 + int.from_bytes(body[p:p + 4], "big")]
+                    if kind == 3:       # the front cover
+                        return pic
+                    best = best or pic
+                if h[0] & 128:
+                    return best
+        if head[:3] == b"ID3":
+            ver, flags = head[3], head[5]
+            size = sum(b << s for b, s in zip(head[6:10], (21, 14, 7, 0)))
+            tag = r.read(min(size, 12 << 20))
+            if flags & 128 and ver < 4:
+                tag = tag.replace(b"\xff\x00", b"\xff")
+            p, best = 0, None
+            if flags & 64 and ver > 2:  # extended header
+                n = int.from_bytes(tag[:4], "big")
+                p = n + 4 if ver == 3 else n
+            idn, hdr = (3, 6) if ver == 2 else (4, 10)
+            while p + hdr <= len(tag) and tag[p:p + 1].isalnum():
+                fid, sz = tag[p:p + idn], tag[p + idn:p + 2 * idn]
+                n = sum(b << s for b, s in zip(sz, (21, 14, 7, 0))) if ver == 4 \
+                    else int.from_bytes(sz, "big")
+                body = tag[p + hdr:p + hdr + n]
+                p += hdr + n
+                if fid not in (b"APIC", b"PIC"):
+                    continue
+                q = 4 if ver == 2 else body.index(b"\0", 1) + 1
+                kind, q = body[q], q + 1
+                if body[0] in (1, 2):   # UTF-16 description
+                    while body[q:q + 2] not in (b"\0\0", b""):
+                        q += 2
+                    q += 2
+                else:
+                    q = body.index(b"\0", q) + 1
+                if kind == 3:
+                    return body[q:]
+                best = best or body[q:]
+            return best
+    return None
+
+
+class Covers:
+    """The files' own covers, scaled to SIZE and kept: the media server only
+    has thumbnails. One at a time, so it never competes with the player."""
+
+    SIZE, KEEP = 640, 500
+
+    def __init__(self, lib, folder):
+        self.lib, self.folder, self.lock = lib, folder, threading.Lock()
+
+    def of_album(self, cid):
+        """The first track with a picture; most albums have one in all."""
+        items = self.lib.cached(("c", cid)) or self.lib.browse(cid)["items"]
+        for it in (items[:1] + [i for i in items[1:] if i["art"]][:1]):
+            got = self.of_item(it)
+            if got:
+                return got
+        return None
+
+    def of_item(self, it):
+        """JPEG bytes, or None. Filed under the track's names, as the media
+        server gives its ids to other tracks when it scans anew."""
+        key = "\0".join(str(it.get(k)) for k in ("artist", "album", "title", "duration", "rate"))
+        p = os.path.join(self.folder, hashlib.sha1(key.encode()).hexdigest()[:20] + ".jpg")
+        with self.lock:
+            try:
+                with open(p, "rb") as f:
+                    return f.read() or None     # empty: it has none
+            except OSError:
+                pass
+            try:
+                raw = embedded_cover(it["url"])
+            except (OSError, http.client.HTTPException):
+                return None             # server away: ask again another time
+            except (ValueError, IndexError) as e:
+                log.info("cover of %s: %s", it["title"], e)
+                raw = None
+            out = self.scale(raw) if raw else b""
+            try:
+                os.makedirs(self.folder, exist_ok=True)
+                with open(p + ".tmp", "wb") as f:
+                    f.write(out)
+                os.replace(p + ".tmp", p)
+                old = sorted((e.stat().st_mtime, e.path) for e in os.scandir(self.folder))
+                for _, x in old[:-self.KEEP]:
+                    os.unlink(x)
+            except OSError as e:
+                log.debug("cover: %s", e)
+            return out or None
+
+    def scale(self, raw):
+        try:
+            from PIL import Image
+            img = Image.open(io.BytesIO(raw))
+            if img.width * img.height > 40e6:
+                return b""
+            img.draft("RGB", (self.SIZE, self.SIZE))
+            img = img.convert("RGB")
+            img.thumbnail((self.SIZE, self.SIZE), Image.LANCZOS)
+            out = io.BytesIO()
+            img.save(out, "JPEG", quality=88)
+            return out.getvalue()
+        except Exception as e:          # Pillow raises many kinds on bad data
+            log.info("cover: %s", e)
+            return b""
+
+
 # -------------------------------------------------------------- player ---
 
 class Player:
@@ -707,6 +846,8 @@ class Player:
             out["error"] = str(e)
         out["queue"] = {"pos": self.pos, "length": len(self.queue)}
         cur = self.current
+        if cur and cur.get("id") and out.get("track", {}).get("title") == cur["title"]:
+            out["track"]["id"] = cur["id"]
         sid = cur.get("radio") if cur and self.queue else None
         if not sid and out.get("track", {}).get("rate", 1) == 0:
             # a stream we didn't start (another controller, or audiolib
@@ -1633,6 +1774,8 @@ API_DOC = {
         "GET /api/starred/art/<id>": "a starred AirPlay cover (JPEG/PNG)",
         "GET /api/status": "what plays now (UPnP/radio; Spotify in \"spotify\"), "
                            "output and S/PDIF monitor",
+        "GET /api/cover?album=<id>|item=<id>": "the cover inside the music file, "
+                                               "640 pixels at most (404: none)",
         "GET /api/queue": "the tracks around the current one in the play queue",
         "GET /api/system": "board health: uptime, temperature, storage, services",
         "POST /api/star": "star what plays now (body {}); not cross-origin",
@@ -1651,17 +1794,57 @@ def shown():
     return np if time.time() - np.get("t", 0) < 10 and np.get("mode") != "idle" else {}
 
 
-def airplay(np):
-    """What an AirPlay sender plays, as far as the screen knows it."""
-    d = {k: np.get(k) or "" for k in ("title", "artist", "album")} \
-        if np.get("mode") == "airplay" else {"title": "", "artist": "", "album": ""}
-    d["art"] = ""
-    if d["title"] and np.get("art_file"):
+def airplay(source):
+    """What an AirPlay sender plays, as far as the screen knows it, or None.
+    Also when it is paused and nothing played since: it can be resumed."""
+    try:
+        with open(NOWPLAYING) as f:
+            np = json.load(f)
+    except (OSError, ValueError):
+        np = {}
+    now = time.time()
+    if now - np.get("t", 0) > 10:
+        np = {}
+    on = source == "airplay"
+    if on and np.get("mode") != "airplay":
+        np = {}
+    paused = np.get("airplay") if source is None else None
+    if not on and not paused:
+        return None
+    t = paused or np
+    d = {k: t.get(k) or "" for k in ("title", "artist", "album")}
+    d.update(playing=on and np.get("playing", True), art="",
+             remote=bool(paused or np.get("remote")))
+    if on and np.get("duration"):
+        d["duration"] = np["duration"]
+        d["position"] = min(np["duration"], round(
+            np["elapsed"] + (now - np["t"] if d["playing"] else 0), 1))
+    if d["title"] and (paused or np.get("art_file")):
         try:                            # the time: a new address for a new cover
             d["art"] = "/api/airplay/art?v=%d" % (os.stat(NOWPLAYING_ART).st_mtime * 1000)
         except OSError:
             pass
     return d
+
+
+def airplay_control(state, action):
+    """Through nowplaying, which has the sender's remote-control details."""
+    word = {"next": "next", "prev": "prev"}.get(action)
+    if action in ("pause", "stop", "resume"):
+        if state["playing"] == (action == "resume"):
+            return True                 # already so (the sender only toggles)
+        word = "play"
+    if not word:
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.settimeout(5)
+            c.connect(NOWPLAYING_SOCK)
+            c.sendall(word.encode())
+            return c.recv(8) == b"ok"
+    except OSError as e:
+        log.warning("AirPlay %s: %s", action, e)
+        return False
 
 
 def current_song(player):
@@ -1736,13 +1919,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send(self, code, body, ctype="application/json"):
+    def send(self, code, body, ctype="application/json", cache="no-store"):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         if self.command == "GET":
             # other machines' pages and tools may read the API (not change it)
             self.send_header("Access-Control-Allow-Origin", "*")
@@ -1802,6 +1985,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {"error": "no such art"})
                 ctype = "image/png" if b[:4] == b"\x89PNG" else "image/jpeg"
                 return self.send(200, b, ctype)
+            if u.path == "/api/cover":
+                # ?album=<container> or ?item=<track>, &n=<its name>: only to
+                # make the address differ when an id is given to another one
+                it = None if "album" in q else lib.item(q.get("item", ""))
+                b = self.server.covers.of_album(q["album"]) if "album" in q else \
+                    self.server.covers.of_item(it) if it else None
+                if not b:
+                    return self.send(404, {"error": "no cover in the file"}, cache="max-age=3600")
+                return self.send(200, b, "image/jpeg", "max-age=604800")
             if u.path == "/api/queue":
                 return self.send(200, player.upcoming())
             if u.path == "/api/airplay/art":
@@ -1821,8 +2013,9 @@ class Handler(BaseHTTPRequestHandler):
                 st["server"] = lib.name
                 st["spotify"] = player.spotify.status()
                 np = shown()
-                if st["output"].get("source") == "airplay":
-                    st["airplay"] = airplay(np)
+                air = airplay(st["output"].get("source"))
+                if air:
+                    st["airplay"] = air
                 st["attention"] = bool((caretaker() or {}).get("attention"))
                 cur = np or st.get("radio", {}).get("now") or st.get("track") or {}
                 if st["output"].get("source") == "spotify":
@@ -1928,6 +2121,11 @@ class Handler(BaseHTTPRequestHandler):
                 # Spotify taking over would have stopped it
                 sp = player.spotify
                 src = output_status().get("source")
+                air = airplay(src) if body.get("target") is None else None
+                if air:
+                    ok = airplay_control(air, a)
+                    return self.send(200 if ok else 502, {"ok": ok} if ok else
+                                     {"error": "the AirPlay sender doesn't answer"})
                 spst = sp.status() if src is None else {}
                 if body.get("target") == "spotify" or src == "spotify" or (
                         src is None and body.get("target") is None and
@@ -1991,6 +2189,7 @@ def main():
     global SPOTIFY
     SPOTIFY = srv.player.spotify
     srv.stars = Stars(STARS_DIR)
+    srv.covers = Covers(srv.lib, COVERS_DIR)
     srv.link = SpotifyLink(srv.stars)
     srv.link.start()
     global LINK
