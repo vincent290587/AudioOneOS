@@ -235,6 +235,37 @@ class ApiTest(unittest.TestCase):
         self.req("POST", "/api/control", {"action": "resume"})
         self.assertEqual(asked, ["resume"])
 
+    def test_play_starts_the_waiting_queue_before_a_paused_airplay_or_spotify(self):
+        p, asked = self.srv.player, []
+        for k in ("airplay", "airplay_control", "output_status"):
+            self.addCleanup(setattr, A, k, getattr(A, k))
+        A.airplay = lambda src: {"playing": False, "title": "T", "remote": True}
+        A.airplay_control = lambda s, a: asked.append(a) or True
+        A.output_status = lambda: {"source": None}
+        p.spotify = A.Spotify()
+        p.spotify.status = lambda: {"active": True, "status": "paused"}
+        p.spotify.control = lambda a: asked.append("spotify") or True
+        p.queue = [p._entry(item(1)), p._entry(item(2))]
+        st = json.loads(self.req("GET", "/api/status")[1])
+        self.assertEqual((st["queue"]["first"], "airplay" in st), (True, False))
+        self.req("POST", "/api/control", {"action": "pause"})
+        self.req("POST", "/api/control", {"action": "resume"})
+        self.assertEqual((p.uri, asked), (item(1)["url"], []))
+        p.interrupted, p.held, p.held_at = True, "airplay", time.monotonic()
+        self.assertIn("airplay", json.loads(self.req("GET", "/api/status")[1]))
+        self.req("POST", "/api/control", {"action": "resume"})
+        self.assertEqual(asked, ["resume"])
+
+    def test_undo_is_offered_and_taken(self):
+        p = self.srv.player
+        p.spotify = A.Spotify()
+        p.play([item(5), item(6)], 0)
+        r = json.loads(self.req("POST", "/api/queue", {"clear": True})[1])
+        self.assertEqual(self.req("POST", "/api/queue", {"undo": r["undo"]})[0].status, 200)
+        self.assertEqual(len(p.queue), 2)
+        self.assertEqual(self.req("POST", "/api/queue", {"undo": r["undo"]})[0].status, 409)
+        self.assertNotIn("undo", json.loads(self.req("POST", "/api/queue", {"remove": p.queue[1]["qid"]})[1]))
+
     def test_the_page_is_kept_but_checked(self):
         """An update of the box must show at once, yet nothing is sent twice."""
         self.srv.page = common.path("audiolib", "index.html")
@@ -361,6 +392,109 @@ class QueueTest(unittest.TestCase):
         self.assertFalse(p.edit(remove=12345))
         p.edit(clear=True)
         self.assertEqual((self.names(), p.pos), (self.titles(2), 0))
+
+    def test_undo_of_a_replaced_queue(self):
+        p, sought = self.p, []
+        p.play([item(1), item(2), item(3)], 1)
+        ids = [x["qid"] for x in p.queue]
+        real = p.avt
+        # what gmrender told on the box: the old song's time at first
+        told = ["0:01:15", "0:00:02", "0:00:02", "0:00:00", "0:00:00", "0:00:01"]
+        p.avt = lambda a, args=(): (f"<RelTime>{told.pop(0)}</RelTime>" if a == "GetPositionInfo"
+                                    else real(a, args))
+        p._output = lambda: None
+        p.seek = sought.append
+        p.started_at -= 60
+        p.play([item(7), item(8)], 0)
+        uid = p.undo["id"]
+        self.assertFalse(p.undo_change(uid + 1))
+        self.assertTrue(p.undo_change(uid))
+        for _ in range(100):
+            if sought:
+                break
+            time.sleep(0.02)
+        self.assertEqual(([x["qid"] for x in p.queue], p.pos, p.uri, sought),
+                         (ids, 1, item(2)["url"], [75]))
+        self.assertEqual(told, [])
+        self.assertFalse(p.undo_change(uid))            # once
+
+    def test_no_undo_where_nothing_is_lost(self):
+        p = self.p
+        p.play([item(1), item(2)], 0)
+        self.assertIsNone(p.undo)
+        p.started_at -= 60
+        p.play([item(1), item(2)], 1)                   # another song of the album
+        self.assertIsNone(p.undo)
+        p.edit(clear=True)                              # the last song: nothing after it
+        self.assertIsNone(p.undo)
+
+    def test_undo_too_late(self):
+        self.p.play([item(1), item(2)], 0)
+        self.p.edit(clear=True)
+        self.p.undo["at"] -= self.p.UNDO_S + 1
+        self.assertFalse(self.p.undo_change(self.p.undo["id"]))
+
+    def test_undo_of_clear_plays_on(self):
+        p = self.p
+        p.play([item(i) for i in range(5)], 2)
+        p.edit(clear=True)
+        p.add([item(9)])
+        self.assertTrue(p.undo_change(p.undo["id"]))
+        self.assertEqual((self.names(), p.pos, len(p.started)), (self.titles(0, 1, 2, 9, 3, 4), 2, 1))
+
+    def test_undo_of_clear_after_the_song_ended(self):
+        p = self.p
+        p.play([item(1), item(2), item(3)], 0)
+        p.watch()
+        p.edit(clear=True)
+        p.state = "STOPPED"
+        p.watch(2)
+        self.assertEqual(p.queue, [])
+        p.undo_change(p.undo["id"])
+        p.watch(3)
+        self.assertEqual((len(p.started), p.waits()), (1, True))
+        p.resume()
+        self.assertEqual(p.uri, item(2)["url"])
+
+    def test_undo_of_stop_and_of_a_waiting_queue_stays_quiet(self):
+        p = self.p
+        p.play([item(1), item(2)], 0)
+        p.stop()
+        p.undo_change(p.undo["id"])
+        p.watch(3)
+        self.assertEqual((p.state, len(p.started), p.waits()), ("STOPPED", 1, True))
+        p.play([item(7)], 0)                            # replaces what waits
+        p.undo_change(p.undo["id"])
+        p.watch(3)
+        self.assertEqual((p.state, p.waits(), self.names()), ("STOPPED", True, self.titles(1, 2)))
+
+    def test_undo_while_airplay_took_over_does_not_interrupt_it(self):
+        p = self.p
+        p.play([item(1), item(2)], 0)
+        p.play([item(7), item(8)], 0)
+        self.source = "airplay"
+        n = len(p.started)
+        p.undo_change(p.undo["id"])
+        self.assertEqual((len(p.started), p.waits(), self.names()), (n, True, self.titles(1, 2)))
+
+    def test_who_goes_first_when_play_is_pressed(self):
+        p, air, on = self.p, {"playing": False}, {"active": True, "status": "paused"}
+        first = lambda s=None, a=air, sp=on: A.next_up(p, s, a, sp)
+        self.assertFalse(first())                       # no queue
+        p.queue = [p._entry(item(1))]
+        self.assertTrue(first())                        # paused on the phone
+        self.assertFalse(first("airplay"))
+        self.assertFalse(first(sp={"status": "playing"}))
+        p.held, p.held_at = "airplay", time.monotonic()
+        self.assertFalse(first())                       # paused on the page
+        self.assertTrue(first(a=None))                  # the phone is gone
+        first("airplay", {"playing": True})             # the last moments of the pause
+        self.assertFalse(first())
+        p.held_at -= 10
+        first("airplay", {"playing": True})             # it played again
+        self.assertTrue(first())
+        p.held, p.held_at = "spotify", time.monotonic()
+        self.assertFalse(first(a=None))
 
     def test_tracks_after_a_radio(self):
         self.p.play_radio("fip")

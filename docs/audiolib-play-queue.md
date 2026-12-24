@@ -184,3 +184,18 @@ UPnP controller plays, the queue waits (`pos` -1) until Play is pressed.
 When another source takes over, audiohub first writes who plays now and then
 stops gmrender: audiolib sees it isn't the end of a track and keeps the queue
 at that track (`interrupted`).
+
+### Undo, and who goes first
+
+Replacing the queue (a click on another album or a station), Clear and Stop
+keep the old queue for 60 s; the answer carries `undo`, a number that
+`POST /api/queue {"undo": n}` takes back. Replaced: the old song goes on
+where it was. Cleared: what plays now plays on. Stopped: the queue is back
+but stays quiet until Play. gmrender loses a jump asked for before the new
+sound has begun, and for 0.6 s still tells the time of the track before:
+`_seek_soon` waits for the output to start anew.
+
+When nothing has the output, Play starts a waiting queue before it resumes
+a paused iPhone or Spotify (`queue.first` in the status). Exception: that
+one was paused on the page (`held`), so Play undoes the pause. The button on
+the box (K1) is unchanged: it resumes what it paused.

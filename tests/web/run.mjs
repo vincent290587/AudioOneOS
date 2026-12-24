@@ -46,7 +46,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST") {
     let b = ""; for await (const c of req) b += c;
     box.posts.push([u.pathname, JSON.parse(b)]);
-    return send(box.fail[u.pathname] ? 502 : 200, "application/json", JSON.stringify(box.fail[u.pathname] ? {error: "made-up fault"} : {ok: true, added: true}));
+    return send(box.fail[u.pathname] ? 502 : 200, "application/json", JSON.stringify(box.fail[u.pathname] ? {error: "made-up fault"} : {ok: true, added: true, ...box.reply}));
   }
   const file = {"/": "index.html", "/app.js": "app.js", "/preact.js": "preact.js"}[u.pathname];
   if (file) return send(200, file.endsWith("js") ? "text/javascript" : "text/html", fs.readFileSync(path.join(FILES, file)));
@@ -241,6 +241,18 @@ const tests = {
     const end = await at(5); await drag(2, 5); await mouse("mouseReleased", end); await sleep(150); equal(box.posts.pop(), ["/api/queue", {move: 22, before: null}], "down to the end");
     await js("document.querySelectorAll('.queue .x')[1].click()"); await sleep(100); equal(box.posts.pop(), ["/api/queue", {remove: 23}], "removed");
     await js("document.querySelector('.qhead .btn').click()"); await sleep(100); equal(box.posts, [["/api/queue", {clear: true}]], "cleared, and nothing played");
+  },
+  async "undo: offered when a queue is lost, takes it back, once"() {
+    box.status = song("T1"); box.reply = {undo: 77}; await open("#/browse/1$7/1$7$3"); await page("tracks");
+    await js("document.querySelectorAll('.row')[2].click()"); await until("the offer", "document.querySelector('.toast button')?.textContent === 'Undo'");
+    box.reply = {}; await js("document.querySelector('.toast button').click()"); await sleep(150);
+    equal(box.posts.at(-1), ["/api/queue", {undo: 77}], "request"); equal(await js("!!document.querySelector('.toast')"), false, "offer still there");
+    await js("document.querySelector('.ctl .stop').click()"); await sleep(150); equal(await js("!!document.querySelector('.toast')"), false, "offer without a loss");
+  },
+  async "a waiting queue shows before a paused Spotify"() {
+    const spotify = {active: true, status: "paused", title: "Spotify song", artist: "S"}, queue = {pos: 0, length: 3, rev: 1, waiting: "Mine"};
+    box.status = song("old", "STOPPED", {output: {source: null}, spotify, queue}); await open("#/radio"); await until("Spotify", "document.querySelector('.np .t').textContent === 'Spotify song'");
+    box.status = song("old", "STOPPED", {output: {source: null}, spotify, queue: {...queue, first: true}}); await until("the queue", "document.querySelector('.np .t').textContent === 'Mine'");
   },
   async "a queue that waits says so, and changes made elsewhere show"() {
     box.status = song("old", "STOPPED", {output: {source: null}, queue: {pos: -1, length: 1, rev: 1, waiting: "First"}}); box.queue = {pos: -1, length: 1, rev: 1, items: [{id: "a", qid: 1, title: "First", pos: 0, duration: ""}]};

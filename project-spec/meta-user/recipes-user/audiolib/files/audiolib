@@ -654,6 +654,10 @@ class Player:
         self.lock = threading.Lock()
         self.last_state = None
         self.interrupted = False        # stopped because another source took over
+        self.undo = None                # the queue before it was replaced or emptied
+        # AirPlay or Spotify paused on the page: Play resumes it, before a
+        # queue that waits
+        self.held, self.held_at = None, 0.0
         # impatient clicks: each play request takes a ticket before its
         # (possibly slow) container fetch; only the newest one plays, and
         # the same track asked again within REPEAT_S isn't restarted
@@ -714,7 +718,7 @@ class Player:
         self.avt("Play", [("Speed", 1)])
         self.current = item
         self.started_at = time.monotonic()
-        self.last_state, self.interrupted = "PLAYING", False
+        self.last_state, self.interrupted, self.held = "PLAYING", False, None
         log.info("play %s - %s (%s Hz)", item["artist"], item["title"],
                  item["rate"])
         threading.Thread(target=self._time_start, args=(item, t0, before), daemon=True).start()
@@ -733,9 +737,82 @@ class Player:
                 if len(items) > len(self.queue):
                     self._set_queue(items, index)
                 return False
+            if [x["url"] for x in items] != [x["url"] for x in self.queue]:
+                self._remember("replaced")
             self._set_queue(items, index)
             self._start(self.queue[index])
             return True
+
+    UNDO_S = 60
+
+    def _remember(self, what):
+        """Keep the queue for undo(), if there's something to lose."""
+        if len(self.queue) < 2:
+            return
+        u = {"id": next(self.qids), "what": what, "queue": self.queue, "pos": self.pos,
+             "at": time.monotonic(), "time": 0,
+             "playing": what == "replaced" and self.pos >= 0
+             and not self.interrupted and self.last_state == "PLAYING"}
+        if u["playing"] and not self.queue[self.pos].get("radio"):
+            try:
+                t = field(self.avt("GetPositionInfo"), "RelTime").split(":")
+                u["time"] = sum(float(x) * 60 ** i for i, x in enumerate(reversed(t)))
+            except (OSError, ValueError):
+                pass
+        self.undo = u
+
+    def undo_change(self, uid):
+        """Bring back the queue as it was: replaced, the song that played
+        goes on where it was; emptied, what plays now plays on."""
+        with self.lock:
+            u = self.undo
+            if not u or u["id"] != uid or time.monotonic() - u["at"] > self.UNDO_S:
+                return False
+            self.undo, self.newest = None, next(self.tickets)
+            old, pos, now = u["queue"], u["pos"], self.queue
+            seek = 0
+            if u["what"] == "cleared":
+                if pos < 0 and self.pos < 0:
+                    self.queue = old + now          # it waited, and still does
+                elif now:
+                    self.queue, self.pos = old[:max(0, pos)] + now + old[pos + 1:], \
+                        max(0, pos) + self.pos
+                else:                               # the song ended meanwhile
+                    self.queue, self.pos = old, pos + 1
+                    self.current, self.last_state, self.interrupted = None, None, True
+            else:
+                self.queue, self.pos = old, pos
+                if u["playing"] and not self._others_play():
+                    before = self._output()
+                    self._start(old[pos])
+                    seek = u["time"]
+                else:                               # wait for Play
+                    if u["what"] == "replaced" and not self._others_play():
+                        self.avt("Stop")
+                    self.current, self.last_state, self.interrupted = None, None, pos >= 0
+            self.rev += 1
+        if seek > 3:
+            threading.Thread(target=self._seek_soon, args=(seek, self.current, before), daemon=True).start()
+        return True
+
+    def _seek_soon(self, seconds, item, before):
+        """gmrender loses a jump asked for before the new sound has begun,
+        and for 0.6 s it still tells the time of the track before: wait for
+        the output to start anew (or the time to start from 0)."""
+        end, zero = time.monotonic() + 8, False
+        while self.current is item and time.monotonic() < end:
+            try:
+                t = field(self.avt("GetPositionInfo"), "RelTime")
+                if self._output() not in (None, before) or (zero and t != "0:00:00"):
+                    return self.seek(seconds)
+                zero = zero or t == "0:00:00"
+            except OSError:
+                pass
+            time.sleep(0.1)
+
+    def waits(self):
+        """There is a queue, and it waits for Play."""
+        return bool(self.queue) and (self.pos < 0 or self.interrupted)
 
     def _entry(self, it):
         return dict(it, qid=next(self.qids))
@@ -783,6 +860,8 @@ class Player:
             cur = self.queue[self.pos] if self.pos >= 0 else None
             q = list(self.queue)
             if clear:
+                if q[self.pos + 1:]:
+                    self._remember("cleared")
                 q = [cur] if cur else []
             else:
                 i = self._find(remove if remove is not None else move)
@@ -821,6 +900,7 @@ class Player:
 
     def play_radio(self, sid):
         with self.lock:
+            self._remember("replaced")
             self._set_queue([self.radio.item(sid)], 0)
             self._start(self.queue[0])
 
@@ -882,6 +962,7 @@ class Player:
 
     def stop(self):
         with self.lock:
+            self._remember("stopped")
             self.queue, self.pos, self.current = [], -1, None
             self.rev += 1
             self.avt("Stop")
@@ -1887,7 +1968,7 @@ API_DOC = {
         "GET /api/system": "board health: uptime, temperature, storage, services",
         "POST /api/queue": "body {\"add\": {\"item\"|\"container\"|\"search\": ...}, "
                            "\"soon\": true: after the current track}, or {\"remove\": qid}, "
-                           "{\"move\": qid, \"before\": qid}, {\"clear\": true}; not cross-origin",
+                           "{\"move\": qid, \"before\": qid}, {\"clear\": true}, {\"undo\": the number an answer gave}; not cross-origin",
         "POST /api/star": "star what plays now (body {}); not cross-origin",
         "POST /api/unstar": "body {\"id\": ...}: remove an entry; not cross-origin",
     },
@@ -1935,6 +2016,20 @@ def airplay(source):
         except OSError:
             pass
     return d
+
+
+def next_up(player, source, air, spotify):
+    """Nothing has the output: does Play start the queue that waits (True),
+    or resume a paused AirPlay sender or Spotify? The queue goes first,
+    unless that one was paused on the page: then Play undoes the pause."""
+    if player.held and time.monotonic() - player.held_at > 5 and (
+            (source == "airplay" and air and air["playing"]) or
+            (source == "spotify" and spotify.get("status") == "playing")):
+        player.held = None              # it plays again: that pause is over
+    if source is not None or not player.waits() or spotify.get("status") == "playing":
+        return False
+    return not ((player.held == "airplay" and air) or
+                (player.held == "spotify" and spotify.get("active")))
 
 
 def airplay_control(state, action):
@@ -2124,6 +2219,8 @@ class Handler(BaseHTTPRequestHandler):
                 st["spotify"] = player.spotify.status()
                 np = shown()
                 air = airplay(st["output"].get("source"))
+                if next_up(player, st["output"].get("source"), air, st["spotify"]):
+                    st["queue"]["first"], air = True, None
                 if air:
                     st["airplay"] = air
                 st["attention"] = bool((caretaker() or {}).get("attention"))
@@ -2147,12 +2244,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": "bad json"})
         lib, player = self.server.lib, self.server.player
         try:
+            before = player.undo
+
+            def undoable(r):
+                """Tell the page if this request took a queue away."""
+                if player.undo and player.undo is not before:
+                    r["undo"] = player.undo["id"]
+                return r
             if u.path == "/api/play":
                 if "radio" in body:
                     if body["radio"] not in self.server.radio.stations:
                         return self.send(404, {"error": "unknown station"})
                     player.play_radio(body["radio"])
-                    return self.send(200, {"ok": True})
+                    return self.send(200, undoable({"ok": True}))
                 if "queue" in body:
                     player.ticket()     # an older, slower request must not win
                     ok = player.jump(int(body["queue"]))
@@ -2174,7 +2278,7 @@ class Handler(BaseHTTPRequestHandler):
                     if started:
                         threading.Thread(target=player.attach_queue,
                                          args=(lib, key, item), daemon=True).start()
-                    return self.send(200, {"ok": True, "started": started})
+                    return self.send(200, undoable({"ok": True, "started": started}))
                 if items is None:
                     t0 = time.monotonic()
                     items = lib.fetch(key)
@@ -2186,7 +2290,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not items:
                     return self.send(404, {"error": "nothing to play"})
                 started = player.play(items, idx, ticket)
-                return self.send(200, {"ok": True, "started": started})
+                return self.send(200, undoable({"ok": True, "started": started}))
             if u.path == "/api/queue":
                 # add: {item} | {container} | {search}, soon: right after the
                 # current track; or remove, move (before), clear
@@ -2204,9 +2308,13 @@ class Handler(BaseHTTPRequestHandler):
                     if how == "full":
                         return self.send(409, {"error": "the queue is full"})
                     return self.send(200, {"ok": True, "added": len(items), "how": how})
+                if "undo" in body:
+                    ok = player.undo_change(body["undo"])
+                    return self.send(200 if ok else 409, {"ok": True} if ok else
+                                     {"error": "too late to undo"})
                 ok = player.edit(body.get("remove"), body.get("move"), body.get("before"),
                                  bool(body.get("clear")))
-                return self.send(200 if ok else 409, {"ok": True} if ok else
+                return self.send(200 if ok else 409, undoable({"ok": True}) if ok else
                                  {"error": "the queue has changed"})
             if u.path == "/api/star":
                 # star what plays now (a radio entry keeps the song before
@@ -2255,16 +2363,22 @@ class Handler(BaseHTTPRequestHandler):
                 sp = player.spotify
                 src = output_status().get("source")
                 air = airplay(src) if body.get("target") is None else None
-                if air:
+                mine = body.get("target") is None and next_up(player, src, air, sp.status())
+                if air and not mine:
                     ok = airplay_control(air, a)
+                    if ok and a == "pause":
+                        player.held, player.held_at = "airplay", time.monotonic()
                     return self.send(200 if ok else 502, {"ok": ok} if ok else
                                      {"error": "the AirPlay sender doesn't answer"})
                 spst = sp.status() if src is None else {}
                 if body.get("target") == "spotify" or src == "spotify" or (
-                        src is None and body.get("target") is None and
+                        src is None and body.get("target") is None and not mine and
                         spst.get("active") and spst.get("status") == "paused" and
                         player.transport() != "PAUSED_PLAYBACK"):
                     ok = sp.control(a)
+                    # with a target it's audiohub or the button on the box
+                    if ok and a == "pause" and body.get("target") is None:
+                        player.held, player.held_at = "spotify", time.monotonic()
                     return self.send(200 if ok else 502, {"ok": ok, "target": "spotify"})
                 if a == "pause":
                     player.pause()
@@ -2278,7 +2392,7 @@ class Handler(BaseHTTPRequestHandler):
                     player.seek(float(body.get("time", 0)))
                 else:
                     return self.send(400, {"error": "unknown action"})
-                return self.send(200, {"ok": True})
+                return self.send(200, undoable({"ok": True}))
         except (OSError, ET.ParseError) as e:
             log.warning("%s: %s", u.path, e)
             return self.send(502, {"error": str(e)})

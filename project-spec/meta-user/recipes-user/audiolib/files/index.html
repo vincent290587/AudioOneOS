@@ -130,7 +130,9 @@ h2.rgroup { color: var(--text); font-size: 20px; font-weight: 600; text-transfor
 .msg.wait { animation: appear .2s .4s both; }
 .stale { opacity: .45; transition: opacity .15s .2s; }
 @keyframes appear { from { opacity: 0; } }
-.toast { position: fixed; left: 50%; bottom: calc(var(--np) + 20px); transform: translateX(-50%); z-index: 4; max-width: 90vw; background: #2a2e35;
+.toast button { background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; padding: 6px 10px; margin: -6px -8px -6px 14px; border-radius: 6px; }
+.toast button:hover { background: #3a3f47; }
+.toast { display: flex; align-items: center; justify-content: space-between; width: max-content; position: fixed; left: 50%; bottom: calc(var(--np) + 20px); transform: translateX(-50%); z-index: 4; max-width: 90vw; background: #2a2e35;
   border: 1px solid var(--accent); border-radius: 8px; padding: 10px 16px; box-shadow: 0 6px 20px rgba(0,0,0,.5); animation: appear .15s; }
 
 /* player */

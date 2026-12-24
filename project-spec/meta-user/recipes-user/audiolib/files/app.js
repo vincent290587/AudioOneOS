@@ -49,7 +49,8 @@ function signal(v) {
 
 const toast = signal(null);
 let toastTimer;
-function say(text) { toast.set(text); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.set(null), 5000); }
+// undo: the box's number for a queue that was just replaced or emptied
+function say(text, undo) { toast.set({text, undo}); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.set(null), undo ? 10000 : 5000); }
 
 // calls f now and then every f()'s answer in ms; rests while the page is hidden
 function every(f) {
@@ -170,7 +171,7 @@ function playing(s) {
     title: a?.title || "AirPlay", artist: a?.artist, album: a?.album, art: a?.art, time: a?.position || 0, duration: a?.duration || 0};
   // Spotify (Soloist): while it holds the output, or plays, or is paused
   // and nothing else is (a paused track came after it, or it had been stopped)
-  if (sp.title && (so === "spotify" || (!so && sp.active && (sp.status === "playing" ||
+  if (sp.title && (so === "spotify" || (!so && sp.active && !s.queue?.first && (sp.status === "playing" ||
       (sp.status === "paused" && s.state !== "PAUSED_PLAYBACK")))))
     return {on: true, state: sp.status === "playing" ? "PLAYING" : "PAUSED_PLAYBACK", spotify: sp,
       title: sp.title, artist: sp.artist, album: sp.album, art: sp.art,
@@ -194,7 +195,7 @@ async function play(want, body) {
   if (wanted.get()) return;             // one at a time: impatient clicks would restart it
   wanted.set(want);
   clearTimeout(wantedTimer);
-  try { await api("/api/play", body); queueChanged(); wantedTimer = setTimeout(() => wanted.set(null), 1500); setTimeout(poll.now, 700); }
+  try { const r = await api("/api/play", body); if (r.undo) say("Your queue was replaced", r.undo); queueChanged(); wantedTimer = setTimeout(() => wanted.set(null), 1500); setTimeout(poll.now, 700); }
   catch (e) { wanted.set(null); say("Could not play: " + e.message); }
 }
 
@@ -226,7 +227,7 @@ async function add(what, name, soon) {
   clearTimeout(slow); queueChanged(); poll.now();
 }
 async function edit(change) {
-  try { await api("/api/queue", change); } catch (e) { say(e.message); }
+  try { const r = await api("/api/queue", change); if (r.undo) say("Queue cleared", r.undo); } catch (e) { say(e.message); }
   await queueChanged(); poll.now();
 }
 
@@ -495,7 +496,7 @@ function Sound({s, p}) {
 }
 
 const control = action => async () => {
-  try { await api("/api/control", {action}); } catch (e) { say("The player didn't take that: " + e.message); }
+  try { const r = await api("/api/control", {action}); if (r.undo) say("Stopped, and the queue is empty", r.undo); } catch (e) { say("The player didn't take that: " + e.message); }
   setTimeout(poll.now, 400); queueChanged(); };
 async function star() {
   try { const r = await api("/api/star", {}); if (!r.added) say("Already starred"); }
@@ -601,7 +602,7 @@ function Now() {
   </div>`;
 }
 
-function Toast() { const t = toast.use(); return t ? html`<div class="toast" role="status">${t}</div>` : null; }
+function Toast() { const t = toast.use(); return t ? html`<div class="toast" role="status">${t.text}${t.undo ? html`<button onClick=${() => { toast.set(null); edit({undo: t.undo}); }}>Undo</button>` : ""}</div>` : null; }
 
 function App() {
   const r = route.use();
