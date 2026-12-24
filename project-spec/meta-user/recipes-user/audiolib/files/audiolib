@@ -621,10 +621,31 @@ class Player:
                                                  "duration")}, pos=a + i)
                 for i, it in enumerate(q[a:pos + after + 1])]}
 
+    def transport(self):
+        return field(self.avt("GetTransportInfo"), "CurrentTransportState")
+
     def seek(self, seconds):
+        """Jump within the track. A pause that reaches gmrender before the
+        sound is back makes it lose the place: so wait for that (the lock
+        holds pause and resume back)."""
         s = max(0, int(seconds))
-        self.avt("Seek", [("Unit", "REL_TIME"),
-                          ("Target", "%d:%02d:%02d" % (s // 3600, s // 60 % 60, s % 60))])
+        with self.lock:
+            self.avt("Seek", [("Unit", "REL_TIME"),
+                              ("Target", "%d:%02d:%02d" % (s // 3600, s // 60 % 60, s % 60))])
+            end = time.monotonic() + 2
+            while self.transport() == "PLAYING" and time.monotonic() < end:
+                t = field(self.avt("GetPositionInfo"), "RelTime").split(":")
+                if len(t) == 3 and int(t[0]) * 3600 + int(t[1]) * 60 + float(t[2]) > s:
+                    break
+                time.sleep(0.1)
+
+    def pause(self):
+        with self.lock:
+            self.avt("Pause")
+
+    def resume(self):
+        with self.lock:
+            self.avt("Play", [("Speed", 1)])
 
     def stop(self):
         with self.lock:
@@ -1902,19 +1923,22 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/control":
                 a = body.get("action")
                 # Spotify when asked, or when it holds the output, or when
-                # nothing does and it is the active Connect device (paused)
+                # nothing does and it is the active Connect device (paused);
+                # not if a track of ours is paused: that one came later, as
+                # Spotify taking over would have stopped it
                 sp = player.spotify
                 src = output_status().get("source")
                 spst = sp.status() if src is None else {}
                 if body.get("target") == "spotify" or src == "spotify" or (
                         src is None and body.get("target") is None and
-                        spst.get("active") and spst.get("status") == "paused"):
+                        spst.get("active") and spst.get("status") == "paused" and
+                        player.transport() != "PAUSED_PLAYBACK"):
                     ok = sp.control(a)
                     return self.send(200 if ok else 502, {"ok": ok, "target": "spotify"})
                 if a == "pause":
-                    player.avt("Pause")
+                    player.pause()
                 elif a == "resume":
-                    player.avt("Play", [("Speed", 1)])
+                    player.resume()
                 elif a == "stop":
                     player.stop()
                 elif a in ("next", "prev"):

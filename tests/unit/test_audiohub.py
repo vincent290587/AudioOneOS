@@ -1,5 +1,6 @@
 """audiohub: which source gets the output."""
 import configparser
+import tempfile
 import unittest
 
 import common
@@ -59,6 +60,41 @@ class HubTest(unittest.TestCase):
         self.src["spdif"].carrier = True
         self.assertIsNone(self.picked())
         self.assertTrue(self.hub.idle_bypass())
+
+    def test_a_paused_spotify_does_not_take_over_from_a_paused_track(self):
+        """Spotify keeps its line running for 2 minutes after a pause."""
+        sp, up = self.src["spotify"], self.src["upnp"]
+        f = tempfile.NamedTemporaryFile("w+")
+        self.addCleanup(f.close)
+        sp.playing_file = f.name
+        sp.card = lambda: 0
+        self.addCleanup(setattr, H, "substream_state", H.substream_state)
+        H.substream_state = lambda *a: ("RUNNING", 0, 44100)
+
+        def says(playing):
+            f.seek(0)
+            f.truncate()
+            f.write('{"playing": %s}' % playing)
+            f.flush()
+        says("true")
+        self.hub.now = 1
+        sp.check(True)
+        self.on("upnp", 2)              # a track takes over: Spotify is paused
+        says("false")
+        for _ in range(self.hub.misses):
+            sp.check(False)
+        for _ in range(self.hub.misses):
+            up.set_active(False)        # the track is paused
+        self.assertIsNone(self.picked())
+        self.on("upnp", 10)
+        says("true")                    # play in the Spotify app
+        self.hub.now = 11
+        sp.check(False)
+        self.assertEqual(self.picked(), "spotify")
+        says("false")                   # paused while it has the output
+        for _ in range(9):
+            sp.check(True)
+        self.assertTrue(sp.active)
 
     def test_rates(self):
         self.assertEqual(H.snap_rate(191000), 192000)

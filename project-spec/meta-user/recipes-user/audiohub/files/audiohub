@@ -307,6 +307,9 @@ class Source:
         # loopback players: a command that pauses the player, run when
         # another source takes the output over (it would play on unheard)
         self.pause_cmd = sec.get("pause_cmd", "")
+        # a player that holds its line open (silence) for minutes after a
+        # pause: a JSON file whose "playing" says whether it really plays
+        self.playing_file = sec.get("playing_file", "")
         # alsaloop sync mode for this source (default: [general] sync), and
         # a GPIO line held high while audiohub runs (bt_master: the PL
         # clocks the source from the TX's own oscillator).
@@ -402,6 +405,11 @@ class Source:
                 # after it stops: ask the renderer itself
                 running = upnp_transport_state(self.upnp) in (
                     "PLAYING", "TRANSITIONING", None)
+            if running and self.playing_file and not routed:
+                # While it has the output, that silence keeps the DAC locked.
+                # Once displaced it must not count as playing: a pause of the
+                # newer player would hand it the output, and stop that one.
+                running = self.really_playing()
             self.set_active(running, rate)
             return
         if self.flags and self.hub.gpio.input(self.flags):
@@ -432,6 +440,13 @@ class Source:
         got = probe(self.capture_device(), self.format, 48000,
                     self.hub.probe_time, self.hub.threshold)
         self.set_active(got is not None, got)
+
+    def really_playing(self):
+        try:
+            with open(self.playing_file) as f:
+                return bool(json.load(f).get("playing", True))
+        except (OSError, ValueError):
+            return True                 # it doesn't say: as the line does
 
     def holds_output(self):
         """The output is open by a program other than our alsaloop."""

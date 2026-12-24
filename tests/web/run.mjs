@@ -230,6 +230,13 @@ const tests = {
     await open(); await until("the song", "document.querySelector('.np .t').textContent === 'From the phone'");
     equal(await js("[...document.querySelectorAll('.np .ctl button')].map(b => b.disabled)"), [false, true, true, true, true], "buttons off");
   },
+  async "a paused track stays, though Spotify is paused under it"() {
+    const spotify = {title: "Spotify song", active: true, status: "paused", position: 5, duration: 100};
+    box.status = song("My track", "PAUSED_PLAYBACK", {output: {source: null}, spotify});
+    await open(); await until("the track", "document.querySelector('.np .t').textContent === 'My track'");
+    box.status = song("My track", "STOPPED", {output: {source: null}, spotify});
+    await until("Spotify, once the track is over", "document.querySelector('.np .t').textContent === 'Spotify song'");
+  },
   async "nothing hangs over the edge, from phone to desktop"() {
     box.radios[0].name = "A station with quite a long name"; box.status = song("A very long title that goes on and on and on and doesn't seem to end anywhere");
     for (const w of [360, 390, 700, 701, 900, 1120, 1121, 1440, 1920]) {

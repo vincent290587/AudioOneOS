@@ -220,8 +220,20 @@ class ApiTest(unittest.TestCase):
         self.assertEqual((r.status, p.pos), (409, 12))
         self.assertEqual(self.req("POST", "/api/play", {"queue": "x"})[0].status, 400)
         self.assertEqual(self.req("POST", "/api/control", {"action": "seek", "time": 75.4})[0].status, 200)
-        self.assertEqual(p.calls[-1], "Seek")
+        self.assertIn("Seek", p.calls)
         self.assertEqual(self.req("POST", "/api/control", {"action": "seek", "time": "x"})[0].status, 400)
+
+    def test_play_goes_to_the_paused_track_not_to_the_paused_spotify(self):
+        p, asked = self.srv.player, []
+        p.spotify = A.Spotify()
+        p.spotify.status = lambda: {"active": True, "status": "paused"}
+        p.spotify.control = lambda a: asked.append(a) or True
+        p.state = "PAUSED_PLAYBACK"
+        self.req("POST", "/api/control", {"action": "resume"})
+        self.assertEqual((p.state, asked), ("PLAYING", []))
+        p.state = "STOPPED"
+        self.req("POST", "/api/control", {"action": "resume"})
+        self.assertEqual(asked, ["resume"])
 
     def test_the_page_is_kept_but_checked(self):
         """An update of the box must show at once, yet nothing is sent twice."""

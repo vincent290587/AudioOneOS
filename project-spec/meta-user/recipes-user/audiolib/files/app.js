@@ -164,8 +164,9 @@ function playing(s) {
   if (!s) return {state: "", on: false};
   const sp = s.spotify || {}, so = (s.output || {}).source;
   // Spotify (Soloist): while it holds the output, or plays, or is paused
-  // and nothing else does
-  if (sp.title && (so === "spotify" || (!so && sp.active && ["playing", "paused"].includes(sp.status))))
+  // and nothing else is (a paused track came after it, or it had been stopped)
+  if (sp.title && (so === "spotify" || (!so && sp.active && (sp.status === "playing" ||
+      (sp.status === "paused" && s.state !== "PAUSED_PLAYBACK")))))
     return {on: true, state: sp.status === "playing" ? "PLAYING" : "PAUSED_PLAYBACK", spotify: sp,
       title: sp.title, artist: sp.artist, album: sp.album, art: sp.art,
       time: secs(hms(sp.position)), duration: secs(hms(sp.duration))};
