@@ -172,6 +172,108 @@ class StarsTest(unittest.TestCase):
             A.parse_when("yesterday")
 
 
+class RecentTest(unittest.TestCase):
+    """The last songs played: the list, and what counts as playing."""
+
+    def setUp(self):
+        self.r, self.t = A.Recent(None), 0.0
+        self.addCleanup(setattr, A, "output_status", A.output_status)
+        self.addCleanup(setattr, A, "shown", A.shown)
+
+    def play(self, title, seconds, art=None, artist="X"):
+        got = title and ({"title": title, "artist": artist, "source": "Spotify"}, art)
+        for _ in range(0, seconds, 3):
+            self.r.look(got, self.t)
+            self.t += 3
+
+    def titles(self):
+        return [i["title"] for i in self.r.items]
+
+    def test_newest_first_without_the_skipped_ones(self):
+        self.play("One", 60)
+        self.play("Skipped", 27)
+        self.play("Two", 60)
+        self.assertEqual(self.titles(), ["Two", "One"])
+
+    def test_a_pause_does_not_count_and_does_not_start_over(self):
+        self.play("One", 21)
+        self.play(None, 600)
+        self.play("One", 9)
+        self.assertEqual(self.titles(), [])
+        self.play("One", 12)
+        self.assertEqual(self.titles(), ["One"])
+
+    def test_the_same_song_twice_in_a_row_is_there_once(self):
+        self.play("One", 200)
+        self.play("Skipped", 6)
+        self.play("One", 60)
+        self.assertEqual(self.titles(), ["One"])
+        self.play("Two", 60)
+        self.play("One", 60)
+        self.assertEqual(self.titles(), ["One", "Two", "One"])
+
+    def test_only_the_last_ten(self):
+        for i in range(13):
+            self.play(f"T{i}", 36)
+        self.assertEqual(self.titles(), [f"T{i}" for i in range(12, 2, -1)])
+
+    def test_only_what_sounds_here_counts(self):
+        songs = {"title": "S", "artist": "X", "source": "Spotify"}
+
+        class Spotify:
+            now = "playing"
+
+            def status(self):
+                return {"status": self.now}
+
+            def song(self):
+                return dict(songs)
+
+        class Stations:
+            stations = {"fip": {"meta": ("fip", 7)}, "plain": {"meta": None}}
+            said = {}
+
+            def latest(self, sid):
+                return self.said, False
+
+        class Box:
+            spotify, radio = Spotify(), Stations()
+            st = {}
+
+            def status(self):
+                return self.st
+        box, out, np = Box(), {}, {}
+        A.output_status, A.shown = lambda: out, lambda: np
+
+        def title():
+            got = A.playing_song(box)
+            return got and got[0]["title"]
+        self.assertIsNone(title())      # Spotify plays, but on another device
+        out["source"] = "spotify"
+        self.assertEqual(title(), "S")
+        box.spotify.now = "paused"
+        self.assertIsNone(title())
+        out["source"] = "airplay"
+        np.update(mode="airplay", title="A", artist=None, playing=True)
+        self.assertEqual(title(), "A")
+        np["playing"] = False
+        self.assertIsNone(title())
+        out["source"] = "upnp"
+        box.st = {"state": "PLAYING", "track": {"title": "L"}}
+        self.assertEqual(title(), "L")
+        box.st["state"] = "PAUSED_PLAYBACK"
+        self.assertIsNone(title())
+        box.st = {"state": "PLAYING", "radio": {"id": "fip", "name": "FIP"}}
+        self.assertIsNone(title())      # it hasn't said yet what it plays
+        box.radio.said = {"title": "On air"}
+        self.assertEqual(title(), "On air")
+        box.st["radio"] = {"id": "plain", "name": "Plain"}
+        box.radio.said = {}
+        self.assertEqual(title(), "Plain")
+        out["source"] = "spdif"
+        self.assertIsNone(title())
+
+
 class ApiTest(unittest.TestCase):
     """The real HTTP handler, a fake player, and a slow media server."""
 
@@ -187,6 +289,7 @@ class ApiTest(unittest.TestCase):
         self.srv.daemon_threads = True
         self.srv.lib, self.srv.player = lib, FakePlayer()
         self.srv.radio = FakeRadio()
+        self.srv.recent = A.Recent(None)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
@@ -332,6 +435,24 @@ class ApiTest(unittest.TestCase):
         self.srv.lib.fetch = self.srv.lib._children = gone
         r, _ = self.req("POST", "/api/play", {"container": "c"})
         self.assertEqual(r.status, 502)
+
+    def test_a_recent_song_can_be_starred_with_its_cover(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.srv.stars = A.Stars(d.name)
+        kicks = []
+        self.srv.link = type("Link", (), {"kick": lambda self: kicks.append(1)})()
+        for t in range(0, 40, 3):
+            self.srv.recent.look(({"title": "One", "artist": "X", "source": "AirPlay"}, b"jpeg"), t)
+        e = json.loads(self.req("GET", "/api/recent")[1])[0]
+        self.assertEqual((e["title"], e["starred"], "_art" in e), ("One", False, False))
+        self.assertEqual(self.req("GET", e["art"])[1], b"jpeg")
+        self.assertEqual(self.req("GET", "/api/recent/art/nope")[0].status, 404)
+        r = json.loads(self.req("POST", "/api/star", {"recent": e["id"]})[1])
+        self.assertEqual((r["added"], len(kicks)), (True, 1))
+        self.assertEqual(self.req("GET", r["entry"]["art"])[1], b"jpeg")
+        self.assertTrue(json.loads(self.req("GET", "/api/recent")[1])[0]["starred"])
+        self.assertEqual(self.req("POST", "/api/star", {"recent": "gone"})[0].status, 404)
 
     def test_other_sites_may_read_but_not_control(self):
         r, _ = self.req("GET", "/api")

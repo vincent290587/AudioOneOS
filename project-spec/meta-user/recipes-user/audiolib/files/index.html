@@ -197,8 +197,16 @@ main.p-now ~ .np { display: none; }
 .tint { position: fixed; inset: -80px; z-index: -1; background: center/cover no-repeat; filter: blur(70px) saturate(1.25) brightness(.5); opacity: .55; pointer-events: none;
   mask-image: linear-gradient(#000 25%, transparent 88%); -webkit-mask-image: linear-gradient(#000 25%, transparent 88%); animation: tint 1s; transition: background-image .8s; }
 @keyframes tint { from { opacity: 0; } }
-.now .queue.empty { flex: 0 1 260px; padding-top: 60px; }
-.now .queue:not(.empty) { flex: 1; max-width: 640px; min-width: 0; }
+.now .side { flex: 1; max-width: 640px; min-width: 0; }
+.now .side.empty { flex: 0 1 260px; padding-top: 60px; }
+.recent { margin-top: 34px; }
+.recent .rgroup { margin: 0; }
+.recent .row { cursor: default; }
+.recent .thumb { width: 52px; border-radius: 5px; }
+.recent .star { background: none; border: 0; border-radius: 50%; width: 40px; height: 40px; flex: none; display: grid; place-items: center; padding: 0; color: var(--dim); }
+.recent .star svg { width: 20px; height: 20px; fill: currentColor; }
+.recent .star:hover:enabled { background: #343941; color: var(--text); }
+.recent .star.on { color: var(--accent); cursor: default; }
 
 @media (max-width: 1120px) and (min-width: 701px) {
   header { flex-wrap: wrap; height: auto; padding-top: 10px; gap: 8px 16px; }

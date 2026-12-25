@@ -596,20 +596,41 @@ function Queue({q}) {
       <span class="grip" title="Drag to move" onPointerDown=${e => grab(e, x)} onPointerMove=${move} onPointerUp=${drop} onPointerCancel=${drop} onClick=${e => e.stopPropagation()}><${Icon} d=${I.grip}/></span>` : html`<span class="nogrip"></span>`}</div>`; })}</div>`;
 }
 
+// The last songs played, whatever the source. The box forgets them at a restart.
+const getRecent = () => api("/api/recent");
+const clockTime = t => { const d = new Date(t * 1000);
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], {timeStyle: "short"}) : when(t); };
+function Recent({list}) {
+  const keep = async x => {
+    try { const r = await api("/api/star", {recent: x.id}); say(r.added ? `“${x.title}” starred` : "Already starred"); } catch (e) { say("Not starred: " + e.message); }
+    ask("recent", getRecent); ask("starred", () => api("/api/starred")); poll.now(); };
+  return html`<section class="recent"><div class="qhead"><span class="rgroup">Recently played</span></div>
+    <div class="rows">${list.map(x => html`<div class="row" key=${x.id}>
+      <${Cover} art=${x.art} name=${x.title} cls="thumb"/>
+      <div class="main"><div>${x.title}</div><div class="sub">${join(" · ", x.artist, x.album)}</div>
+        <div class="sub">${join(" · ", x.source === "Radio" ? x.station : x.source, clockTime(x.at))}</div></div>
+      <button class="star ${x.starred ? "on" : ""}" disabled=${x.starred} title=${x.starred ? "Starred" : "Star this song"} aria-label=${`${x.starred ? "Starred" : "Star"}: ${x.title}`}
+        onClick=${() => keep(x)}><${Icon} d=${I.star}/></button></div>`)}</div></section>`;
+}
+
 function Now() {
   const s = status.use(), p = playing(s), {data: q} = useData("queue", getQueue, 0), sq = s?.queue || {};
   useEffect(() => { ask("queue", getQueue); }, [sq.rev, sq.pos]);
+  const {data: recent} = useData("recent", getRecent, 0), past = recent?.length > 0;
+  useEffect(() => { ask("recent", getRecent); }, [s?.recent, s?.starred]);
   useScroll(true);
   const art = p.spotify?.art_large || p.art;
   return html`${art || p.big ? html`<div class="tint" key="tint" style=${bg(p.big, art)}></div>` : ""}<button class="back" onClick=${openNow}>← Back</button><div class="now">
     <section class="big"><${Cover} art=${art} big=${p.big} name=${p.on ? p.album || p.title : "♪"}/>
       <h2>${p.on ? p.title : sq.waiting || "Nothing playing"}</h2><div class="by">${join(" · ", p.artist, p.album)}</div>
       <${Time} p=${p}/><${Controls} s=${s} p=${p}/><${Sound} s=${s} p=${p}/></section>
+    <div class="side ${past || q?.length > (p.radio ? 1 : 0) ? "" : "empty"}">
     ${q?.length > (p.radio ? 1 : 0) ? html`<section class="queue"><div class="qhead"><span class="rgroup">${q.pos < 0 ? `Queue: ${q.length} waiting` : `Queue: ${q.pos + 1} of ${q.length}`}</span>
-      <span><${Shuffle} on=${sq.shuffle} word/>${q.length - q.pos > 1 ? html`<button class="btn" onClick=${() => edit({clear: true})}>Clear</button>` : ""}</span></div>
+      <span>${past && q.items.length > 8 ? html`<button class="btn" title="Recently played" onClick=${() => document.querySelector(".recent").scrollIntoView({behavior: "smooth", block: "center"})}>Recent ↓</button>` : ""}<${Shuffle} on=${sq.shuffle} word/>${q.length - q.pos > 1 ? html`<button class="btn" onClick=${() => edit({clear: true})}>Clear</button>` : ""}</span></div>
       <${Queue} q=${q}/>${q.length > q.items.at(-1).pos + 1 ? html`<div class="msg">and ${q.length - q.items.at(-1).pos - 1} more</div>` : ""}</section>`
       : html`<section class="queue empty"><div class="msg">The queue is empty. Add songs, albums or folders with +.</div>
         <button class="btn mix" onClick=${() => play("all", {container: ALL, shuffle: true})}><${Icon} d=${I.shuffle}/>Shuffle all music</button></section>`}
+    ${past ? html`<${Recent} list=${recent}/>` : ""}</div>
   </div>`;
 }
 

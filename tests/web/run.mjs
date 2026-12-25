@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // ------------------------------------------------------------ the made-up box ---
 
 let box;
-const reset = () => box = {queue: {pos: -1, length: 0, items: []}, delay: {}, posts: [], gets: [], fail: {}, status: song("Nothing yet", "STOPPED"),
+const reset = () => box = {recent: [], queue: {pos: -1, length: 0, items: []}, delay: {}, posts: [], gets: [], fail: {}, status: song("Nothing yet", "STOPPED"),
   radios: ["fip", "nts1", "rp"].map(id => ({id, group: id === "rp" ? "Paradise" : "Live", name: id.toUpperCase(), codec: "AAC",
     kbps: 192, rate: 48000, now: {title: "Song on " + id, artist: "Someone"}, pending: false}))};
 const song = (title, state = "PLAYING", more = {}) => ({state, time: "0:00:20", duration: "0:03:00", server: "Testlib",
@@ -35,6 +35,7 @@ function answer(u) {
     case "/api/status": return box.status;
     case "/api/radios": return box.radios;
     case "/api/queue": return box.queue;
+    case "/api/recent": return box.recent;
     case "/api/starred": return [{id: "s1", title: "Starred song", artist: "Someone", source: "Library", at: 1798000000}];
     case "/api/browse": return browse(q.get("id"), +q.get("start") || 0);
     case "/api/search": return {id: null, title: "", start: 0, total: 3, containers: [], items: tracks(3, "found " + q.get("q"), 0)};
@@ -271,6 +272,20 @@ const tests = {
     box.queue = {...box.queue, length: 2, items: [...box.queue.items, {id: "b", qid: 2, title: "Second", pos: 1, duration: ""}]}; box.status = song("old", "STOPPED", {output: {source: null}, queue: {pos: -1, length: 2, rev: 2, waiting: "First"}});
     await until("the added one", "document.querySelectorAll('.queue .row').length === 2");
   },
+  async "recently played: on the playing page, new ones show, a star keeps one"() {
+    const old = (n, more) => ({id: "r" + n, title: "Old " + n, artist: "X", album: "Y", source: "Spotify", art: "", at: 1798000000 + n, starred: false, ...more});
+    const names = () => js("[...document.querySelectorAll('.recent .main > div:first-child')].map(x => x.textContent).join()");
+    const at = (recent, more) => song("S", "PLAYING", {output: {source: "spotify"}, spotify: {title: "S", active: true, status: "playing"}, queue: {pos: -1, length: 0}, recent, ...more});
+    box.status = at(""); await open("#/now"); await until("the song", "document.querySelector('.now h2').textContent === 'S'");
+    equal(await js("!!document.querySelector('.recent')"), false, "an empty list");
+    box.recent = [old(1, {source: "Radio", station: "FIP"})]; box.status = at("r1"); await until("the first", "document.querySelectorAll('.recent .row').length === 1");
+    equal(await js("document.querySelector('.recent').textContent.includes('FIP')"), true, "the station");
+    box.recent = [old(2), ...box.recent]; box.status = at("r2"); await until("the second", "document.querySelectorAll('.recent .row').length === 2"); equal(await names(), "Old 2,Old 1", "newest first");
+    box.recent = [old(2), old(1, {starred: true})];
+    await js("document.querySelectorAll('.recent .star')[1].click()"); await until("the star", "document.querySelectorAll('.recent .star')[1].disabled");
+    equal(box.posts, [["/api/star", {recent: "r1"}]], "requests"); await js("document.querySelector('.recent .row').click()"); await sleep(100); equal(box.posts.length, 1, "a click on a song plays nothing");
+    box.fail["/api/recent"] = true; box.status = at("r3"); await sleep(2300); equal(await names(), "Old 2,Old 1", "kept when the box doesn't answer");
+  },
   async "the clock runs on between answers and doesn't jump back"() {
     box.status = song("S"); await open(); await until("the song", "document.querySelector('.np .t').textContent === 'S'");
     const seen = []; const times = [20, 22, 23, 26];      // whole seconds, a little early or late
@@ -308,6 +323,7 @@ const tests = {
   },
   async "nothing hangs over the edge, from phone to desktop"() {
     box.radios[0].name = "A station with quite a long name"; box.status = song("A very long title that goes on and on and on and doesn't seem to end anywhere");
+    box.recent = [{id: "r1", title: "Another long title that goes on and on and on and doesn't seem to end anywhere", artist: "An artist", album: "Album", source: "Library", art: "", at: 1798000000}];
     for (const w of [360, 390, 700, 701, 900, 1120, 1121, 1440, 1920]) {
       await cdp("Emulation.setDeviceMetricsOverride", {width: w, height: 800, deviceScaleFactor: 1, mobile: w < 500});
       for (const h of ["#/radio", "#/starred", "#/browse/1$7", "#/browse/1$7/1$7$3", "#/browse/1$5", "#/now"]) {

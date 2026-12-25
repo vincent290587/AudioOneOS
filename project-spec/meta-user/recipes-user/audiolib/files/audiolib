@@ -2037,11 +2037,13 @@ API_DOC = {
         "GET /api/cover?album=<id>|item=<id>": "the cover inside the music file, "
                                                "640 pixels at most (404: none)",
         "GET /api/queue": "the tracks around the current one in the play queue",
+        "GET /api/recent": "the last 10 songs that sounded for 30 s, any source, newest "
+                           "first (at: when it began); forgotten at a restart",
         "GET /api/system": "board health: uptime, temperature, storage, services",
         "POST /api/queue": "body {\"add\": {\"item\"|\"container\"|\"search\": ...}, "
                            "\"soon\": true: after the current track}, or {\"remove\": qid}, "
                            "{\"move\": qid, \"before\": qid}, {\"clear\": true}, {\"shuffle\": true or false}, {\"undo\": the number an answer gave}; not cross-origin",
-        "POST /api/star": "star what plays now (body {}); not cross-origin",
+        "POST /api/star": "star what plays now (body {}), or a song of /api/recent (body {\"recent\": id}); not cross-origin",
         "POST /api/unstar": "body {\"id\": ...}: remove an entry; not cross-origin",
     },
 }
@@ -2135,6 +2137,133 @@ def airplay_control(state, action):
         return False
 
 
+def airplay_song(np):
+    """nowplaying's view of an AirPlay song as an entry, and its cover."""
+    e = {k: np.get(k) or "" for k in ("title", "artist", "album")}
+    e["source"] = "AirPlay"
+    art = None
+    if np.get("art_file"):
+        try:
+            with open(NOWPLAYING_ART, "rb") as f:
+                art = f.read()
+        except OSError:
+            pass
+    return e, art
+
+
+def upnp_song(player, st, ask=True):
+    """The radio's or library's song in a player status as an entry, or None.
+    ask: ask the station now; otherwise what it last said, and if it has
+    said nothing there is no song."""
+    radio = st.get("radio")
+    if radio:
+        sid = radio["id"]
+        n = player.radio.now(sid, fresh=True) if ask else player.radio.latest(sid)[0]
+        if not ask and not n.get("title") and player.radio.stations[sid]["meta"]:
+            return None
+        e = {"title": n.get("title") or radio["name"], "artist": n.get("artist", ""),
+             "album": n.get("album", ""), "year": n.get("year", ""),
+             "art": n.get("art", ""), "source": "Radio", "station": radio["name"]}
+        prev = player.radio.previous(sid) if ask else None
+        if prev and prev.get("title") != e["title"]:
+            e["previous"] = {k: prev.get(k, "") for k in ("title", "artist", "album", "art")}
+        return e, None
+    t = st.get("track")
+    if t and t.get("title"):
+        e = {k: t.get(k, "") for k in ("title", "artist", "album", "art")}
+        e["source"] = "Library"
+        return e, None
+    return None
+
+
+def playing_song(player):
+    """The song sounding on this box right now, as an entry (and cover
+    bytes), or None: not one that is paused, or that Spotify plays on
+    another device. Asks no radio station."""
+    source = output_status().get("source")
+    if source == "spotify":
+        e = player.spotify.song() if player.spotify.status().get("status") == "playing" else None
+        return (e, None) if e else None
+    if source == "airplay":
+        np = shown()
+        return airplay_song(np) if np.get("mode") == "airplay" and np.get("playing") \
+            and np.get("title") else None
+    if source == "upnp":
+        st = player.status()
+        return upnp_song(player, st, ask=False) if st.get("state") == "PLAYING" else None
+    return None
+
+
+class Recent(threading.Thread):
+    """The last songs played, from any source, newest first. Only in memory:
+    a restart begins a new list. A song counts once it has sounded for LONG
+    seconds, so skipped ones stay out."""
+    KEEP, LONG, EVERY = 10, 30, 3
+
+    def __init__(self, player):
+        super().__init__(daemon=True)
+        self.player, self.lock = player, threading.Lock()
+        self.items = []                 # entries; "_art": an AirPlay cover's bytes
+        self.key, self.at, self.heard, self.listed, self.last = None, 0, 0, False, None
+
+    def run(self):
+        while True:
+            time.sleep(self.EVERY)
+            try:
+                self.look(playing_song(self.player), time.monotonic())
+            except Exception as e:      # a list is no reason to end
+                self.last = None
+                log.debug("recent: %s", e)
+
+    def look(self, got, now):
+        """got: what sounds now (entry, cover bytes) or None."""
+        if not got:
+            self.last = None            # a pause: what was heard still counts
+            return
+        entry, art = got
+        key = song_key(entry.get("title"), entry.get("artist"))
+        if key != self.key:
+            self.key, self.at, self.heard, self.listed = key, int(time.time()), 0, False
+        elif self.last is not None:
+            self.heard += min(now - self.last, 3 * self.EVERY)
+        self.last = now
+        if self.heard >= self.LONG and not self.listed:
+            self.listed = True
+            self.add(entry, art, key)
+
+    def add(self, entry, art, key):
+        with self.lock:
+            if self.items and song_key(self.items[0].get("title"),
+                                       self.items[0].get("artist")) == key:
+                return
+            e = dict(entry, id="%x" % int(time.time() * 1000), at=self.at)
+            if art:
+                e.update(art="/api/recent/art/" + e["id"], _art=art)
+            self.items = [e] + self.items[:self.KEEP - 1]
+
+    def newest(self):
+        """The newest entry's id: changes when the list does."""
+        items = self.items
+        return items[0]["id"] if items else ""
+
+    def listing(self, stars):
+        with self.lock:
+            items = list(self.items)
+        return [dict({k: v for k, v in i.items() if k != "_art"},
+                     starred=stars.is_starred(i.get("title"), i.get("artist"))) for i in items]
+
+    def get(self, rid):
+        """(entry as it was played, cover bytes) for the starred list, or None."""
+        with self.lock:
+            i = next((i for i in self.items if i["id"] == rid), None)
+        if not i:
+            return None
+        e = {k: v for k, v in i.items() if k not in ("id", "at", "_art")}
+        if i.get("_art"):
+            e["art"] = ""               # the starred list keeps the cover itself
+        return e, i.get("_art")
+
+
 def current_song(player):
     """What is playing now, as a starred entry (and cover bytes), or None.
     nowplaying's view covers every source (AirPlay included); without it
@@ -2150,32 +2279,10 @@ def current_song(player):
     st = player.status()
     playing = st.get("state") in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING")
     if mode == "airplay" and np.get("title"):
-        e = {k: np.get(k, "") for k in ("title", "artist", "album")}
-        e["source"] = "AirPlay"
-        art = None
-        if np.get("art_file"):
-            try:
-                with open(NOWPLAYING_ART, "rb") as f:
-                    art = f.read()
-            except OSError:
-                pass
-        return e, art
-    radio = st.get("radio") if playing else None
-    if radio:
-        sid = radio["id"]
-        n = player.radio.now(sid, fresh=True)
-        e = {"title": n.get("title") or radio["name"], "artist": n.get("artist", ""),
-             "album": n.get("album", ""), "year": n.get("year", ""),
-             "art": n.get("art", ""), "source": "Radio", "station": radio["name"]}
-        prev = player.radio.previous(sid)
-        if prev and prev.get("title") != e["title"]:
-            e["previous"] = {k: prev.get(k, "") for k in ("title", "artist", "album", "art")}
-        return e, None
-    t = st.get("track") if playing else None
-    if t and t.get("title"):
-        e = {k: t.get(k, "") for k in ("title", "artist", "album", "art")}
-        e["source"] = "Library"
-        return e, None
+        return airplay_song(np)
+    got = upnp_song(player, st) if playing else None
+    if got:
+        return got
     if mode in ("radio", "upnp") and np.get("title"):
         e = {k: np.get(k, "") for k in ("title", "artist", "album")}
         e["source"] = "UPnP"
@@ -2284,6 +2391,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, b, "image/jpeg", "max-age=604800")
             if u.path == "/api/queue":
                 return self.send(200, player.upcoming())
+            if u.path == "/api/recent":
+                return self.send(200, self.server.recent.listing(self.server.stars))
+            if u.path.startswith("/api/recent/art/"):
+                got = self.server.recent.get(u.path.rsplit("/", 1)[1])
+                if not got or not got[1]:
+                    return self.send(404, {"error": "no cover"})
+                return self.send(200, got[1], "image/png" if got[1][:4] == b"\x89PNG" else
+                                 "image/jpeg", "max-age=86400")
             if u.path == "/api/airplay/art":
                 try:
                     with open(NOWPLAYING_ART, "rb") as f:
@@ -2306,6 +2421,7 @@ class Handler(BaseHTTPRequestHandler):
                     st["queue"]["first"], air = True, None
                 if air:
                     st["airplay"] = air
+                st["recent"] = self.server.recent.newest()
                 st["attention"] = bool((caretaker() or {}).get("attention"))
                 cur = np or st.get("radio", {}).get("now") or st.get("track") or {}
                 if st["output"].get("source") == "spotify":
@@ -2410,8 +2526,14 @@ class Handler(BaseHTTPRequestHandler):
                                  {"error": "the queue has changed"})
             if u.path == "/api/star":
                 # star what plays now (a radio entry keeps the song before
-                # in "previous" when it changed under a minute ago)
-                got = current_song(player)
+                # in "previous" when it changed under a minute ago), or
+                # {"recent": id}: one of the last songs played
+                if "recent" in body:
+                    got = self.server.recent.get(body["recent"])
+                    if not got:
+                        return self.send(404, {"error": "no longer in the list"})
+                else:
+                    got = current_song(player)
                 if not got:
                     return self.send(409, {"error": "nothing playing"})
                 entry, added = self.server.stars.add(*got)
@@ -2529,6 +2651,8 @@ def main():
     global SPOTIFY
     SPOTIFY = srv.player.spotify
     srv.stars = Stars(STARS_DIR)
+    srv.recent = Recent(srv.player)
+    srv.recent.start()
     srv.covers = Covers(srv.lib, COVERS_DIR)
     srv.link = SpotifyLink(srv.stars)
     srv.link.start()
