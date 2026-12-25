@@ -164,6 +164,12 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.svc.status()["reading"]["error"], "")
         self.assertGreaterEqual(have, 3)
 
+    def test_the_start_stays_ready(self):
+        self.svc.reader.BEHIND = 0
+        for row in ([1, 2, 3, 4], [4]):         # played past it, and elsewhere
+            self.open(row).read()
+            self.assertTrue({0, 1} <= set(self.svc.reader.blocks), row)
+
     def test_music_that_starts_late(self):
         t = {1: (33, 118), 2: (151, 849)}
         self.cue(t)

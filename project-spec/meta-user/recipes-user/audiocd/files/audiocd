@@ -194,6 +194,7 @@ class Reader(threading.Thread):
         self.speed = speed
         self.cv = threading.Condition()
         self.blocks = collections.OrderedDict()     # number -> bytes
+        self.first = []                 # block numbers that stay: the start of the disc
         self.plan, self.at = [], 0      # block numbers in playing order, and where it is
         self.filling = True
         self.proc, self.next = None, None           # the reading process, its next block
@@ -209,7 +210,8 @@ class Reader(threading.Thread):
         """Have the start of the disc ready: the drive takes 10 s to begin."""
         a, n = next(iter(self.disc.tracks.values()))
         b = a // BLOCK
-        self.follow(list(range(b, min(b + seconds, (a + n - 1) // BLOCK + 1))), 0)
+        self.first = list(range(b, min(b + seconds, (a + n - 1) // BLOCK + 1)))
+        self.follow(self.first, 0)
 
     def follow(self, plan, at):
         """The player is at plan[at] and goes on from there."""
@@ -284,7 +286,7 @@ class Reader(threading.Thread):
         self._stop()
 
     def _forget(self):
-        keep = set(self.plan[max(0, self.at - self.BEHIND):self.at + self.ahead])
+        keep = set(self.plan[max(0, self.at - self.BEHIND):self.at + self.ahead] + self.first)
         for b in [b for b in self.blocks if b not in keep]:
             del self.blocks[b]
 
