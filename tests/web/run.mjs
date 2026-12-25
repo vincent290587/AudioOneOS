@@ -13,6 +13,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // ------------------------------------------------------------ the made-up box ---
 
 let box;
+const cd = (more = {}) => ({state: "disc", id: "D", title: "The Album", artist: "The Band", year: "2004", names: "found", sure: true,
+  items: [287, 240, 154].map((s, i) => ({id: "cd/D/" + (i + 1), cd: i + 1, title: "Song " + (i + 1), artist: "The Band", album: "The Album", art: "", seconds: s})), ...more});
 const reset = () => box = {recent: [], queue: {pos: -1, length: 0, items: []}, delay: {}, posts: [], gets: [], fail: {}, status: song("Nothing yet", "STOPPED"),
   radios: ["fip", "nts1", "rp"].map(id => ({id, group: id === "rp" ? "Paradise" : "Live", name: id.toUpperCase(), codec: "AAC",
     kbps: 192, rate: 48000, now: {title: "Song on " + id, artist: "Someone"}, pending: false}))};
@@ -36,6 +38,7 @@ function answer(u) {
     case "/api/radios": return box.radios;
     case "/api/queue": return box.queue;
     case "/api/recent": return box.recent;
+    case "/api/cd": return box.cd;
     case "/api/starred": return [{id: "s1", title: "Starred song", artist: "Someone", source: "Library", at: 1798000000}];
     case "/api/browse": return browse(q.get("id"), +q.get("start") || 0);
     case "/api/search": return {id: null, title: "", start: 0, total: 3, containers: [], items: tracks(3, "found " + q.get("q"), 0)};
@@ -322,15 +325,40 @@ const tests = {
     await until("the fault", "document.querySelector('.np .sound .bad')?.textContent === '✗ Not bit-perfect'");
   },
   async "nothing hangs over the edge, from phone to desktop"() {
+    box.cd = cd({title: "A very long album title that goes on and on"});
     box.radios[0].name = "A station with quite a long name"; box.status = song("A very long title that goes on and on and on and doesn't seem to end anywhere");
     box.recent = [{id: "r1", title: "Another long title that goes on and on and on and doesn't seem to end anywhere", artist: "An artist", album: "Album", source: "Library", art: "", at: 1798000000}];
     for (const w of [360, 390, 700, 701, 900, 1120, 1121, 1440, 1920]) {
       await cdp("Emulation.setDeviceMetricsOverride", {width: w, height: 800, deviceScaleFactor: 1, mobile: w < 500});
-      for (const h of ["#/radio", "#/starred", "#/browse/1$7", "#/browse/1$7/1$7$3", "#/browse/1$5", "#/now"]) {
+      for (const h of ["#/radio", "#/starred", "#/browse/1$7", "#/browse/1$7/1$7$3", "#/browse/1$5", "#/now", "#/cd"]) {
         await open(h); await sleep(40);
         equal(await js("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, `${h} at ${w}`);
       }
     }
+  },
+  async "the CD: its tab, its tracks, play, add and eject"() {
+    await open(); await page("radio");
+    equal(await js("document.querySelector('nav').textContent.includes('CD')"), false, "a tab without a drive");
+    box.cd = cd(); box.status = song("Nothing yet", "STOPPED", {disc: {state: "disc", id: "D", title: "The Album"}});
+    await until("the tab", "document.querySelector('nav').textContent.includes('CD')"); await tab("CD");
+    await until("the tracks", "document.querySelectorAll('.row').length === 3");
+    equal(await js("[document.querySelector('.album h2').textContent, document.querySelector('.by').textContent, document.querySelector('.row .d').textContent]"), ["The Album", "The Band · 2004", "4:47"], "the disc");
+    await js("document.querySelectorAll('.row')[1].click()");
+    await until("play", "true"); await sleep(100); equal(box.posts.at(-1), ["/api/play", {cd: 2}], "asked");
+    box.status = {...song("Song 2"), cd: 2, disc: {state: "disc", id: "D", title: "The Album"}}; box.status.track.id = "cd/D/2";
+    await until("the highlight", "document.querySelector('.row.playing')?.textContent.includes('Song 2')");
+    await until("the verdict", "document.querySelector('.np .sound').textContent.includes('Lossless')");
+    await js("document.querySelector('.row .add').click()"); await sleep(100); equal(box.posts.at(-1), ["/api/queue", {add: {cd: 1}, soon: false}], "added");
+    box.cd = {state: "open", items: []}; await js("document.querySelector('[title=Eject]').click()");
+    await until("the open drive", "document.querySelector('main').textContent.includes('drive is open')");
+    equal(box.posts.at(-1), ["/api/cd/eject", {}], "ejected");
+  },
+  async "the CD's titles may come late or never"() {
+    box.cd = cd({title: "", artist: "", names: "waiting"}); box.status = song("Nothing yet", "STOPPED", {disc: {state: "disc", id: "D", title: ""}});
+    await open("#/cd"); await until("no titles", "document.querySelector('main').textContent.includes('titles come later')");
+    box.cd = cd(); await until("titles", "document.querySelector('.album h2').textContent === 'The Album'", 5000);
+    box.cd = cd({title: "", names: "unknown", reading: {skips: 2}}); box.status = song("x", "STOPPED", {disc: {state: "disc", id: "E", title: ""}});
+    await until("the notes", "/know this disc[^]*2 places/.test(document.querySelector('main').textContent)", 5000);
   },
   async "names with HTML or quotes in them are only text"() {
     box.radios[0].now = {title: `<img src=x onerror="window.bad=1"> & 'co'`, artist: "", art: `x'"); } body { display: none`};

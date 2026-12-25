@@ -504,6 +504,7 @@ def services():
                 fresh=Fresh("/run/nowplaying.json", 25)),
         Service("shairport-sync", pidfile=r("shairport-sync"), probe=PortProbe(5000)),
         Service("nqptp", pidfile=r("nqptp")),
+        Service("audiocd", pidfile=r("audiocd"), reboot=False, probe=PortProbe(8090)),
         # not worth a reboot: Spotify's own program, and what isn't sound
         Service("soloist", pidfile=r("soloist"), reboot=False, probe=PortProbe(
             8765, lambda: read("/run/soloist/state").strip() == "running", r("soloist"))),

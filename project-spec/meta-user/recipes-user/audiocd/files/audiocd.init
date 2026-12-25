@@ -1,0 +1,32 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          audiocd
+# Required-Start:    $local_fs $syslog
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Audio CDs from a USB drive, for audiolib
+### END INIT INFO
+
+PIDFILE=/run/audiocd.pid
+
+case "$1" in
+start)
+	echo "Starting audiocd"
+	start-stop-daemon -S -b -m -p $PIDFILE -x /usr/bin/python3 -- /usr/bin/audiocd
+	;;
+stop)
+	echo "Stopping audiocd"
+	start-stop-daemon -K -p $PIDFILE -s TERM --retry 5
+	rm -f $PIDFILE
+	;;
+restart)
+	$0 stop
+	$0 start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0

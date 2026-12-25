@@ -30,7 +30,7 @@ class FakePlayer(A.Player):
 
     def __init__(self):
         self.started, self.calls = [], []
-        self.state, self.uri = "STOPPED", ""
+        self.state, self.uri, self.rel = "STOPPED", "", 0
         super().__init__(0, FakeRadio())
 
     def _watch(self):
@@ -61,12 +61,15 @@ class FakePlayer(A.Player):
         self.calls.append(action)
         if action == "SetAVTransportURI":
             self.uri = args[0][1]
+        elif action == "Seek":
+            self.rel = A.seconds(args[1][1])
         elif action == "Play":
             self.state = "PLAYING"
             self.started.append(self.uri)
         elif action == "Stop":
             self.state = "STOPPED"
-        return (f"<CurrentTransportState>{self.state}</CurrentTransportState>"
+        return (f"<RelTime>{A.clock(self.rel)}</RelTime>"
+                f"<CurrentTransportState>{self.state}</CurrentTransportState>"
                 f"<CurrentURI>{self.uri}</CurrentURI>")
 
 
@@ -953,6 +956,156 @@ class AirPlayTest(unittest.TestCase):
         self.assertFalse(A.airplay_control(on, "prev"))
         self.assertFalse(A.airplay_control(on, "seek"))
         self.assertEqual(got, ["play", "play", "next", "prev"])
+
+
+class FakeDisc(A.Disc):
+    def __init__(self, tracks=(100, 60, 200, 4), title="Album", did="D"):
+        super().__init__()
+        self.now = {"state": "disc", "id": did, "title": title, "artist": "Band", "art": True,
+                    "tracks": [{"n": i + 1, "title": title and f"Song {i + 1}", "artist": "",
+                                "sectors": s * 75} for i, s in enumerate(tracks)]}
+
+    def art(self):
+        return b"JPEG"
+
+
+class CdTest(unittest.TestCase):
+    """The CD: tracks in the queue, one stream for a row of them."""
+    U = A.AUDIOCD + "/D/%s.wav"
+
+    def setUp(self):
+        self.p = FakePlayer()
+        self.p.disc = FakeDisc()
+        real = A.output_status
+        A.output_status = lambda: {"source": "upnp"}
+        self.addCleanup(setattr, A, "output_status", real)
+
+    def play(self, i=0):
+        self.p.play(self.p.disc.items(), i)
+        self.p.watch()
+        self.p.started_at -= 10
+
+    def at(self, t, rounds=1):
+        self.p.rel = t
+        self.p.watch(rounds)
+        s = self.p.status()
+        return self.p.pos, s["track"]["title"], s["time"], s["duration"]
+
+    def test_one_stream_and_the_queue_follows(self):
+        self.play()
+        self.assertEqual(self.at(99), (0, "Song 1", "0:01:39", "0:01:40"))
+        self.assertEqual(self.at(100), (1, "Song 2", "0:00:00", "0:01:00"))
+        self.assertEqual(self.at(161), (2, "Song 3", "0:00:01", "0:03:20"))
+        self.assertEqual(self.p.started, [self.U % "1-2-3-4"])
+
+    def test_the_time_of_the_song_before_is_not_believed(self):
+        self.p.play(self.p.disc.items(), 1)
+        self.p.rel = 150
+        self.p.watch()
+        self.assertEqual((self.p.pos, self.p.status()["track"]["title"]), (1, "Song 2"))
+
+    def test_the_end_also_after_a_short_last_track(self):
+        self.play()
+        self.at(359)                    # the last 4 s were never seen
+        self.p.state = "STOPPED"
+        self.p.watch()
+        self.assertEqual((self.p.queue, len(self.p.started)), ([], 1))
+
+    def test_next_and_jump_begin_a_stream(self):
+        self.play()
+        self.p.step(1)
+        self.assertEqual(self.p.started[-1], self.U % "2-3-4")
+        self.p.jump(self.p.queue[3]["qid"])
+        self.assertEqual(self.p.started[-1], self.U % "4")
+        self.p.step(-1)
+        self.assertEqual((self.p.started[-1], self.p.pos), (self.U % "3-4", 2))
+
+    def test_seek_within_the_track(self):
+        self.play()
+        self.at(110)
+        self.p.state = "PAUSED_PLAYBACK"
+        self.p.seek(30)
+        self.assertEqual(self.p.rel, 130)
+        self.p.stream["from"][1] = 100.4
+        self.p.seek(0)
+        self.assertEqual(self.p.rel, 101)       # not in the track before
+
+    def test_library_songs_among_the_tracks(self):
+        self.p.play(self.p.disc.items()[:2] + [item(9)] + self.p.disc.items()[2:], 0)
+        self.p.started_at -= 10
+        self.assertEqual(self.p.started, [self.U % "1-2"])
+        self.at(159)
+        for want in ("http://m/9.flac", self.U % "3-4"):
+            self.p.state = "STOPPED"
+            self.p.watch()
+            self.assertEqual(self.p.started[-1], want)
+            self.p.watch()
+
+    def test_the_queue_changed_meanwhile(self):
+        self.play()
+        self.at(50)
+        self.p.edit(remove=self.p.queue[1]["qid"])
+        self.at(100)                    # track 2 begins, but it was taken out
+        self.assertEqual((self.p.started[-1], self.p.pos), (self.U % "3-4", 1))
+        self.p.edit(clear=True)
+        self.p.started_at -= 10
+        self.at(50)
+        self.p.rel = 201
+        self.p.watch()
+        self.assertEqual((self.p.queue, self.p.state), ([], "STOPPED"))
+
+    def test_another_order(self):
+        self.play()
+        self.p.set_shuffle(True)
+        self.at(50)
+        self.assertEqual(len(self.p.started), 1)        # what plays, plays on
+        want = [x["cd"] for x in self.p.queue[1:]]
+        self.at(100)
+        if want[0] != 2:
+            self.assertEqual(self.p.started[-1], self.U % "-".join(map(str, want)))
+
+    def test_it_stops_too_soon(self):
+        self.play()
+        self.at(120)
+        self.p.state = "STOPPED"
+        self.p.watch()
+        self.assertTrue(self.p.waits())
+        self.assertEqual((len(self.p.started), self.p.pos), (1, 1))
+        self.p.resume()
+        self.assertEqual(self.p.started[-1], self.U % "2-3-4")
+
+    def test_the_disc_goes(self):
+        self.p.play([item(1)] + self.p.disc.items(), 2)
+        self.p.disc.now = {"state": "empty"}
+        self.p.disc_changed(self.p.disc)
+        self.assertEqual(([x["id"] for x in self.p.queue], self.p.pos, self.p.state), (["t1"], -1, "STOPPED"))
+
+    def test_titles_that_come_late(self):
+        self.p.disc = FakeDisc(title="")
+        self.play()
+        self.assertEqual(self.p.status()["track"]["title"], "Track 1")
+        self.p.disc = FakeDisc()
+        self.p.disc_changed(self.p.disc)
+        t = self.p.status()["track"]
+        self.assertEqual((t["title"], t["artist"], t["album"]), ("Song 1", "Band", "Album"))
+        self.assertEqual((self.p.pos, len(self.p.started)), (0, 1))
+
+    def test_starred_with_its_cover(self):
+        self.play()
+        e, art = A.upnp_song(self.p, self.p.status())
+        self.assertEqual((e["title"], e["source"], e["art"], art), ("Song 1", "CD", "", b"JPEG"))
+
+    def test_undo_goes_back_to_the_place_in_the_track(self):
+        self.play()
+        self.at(130)
+        self.p.play([item(1), item(2)], 0)
+        self.assertEqual(self.p.undo["time"], 30)
+
+    def test_no_service_no_drive(self):
+        real, A.AUDIOCD = A.AUDIOCD, "http://127.0.0.1:1"
+        self.addCleanup(setattr, A, "AUDIOCD", real)
+        self.p.disc.look()
+        self.assertEqual(self.p.disc.status(), {"state": "nodrive", "items": []})
 
 
 if __name__ == "__main__":

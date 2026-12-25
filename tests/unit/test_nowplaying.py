@@ -68,6 +68,14 @@ class ViewTest(unittest.TestCase):
     def test_quality_is_what_the_wire_carries(self):
         self.assertEqual(self.track("verified")["quality"], "96 kHz · 24-bit")
 
+    def test_a_cd(self):
+        v = self.view({"state": "PLAYING", "cd": 2, "time": "0:00:05", "duration": "0:04:00",
+                       "output": {"source": "upnp"}, "queue": {"length": 15},
+                       "track": {"title": "Song 2", "artist": "Band", "album": "Album",
+                                 "art": "/api/cd/art?v=x", "rate": 44100, "bits": 16}})
+        self.assertEqual((v["chip"], v["title"], v["art"], v["quality"]),
+                         ("CD", "Song 2", "http://none/api/cd/art?v=x", "44.1 kHz · 16-bit"))
+
     def test_idle(self):
         self.assertEqual(self.view({"state": "STOPPED"})["mode"], "idle")
 

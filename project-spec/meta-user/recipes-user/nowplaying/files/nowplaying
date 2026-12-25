@@ -995,10 +995,13 @@ def source_view(model, air):
         fmt = upin.get("format") or ""
         bits = bits or {"S16": 16, "S24": 24, "S32": 32}.get(fmt[:3])
         q = khz(rate) + (f" · {bits}-bit" if bits else "")
-        v.update(mode="upnp", chip="LIBRARY" if st.get("queue", {}).get("length") else "UPNP",
+        art = t.get("art") or None
+        if art and art.startswith("/"):         # the CD's, from audiolib itself
+            art = model.api + art
+        v.update(mode="upnp", chip="CD" if st.get("cd") else
+                 "LIBRARY" if st.get("queue", {}).get("length") else "UPNP",
                  title=t.get("title") or "UPnP", artist=t.get("artist", ""),
-                 album=t.get("album", ""), art=t.get("art") or None,
-                 art_src=t.get("art"), playing=playing, controls=True,
+                 album=t.get("album", ""), art=art, art_src=art, playing=playing, controls=True,
                  elapsed=min(el, du) if du else el, duration=du or None, quality=q)
         return v
     return v

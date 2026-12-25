@@ -97,6 +97,7 @@ RADIOS = [
     ("fiphiphop", FIP, "FIP Hip-Hop", RF.format("fiphiphop"), "AAC", 192, 48000, None),
 ]
 UA = {"User-Agent": "AudioOne/1.0"}
+AUDIOCD = os.environ.get("AUDIOLIB_CD", "http://127.0.0.1:8090")   # the audiocd service
 
 
 # ---------------------------------------------------------------- UPnP ---
@@ -335,6 +336,87 @@ class Radio:
             r["now"], r["pending"] = self.latest(st["id"])
             out.append(r)
         return out
+
+
+# ------------------------------------------------------------------ CD ---
+
+def seconds(hms):
+    """"0:03:20" as a number; 0 for what isn't a time."""
+    try:
+        return sum(float(x) * 60 ** i for i, x in enumerate(reversed(hms.split(":"))))
+    except ValueError:
+        return 0
+
+
+def clock(s):
+    return "%d:%02d:%02d" % (s // 3600, s // 60 % 60, s % 60)
+
+
+class Disc(threading.Thread):
+    """The CD in the USB drive, as the audiocd service sees it. Its tracks
+    are queue items like any other; Player plays a row of them as one
+    stream, so there is no gap between them."""
+
+    def __init__(self, changed=lambda disc: None):
+        super().__init__(daemon=True)
+        self.changed = changed          # called when the disc or its titles change
+        self.now = {"state": "nodrive"}
+
+    def run(self):
+        while True:
+            try:
+                self.look()
+            except Exception as e:      # the next look may work
+                log.debug("CD: %s", e)
+            time.sleep(2)
+
+    def look(self):
+        try:
+            with urllib.request.urlopen(AUDIOCD + "/disc", timeout=5) as r:
+                d = json.load(r)
+        except (OSError, ValueError):
+            d = {"state": "nodrive"}
+        old, self.now = self.now, d
+        key = lambda x: (x.get("id"), x.get("title"), x.get("art"))
+        if key(d) != key(old):
+            self.changed(self)
+
+    def items(self):
+        """The disc's tracks as queue items."""
+        d = self.now
+        if d.get("state") != "disc":
+            return []
+        art = "/api/cd/art?v=" + d["id"] if d.get("art") else ""
+        out = []
+        for t in d["tracks"]:
+            sec = t["sectors"] / 75
+            it = {"id": f"cd/{d['id']}/{t['n']}", "cd": t["n"], "disc": d["id"],
+                  "title": t["title"] or f"Track {t['n']}",
+                  "artist": t["artist"] or d.get("artist", ""),
+                  "album": d.get("title") or "Audio CD", "art": art, "track": t["n"],
+                  "rate": 44100, "bits": 16, "mime": "audio/x-cd",
+                  "seconds": sec, "duration": clock(sec)}
+            it["url"] = it["id"]        # Player makes the stream's address
+            out.append(it)
+        return out
+
+    def status(self):
+        """For the page."""
+        d = {k: self.now[k] for k in ("state", "id", "title", "artist", "year", "names",
+                                      "sure", "extra", "reading") if k in self.now}
+        return dict(d, items=self.items())
+
+    def art(self):
+        with urllib.request.urlopen(AUDIOCD + "/art", timeout=5) as r:
+            return r.read()
+
+    def eject(self):
+        req = urllib.request.Request(AUDIOCD + "/eject", data=b"{}")
+        try:
+            with urllib.request.urlopen(req, timeout=30):
+                pass
+        except urllib.error.HTTPError as e:
+            raise OSError(json.load(e).get("error", str(e)))
 
 
 # ------------------------------------------------------------- library ---
@@ -682,6 +764,10 @@ class Player:
         # queue that waits
         self.held, self.held_at = None, 0.0
         self.held_air = None            # the AirPlay song paused there
+        # CD tracks that follow each other in the queue play as one stream:
+        # {"uri", "items": the queue's entries, "from": where each begins (s)}
+        self.stream = None
+        self.disc = Disc(self.disc_changed)
         # impatient clicks: each play request takes a ticket before its
         # (possibly slow) container fetch; only the newest one plays, and
         # the same track asked again within REPEAT_S isn't restarted
@@ -731,13 +817,45 @@ class Player:
                 return
             time.sleep(0.1)
 
+    def _cd_stream(self, item):
+        """The CD tracks from the current entry on, up to the next entry
+        that isn't one of this disc."""
+        row = [item]
+        for x in self.queue[self.pos + 1:]:
+            if x.get("disc") != item["disc"]:
+                break
+            row.append(x)
+        at = [0] + list(itertools.accumulate(x["seconds"] for x in row))
+        return {"items": row, "from": at[:-1], "length": at[-1], "time": 0,
+                "uri": "%s/%s/%s.wav" % (AUDIOCD, item["disc"], "-".join(str(x["cd"]) for x in row))}
+
+    def _place(self, t):
+        """Stream time -> (which of its tracks, time in that track). For a
+        moment after a start gmrender still tells the old track's time, so
+        the first seconds count as the first track."""
+        st = self.stream
+        if time.monotonic() - self.started_at < 3 and t > 5:
+            return 0, 0
+        i = max(i for i, a in enumerate(st["from"]) if a <= t + 0.001)
+        return i, t - st["from"][i]
+
     def _start(self, item):
         t0, before = time.monotonic(), self._output()
+        self.stream = self._cd_stream(item) if item.get("cd") else None
+        if self.stream:
+            item["uri"] = self.stream["uri"]
+            for x in self.stream["items"]:
+                x["uri"] = item["uri"]
+            item["didl"] = (
+                '<item id="cd" parentID="cd" restricted="1"><dc:title>Audio CD</dc:title>'
+                '<upnp:class>object.item.audioItem.musicTrack</upnp:class>'
+                '<res protocolInfo="http-get:*:audio/x-cd:*">%s</res></item>'
+                % html.escape(item["uri"]))
         meta = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/'
                 'DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
                 'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
                 + item["didl"] + "</DIDL-Lite>")
-        self.avt("SetAVTransportURI", [("CurrentURI", item["url"]),
+        self.avt("SetAVTransportURI", [("CurrentURI", item.get("uri") or item["url"]),
                                        ("CurrentURIMetaData", meta)])
         self.avt("Play", [("Speed", 1)])
         item["played"] = True
@@ -781,8 +899,9 @@ class Player:
              and not self.interrupted and self.last_state == "PLAYING"}
         if u["playing"] and not self.queue[self.pos].get("radio"):
             try:
-                t = field(self.avt("GetPositionInfo"), "RelTime").split(":")
-                u["time"] = sum(float(x) * 60 ** i for i, x in enumerate(reversed(t)))
+                u["time"] = seconds(field(self.avt("GetPositionInfo"), "RelTime"))
+                if self.stream:
+                    u["time"] = self._place(u["time"])[1]
             except (OSError, ValueError):
                 pass
         self.undo = u
@@ -1000,14 +1119,17 @@ class Player:
     def transport(self):
         return field(self.avt("GetTransportInfo"), "CurrentTransportState")
 
-    def seek(self, seconds):
+    def seek(self, to):
         """Jump within the track. A pause that reaches gmrender before the
         sound is back makes it lose the place: so wait for that (the lock
         holds pause and resume back)."""
-        s = max(0, int(seconds))
+        s = max(0, int(to))
         with self.lock:
-            self.avt("Seek", [("Unit", "REL_TIME"),
-                              ("Target", "%d:%02d:%02d" % (s // 3600, s // 60 % 60, s % 60))])
+            if self.stream and self.current in self.stream["items"]:
+                # within the track that plays: from its place in the stream,
+                # rounded up so as not to land in the track before
+                s = -int(-(s + self.stream["from"][self.stream["items"].index(self.current)]) // 1)
+            self.avt("Seek", [("Unit", "REL_TIME"), ("Target", clock(s))])
             end = time.monotonic() + 2
             while self.transport() == "PLAYING" and time.monotonic() < end:
                 t = field(self.avt("GetPositionInfo"), "RelTime").split(":")
@@ -1050,7 +1172,7 @@ class Player:
                     st = field(self.avt("GetTransportInfo"),
                                "CurrentTransportState")
                     uri = field(self.avt("GetMediaInfo"), "CurrentURI")
-                    if self.current and uri and uri != self.current["url"]:
+                    if self.current and uri and uri != (self.current.get("uri") or self.current["url"]):
                         log.info("another controller took over: queue dropped")
                         self.queue, self.pos, self.current = [], -1, None
                         self.rev += 1
@@ -1062,6 +1184,18 @@ class Player:
                         self.interrupted, self.last_state = True, None
                         log.info("another source took over: the queue waits")
                         continue
+                    if self.stream and st in ("PLAYING", "PAUSED_PLAYBACK"):
+                        if self._follow_cd():
+                            continue
+                    if st == "STOPPED" and self.last_state == "PLAYING" and self.stream \
+                            and self.stream["time"] < self.stream["length"] - 10:
+                        # it ended too soon: the disc is out or can't be read
+                        self.interrupted, self.last_state = True, None
+                        log.warning("the CD stopped before its end")
+                        continue
+                    if st == "STOPPED" and self.last_state == "PLAYING" and self.stream:
+                        # a last track of a few seconds may have gone by unseen
+                        self.pos = self._find(self.stream["items"][-1]["qid"]) or self.pos
                     if st == "STOPPED" and self.last_state == "PLAYING":
                         if self.current and self.current.get("radio"):
                             # a live stream never ends: it dropped. Reconnect.
@@ -1079,6 +1213,54 @@ class Player:
                     self.last_state = st
             except OSError as e:
                 log.debug("watch: %s", e)
+
+    def _follow_cd(self):
+        """The stream goes on by itself: move the queue along with it. True
+        if something else was started, as the queue has changed since."""
+        s = self.stream
+        s["time"] = seconds(field(self.avt("GetPositionInfo"), "RelTime"))
+        i = self._place(s["time"])[0]
+        was = s["items"].index(self.current) if self.current in s["items"] else i
+        if i <= was:
+            return False
+        gone, now = s["items"][was + 1:i + 1], s["items"][i]
+        if self.queue[self.pos + 1:self.pos + 1 + len(gone)] == gone:
+            self.pos, self.current = self.pos + len(gone), now
+            for x in gone:
+                x["played"] = True
+            log.info("play CD track %s", now["cd"])
+            return False
+        if self.pos + 1 < len(self.queue):
+            self.pos += 1
+            self._start(self.queue[self.pos])
+        else:                           # what came next was taken out
+            self.avt("Stop")
+            self.queue, self.pos, self.current, self.stream = [], -1, None, None
+            self.rev += 1
+        return True
+
+    def disc_changed(self, disc):
+        """Another disc, or none: its tracks leave the queue, and play stops
+        if one was on. The same with new titles: show them."""
+        new = {x["id"]: x for x in disc.items()}
+        with self.lock:
+            if not any(x.get("cd") for x in self.queue):
+                return
+            for x in self.queue:
+                if x["id"] in new:
+                    x.update({k: new[x["id"]][k] for k in ("title", "artist", "album", "art")})
+            cur = self.queue[self.pos] if self.pos >= 0 else None
+            self.queue = [x for x in self.queue if not x.get("cd") or x["id"] in new]
+            self.rev += 1
+            if not cur or cur in self.queue:
+                self.pos = self.queue.index(cur) if cur else -1
+                return
+            self.pos, self.current, self.stream, self.last_state = -1, None, None, None
+            self.interrupted = False
+            try:
+                self.avt("Stop")
+            except OSError as e:
+                log.warning("stop: %s", e)
 
     def status(self):
         out = {}
@@ -1098,6 +1280,12 @@ class Player:
                     it = items[0]
                     out["track"] = {k: it[k] for k in (
                         "title", "artist", "album", "art", "rate", "bits")}
+            st, cur = self.stream, self.current
+            if st and cur in st["items"] and out["state"] != "STOPPED":
+                i, t = self._place(seconds(out["time"]))
+                x = st["items"][max(i, st["items"].index(cur))]
+                out.update(time=clock(t), duration=x["duration"], cd=x["cd"], track={
+                    k: x[k] for k in ("title", "artist", "album", "art", "rate", "bits", "id")})
         except OSError as e:
             out["error"] = str(e)
         out["queue"] = {"pos": self.pos, "length": len(self.queue), "rev": self.rev,
@@ -1706,7 +1894,8 @@ class SpotifyLink(threading.Thread):
 
 SERVICES = [("audiohub", "/run/audiohub.pid"), ("spdifmon", "/run/spdifmon.pid"),
             ("shairport-sync", "/run/shairport-sync.pid"), ("soloist", "/run/soloist.pid"),
-            ("nowplaying", "/run/nowplaying.pid"), ("gmediarender", None)]
+            ("nowplaying", "/run/nowplaying.pid"), ("gmediarender", None),
+            ("audiocd", "/run/audiocd.pid")]
 _rauc = {"at": 0.0, "slots": []}
 
 
@@ -2037,12 +2226,15 @@ API_DOC = {
         "GET /api/cover?album=<id>|item=<id>": "the cover inside the music file, "
                                                "640 pixels at most (404: none)",
         "GET /api/queue": "the tracks around the current one in the play queue",
+        "GET /api/cd": "the CD in the USB drive and its tracks",
         "GET /api/recent": "the last 10 songs that sounded for 30 s, any source, newest "
                            "first (at: when it began); forgotten at a restart",
         "GET /api/system": "board health: uptime, temperature, storage, services",
         "POST /api/queue": "body {\"add\": {\"item\"|\"container\"|\"search\": ...}, "
                            "\"soon\": true: after the current track}, or {\"remove\": qid}, "
                            "{\"move\": qid, \"before\": qid}, {\"clear\": true}, {\"shuffle\": true or false}, {\"undo\": the number an answer gave}; not cross-origin",
+        "POST /api/cd/eject": "stop the CD and open the drive; /api/play and add take "
+                              "{\"cd\": track, 0 for all}",
         "POST /api/star": "star what plays now (body {}), or a song of /api/recent (body {\"recent\": id}); not cross-origin",
         "POST /api/unstar": "body {\"id\": ...}: remove an entry; not cross-origin",
     },
@@ -2171,7 +2363,12 @@ def upnp_song(player, st, ask=True):
     t = st.get("track")
     if t and t.get("title"):
         e = {k: t.get(k, "") for k in ("title", "artist", "album", "art")}
-        e["source"] = "Library"
+        e["source"] = "CD" if st.get("cd") else "Library"
+        if st.get("cd") and e["art"]:   # the cover leaves with the disc: keep it
+            try:
+                return dict(e, art=""), player.disc.art()
+            except OSError:
+                e["art"] = ""
         return e, None
     return None
 
@@ -2391,6 +2588,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, b, "image/jpeg", "max-age=604800")
             if u.path == "/api/queue":
                 return self.send(200, player.upcoming())
+            if u.path == "/api/cd":
+                return self.send(200, player.disc.status())
+            if u.path == "/api/cd/art":
+                return self.send(200, player.disc.art(), "image/jpeg", "max-age=86400")
             if u.path == "/api/recent":
                 return self.send(200, self.server.recent.listing(self.server.stars))
             if u.path.startswith("/api/recent/art/"):
@@ -2414,6 +2615,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     st["monitor"] = {}
                 st["server"] = lib.name
+                st["disc"] = {k: player.disc.now.get(k) for k in ("state", "id", "title")}
                 st["spotify"] = player.spotify.status()
                 np = shown()
                 air = airplay_now(player, st["output"].get("source"))
@@ -2463,6 +2665,14 @@ class Handler(BaseHTTPRequestHandler):
                                      {"error": "the queue has changed"})
                 ticket = player.ticket()
                 turn_on = bool(body.get("shuffle"))
+                if "cd" in body:        # this track of the CD and the rest; 0: all of it
+                    items = player.disc.items()
+                    if not items:
+                        return self.send(409, {"error": "no audio CD in the drive"})
+                    idx = next((i for i, x in enumerate(items) if x["cd"] == body["cd"]),
+                               random.randrange(len(items)) if player.shuffle or turn_on else 0)
+                    started = player.play(items, idx, ticket, turn_on)
+                    return self.send(200, undoable({"ok": True, "started": started}))
                 key = (("s", body["search"]) if "search" in body
                        else ("c", body["container"]))
                 items = lib.cached(key)
@@ -2501,7 +2711,9 @@ class Handler(BaseHTTPRequestHandler):
                 # current track; or remove, move (before), clear
                 if "add" in body:
                     a = body["add"]
-                    if "item" in a:
+                    if "cd" in a:
+                        items = [x for x in player.disc.items() if a["cd"] in (0, x["cd"])]
+                    elif "item" in a:
                         items = [x for x in [lib.item(a["item"])] if x]
                     elif "search" in a:
                         items = lib.cached(("s", a["search"])) or lib.fetch(("s", a["search"]))
@@ -2524,6 +2736,10 @@ class Handler(BaseHTTPRequestHandler):
                                  bool(body.get("clear")))
                 return self.send(200 if ok else 409, undoable({"ok": True}) if ok else
                                  {"error": "the queue has changed"})
+            if u.path == "/api/cd/eject":
+                player.disc.eject()     # its tracks leave the queue at the next look
+                player.disc.look()
+                return self.send(200, {"ok": True})
             if u.path == "/api/star":
                 # star what plays now (a radio entry keeps the song before
                 # in "previous" when it changed under a minute ago), or
@@ -2646,6 +2862,7 @@ def main():
     threading.Thread(target=srv.lib.find, daemon=True).start()
     srv.radio = Radio()
     srv.player = Player(conf["renderer"].getint("port"), srv.radio)
+    srv.player.disc.start()
     srv.player.spotify = Spotify()
     srv.player.spotify.start()
     global SPOTIFY

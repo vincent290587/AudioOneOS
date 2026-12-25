@@ -1,0 +1,731 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""audiocd: play audio CDs from a USB drive.
+
+Watches the drive, reads the disc with cd-paranoia ahead of the player into
+memory (nothing is written to storage), and serves it on 127.0.0.1 as one
+WAV stream, so gmrender plays the tracks without gaps. audiolib is its only
+client; the page never talks to it.
+
+  GET  /disc                what is in the drive (JSON)
+  GET  /art                 its cover
+  GET  /<id>/1-2-3.wav      these tracks in a row; Range works, for seeking
+  POST /eject
+
+Titles and covers come from MusicBrainz and the Cover Art Archive. Only the
+track positions are sent. They are kept in DISCS_DIR; a disc plays without
+them, and they are asked for again later.
+"""
+
+import base64
+import collections
+import configparser
+import fcntl
+import hashlib
+import json
+import logging
+import logging.handlers
+import os
+import re
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CONF = ("/etc/audiocd.conf", "/data/etc/audiocd.conf")
+DISCS_DIR = os.environ.get("AUDIOCD_DISCS", "/data/audiocd")
+PARANOIA = os.environ.get("AUDIOCD_READER", "cd-paranoia")
+MB = "https://musicbrainz.org/ws/2/discid/"
+CAA = "https://coverartarchive.org/"
+UA = {"User-Agent": "audiocd/1.0"}
+
+SECTOR = 2352               # bytes: 588 frames of 16-bit stereo
+BLOCK = 75                  # sectors kept together: one second
+SESSION_GAP = 11400         # sectors between the audio of an enhanced CD and its data
+
+log = logging.getLogger("audiocd")
+
+
+# ---------------------------------------------------------------- drive ---
+
+class Drive:
+    """A CD drive, through the kernel's cdrom ioctls."""
+    TOCHDR, TOCENTRY, EJECT, STATUS, LOCK = 0x5305, 0x5306, 0x5309, 0x5326, 0x5329
+    MCN = 0x5311
+
+    def __init__(self, dev):
+        self.dev = dev
+
+    def _open(self):
+        # NONBLOCK: also without a disc, and it doesn't lock the door
+        return os.open(self.dev, os.O_RDONLY | os.O_NONBLOCK)
+
+    def status(self):
+        """"nodrive", "empty", "open", "busy" or "disc"."""
+        try:
+            fd = self._open()
+        except OSError:
+            return "nodrive"
+        try:
+            return {1: "empty", 2: "open", 3: "busy", 4: "disc"}.get(
+                fcntl.ioctl(fd, self.STATUS, 0x7fffffff), "empty")
+        except OSError:
+            return "nodrive"
+        finally:
+            os.close(fd)
+
+    def toc(self):
+        """([(track, start sector, is audio)], end of the disc)."""
+        fd = self._open()
+        try:
+            h = bytearray(2)
+            fcntl.ioctl(fd, self.TOCHDR, h)
+
+            def entry(t):
+                b = bytearray(struct.pack("BBBxiB3x", t, 0, 1, 0, 0))
+                fcntl.ioctl(fd, self.TOCENTRY, b)
+                x = struct.unpack("BBBxiB3x", b)
+                return x[3], not x[1] >> 4 & 4
+            return [(t, *entry(t)) for t in range(h[0], h[1] + 1)], entry(0xAA)[0]
+        finally:
+            os.close(fd)
+
+    def barcode(self):
+        b = bytearray(14)
+        try:
+            fd = self._open()
+            try:
+                fcntl.ioctl(fd, self.MCN, b)
+            finally:
+                os.close(fd)
+        except OSError:
+            return ""
+        s = bytes(b[:13]).decode("ascii", "ignore")
+        return s if s.isdigit() and s.strip("0") else ""
+
+    def eject(self):
+        fd = self._open()
+        try:
+            fcntl.ioctl(fd, self.LOCK, 0)
+            fcntl.ioctl(fd, self.EJECT)
+        finally:
+            os.close(fd)
+
+
+class Image:
+    """A disc image (cue sheet with one bin file) instead of a drive: tests."""
+
+    def __init__(self, dev):
+        self.dev, self.gone = dev, False
+
+    def status(self):
+        return "open" if self.gone else "disc" if os.path.exists(self.dev) else "empty"
+
+    def toc(self):
+        with open(self.dev) as f:
+            s = f.read()
+        size = os.path.getsize(os.path.join(os.path.dirname(self.dev),
+                                            re.search(r'FILE "(.+?)"', s)[1]))
+        t = re.findall(r"TRACK (\d+) (\w+).*?INDEX 01 (\d+):(\d+):(\d+)", s, re.S)
+        return [(int(n), (int(m) * 60 + int(sec)) * 75 + int(f), kind == "AUDIO")
+                for n, kind, m, sec, f in t], size // SECTOR
+
+    def barcode(self):
+        return ""
+
+    def eject(self):
+        self.gone = True
+
+
+# ----------------------------------------------------------------- disc ---
+
+class Disc:
+    """The audio tracks of a disc: self.tracks = {number: (start, sectors)}."""
+
+    def __init__(self, toc, end, barcode=""):
+        audio = [t for t in toc if t[2]]
+        self.barcode, self.tracks = barcode, {}
+        self.extra = len(audio) < len(toc)
+        for t, start, is_audio in toc:
+            if not is_audio:
+                continue
+            after = next((x for x in toc if x[1] > start), None)
+            stop = after[1] if after else end
+            if after and not after[2] and after is toc[-1]:
+                stop -= SESSION_GAP     # the data is a session of its own
+            if stop > start:
+                self.tracks[t] = (start, stop - start)
+        self.end = max((a + n for a, n in self.tracks.values()), default=0)
+        self.id = self._id() if self.tracks else ""
+
+    def _id(self):
+        """MusicBrainz's disc ID."""
+        s = "%02X%02X%08X" % (min(self.tracks), max(self.tracks), self.end + 150)
+        s += "".join("%08X" % (self.tracks[i][0] + 150 if i in self.tracks else 0)
+                     for i in range(1, 100))
+        return base64.b64encode(hashlib.sha1(s.encode()).digest()).decode() \
+            .translate(str.maketrans("+/=", "._-"))
+
+    def toc_query(self):
+        return "+".join(map(str, [min(self.tracks), max(self.tracks), self.end + 150]
+                            + [a + 150 for a, _ in self.tracks.values()]))
+
+    def track_at(self, sector):
+        """(track number, sectors into it)."""
+        return next(((t, sector - a) for t, (a, n) in self.tracks.items()
+                     if a <= sector < a + n), (None, 0))
+
+
+# --------------------------------------------------------------- reader ---
+
+class Reader(threading.Thread):
+    """Keeps the seconds around the player in memory. The drive reads until
+    `ahead` s are waiting, then rests until fewer than `low` s are left."""
+    BEHIND = 60             # s kept for a jump back
+
+    def __init__(self, drive, disc, ahead, low, speed):
+        super().__init__(daemon=True)
+        self.drive, self.disc, self.ahead, self.low = drive, disc, ahead, low
+        self.speed = speed
+        self.cv = threading.Condition()
+        self.blocks = collections.OrderedDict()     # number -> bytes
+        self.plan, self.at = [], 0      # block numbers in playing order, and where it is
+        self.filling = True
+        self.proc, self.next = None, None           # the reading process, its next block
+        self.pad = b""                  # silence before its first sector
+        self.error, self.closed = "", False
+        self.skips = 0                  # places the drive could not read right
+        self.start()
+
+    def size(self, b):
+        return max(0, min(BLOCK, self.disc.end - b * BLOCK)) * SECTOR
+
+    def follow(self, plan, at):
+        """The player is at plan[at] and goes on from there."""
+        with self.cv:
+            self.plan, self.at = plan, at
+            self.error = ""
+            self.filling = True
+            self.cv.notify_all()
+
+    def get(self, plan, at, timeout=60):
+        """Block plan[at]; waits for the drive. None: it can't be had."""
+        end = time.monotonic() + timeout
+        with self.cv:
+            if plan is self.plan and at != self.at:
+                self.at = at
+                self.cv.notify_all()
+            while plan[at] not in self.blocks:
+                if plan is not self.plan or self.closed or self.error or \
+                        not self.cv.wait(min(1, max(0, end - time.monotonic()))) and \
+                        time.monotonic() > end:
+                    return None
+            return self.blocks[plan[at]]
+
+    def waiting(self):
+        """Seconds read and not yet played."""
+        n = 0
+        for b in self.plan[self.at:self.at + self.ahead]:
+            if b not in self.blocks:
+                break
+            n += 1
+        return n
+
+    def _wanted(self):
+        """The next block to read, or None to rest."""
+        ready = self.waiting()
+        left = self.plan[self.at + ready:self.at + self.ahead]
+        if not left:
+            self.filling = False
+        elif ready < self.low:
+            self.filling = True
+        return left[0] if left and self.filling else None
+
+    def run(self):
+        tries = 0
+        while True:
+            with self.cv:
+                want = None if self.closed or self.error else self._wanted()
+                if self.closed:
+                    break
+                if want is None:
+                    self.cv.wait(5)
+                    continue
+            data = self._read(want)
+            with self.cv:
+                if data:
+                    tries = 0
+                    self.blocks[want] = data
+                    self._forget()
+                elif not self.closed:
+                    tries += 1
+                    if tries >= 3:
+                        tries, self.error = 0, "the disc can't be read here"
+                        log.warning("no data at second %d of the disc", want)
+                self.cv.notify_all()
+            if not data:
+                time.sleep(0.5)
+        self._stop()
+
+    def _forget(self):
+        keep = set(self.plan[max(0, self.at - self.BEHIND):self.at + self.ahead])
+        for b in [b for b in self.blocks if b not in keep]:
+            del self.blocks[b]
+
+    def _read(self, b):
+        if self.proc and self.next != b:
+            self._stop()
+        if not self.proc:
+            self._begin(b)
+        need, out, self.pad = self.size(b), self.pad, b""
+        try:
+            while len(out) < need and not self.closed:
+                d = self.proc.stdout.read(need - len(out))
+                if not d:
+                    break
+                out += d
+        except (OSError, ValueError):
+            pass
+        self.next = b + 1
+        if len(out) < need:
+            self._stop()
+            return None
+        if self.next * BLOCK >= self.disc.end:
+            self._stop()                # nothing after it: free the drive
+        return out
+
+    def _begin(self, b):
+        # A start in track terms means the same on every disc. The end is left
+        # out: cd-paranoia takes it for a length.
+        track, off = self.disc.track_at(b * BLOCK)
+        cmd = [PARANOIA, "-r", "-e", "-d", self.drive.dev]
+        if self.speed:
+            cmd += ["-S", str(self.speed)]
+        self.pad = b""
+        if track is None:               # no track begins the disc, or data does
+            track, a = next((t, a) for t, (a, _) in self.disc.tracks.items() if a > b * BLOCK)
+            self.pad = bytes((a - b * BLOCK) * SECTOR)
+        self.proc = subprocess.Popen(cmd + ["%d[.%d]-" % (track, off), "-"],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE)
+        self.next = b
+        threading.Thread(target=self._listen, args=(self.proc,), daemon=True).start()
+
+    def _listen(self, p):
+        """cd-paranoia's progress: only what it could not repair counts."""
+        said, last = [], None
+        for line in iter(p.stderr.readline, b""):
+            s = line.decode("ascii", "replace").strip()
+            m = re.match(r"##: (-?\d+) \[.*\] @ (-?\d+)", s)
+            if not m:
+                said = (said + [s])[-3:] if s else said
+            elif m[1] == "6":           # skip: gave up, the sound may be wrong
+                place = int(m[2]) // 2 // 588 // BLOCK if int(m[2]) > 0 else 0
+                if place != last:
+                    self.skips += 1
+                    log.warning("could not read second %d of the disc right", place)
+                last = place
+        p.stderr.close()
+        if p.wait() > 0 and said:       # < 0: we stopped it
+            log.warning("cd-paranoia: %s", " / ".join(said))
+
+    def _stop(self):
+        p, self.proc, self.next = self.proc, None, None
+        if p:
+            p.kill()
+            p.wait()
+            p.stdout.close()
+
+    def close(self):
+        with self.cv:
+            self.closed = True
+            p = self.proc
+            self.cv.notify_all()
+        if p:
+            p.kill()
+        self.join(10)
+
+
+class Stream:
+    """Tracks in a row as one WAV file."""
+
+    def __init__(self, disc, numbers):
+        self.parts = [disc.tracks[n] for n in numbers]
+        self.length = sum(n for _, n in self.parts) * SECTOR
+        self.head = b"RIFF" + struct.pack("<I", self.length + 36) + b"WAVEfmt " + \
+            struct.pack("<IHHIIHH", 16, 1, 2, 44100, 176400, 4, 16) + \
+            b"data" + struct.pack("<I", self.length)
+        # the pieces: block, and what of it belongs to the stream
+        self.pieces, at = [], 0
+        for start, n in self.parts:
+            s = start
+            while s < start + n:
+                b = s // BLOCK
+                e = min((b + 1) * BLOCK, start + n)
+                k = (e - s) * SECTOR
+                self.pieces.append((at, b, (s - b * BLOCK) * SECTOR, k))
+                at, s = at + k, e
+        self.plan = []                  # blocks in order; a shared one only once
+        self.where = []                 # piece -> its place in the plan
+        for _, b, _, _ in self.pieces:
+            if not self.plan or self.plan[-1] != b:
+                self.plan.append(b)
+            self.where.append(len(self.plan) - 1)
+
+    def chunks(self, reader, first):
+        """The sound from byte `first` on (header not counted)."""
+        i = next((i for i, p in enumerate(self.pieces) if p[0] + p[3] > first), None)
+        if i is None:
+            return
+        plan = list(self.plan)          # its own: tells this request from an older one
+        reader.follow(plan, self.where[i])
+        for i in range(i, len(self.pieces)):
+            at, _, off, k = self.pieces[i]
+            data = reader.get(plan, self.where[i])
+            if data is None:
+                return
+            skip = max(0, first - at)
+            yield data[off + skip:off + k]
+
+
+# ---------------------------------------------------------------- titles ---
+
+def fetch(url, limit=8 << 20):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
+        return r.read(limit)
+
+
+def credit(x):
+    return "".join((c.get("name") or c.get("artist", {}).get("name", "")) + c.get("joinphrase", "")
+                   for c in x.get("artist-credit") or [])
+
+
+def pick(d, disc):
+    """The release (and its medium) in MusicBrainz's answer that fits the
+    disc best, as our own small dict, or None."""
+    best = None
+    exact = d.get("id") == disc.id
+    for r in d.get("releases") or []:
+        for m in r.get("media") or []:
+            tr = m.get("tracks") or []
+            if len(tr) < len(disc.tracks):
+                continue
+            mine = any(x.get("id") == disc.id for x in m.get("discs") or [])
+            if exact and not mine and any(
+                    x.get("id") == disc.id for k in r["media"] for x in k.get("discs") or []):
+                continue                # another disc of the same set
+            if not exact and len(tr) != len(disc.tracks):
+                continue
+            rank = (mine, bool(disc.barcode) and (r.get("barcode") or "").lstrip("0")
+                    == disc.barcode.lstrip("0"), r.get("status") == "Official",
+                    bool((r.get("cover-art-archive") or {}).get("front")),
+                    -int((r.get("date") or "9999")[:4]))
+            if best is None or rank > best[0]:
+                best = rank, r, m, tr
+    if not best:
+        return None
+    _, r, m, tr = best
+    title, many = r.get("title", ""), len(r.get("media") or []) > 1
+    if many and m.get("position"):
+        title += " (CD %s)" % m["position"]
+    return {"title": title, "artist": credit(r), "year": (r.get("date") or "")[:4],
+            "sure": exact,
+            # where a cover may be: this edition's, or else the album's
+            "covers": ["release/" + r["id"]] * bool((r.get("cover-art-archive") or {}).get("front"))
+            + ["release-group/" + g["id"] for g in [r.get("release-group") or {}] if g.get("id")],
+            "tracks": {str(t.get("position")): {
+                "title": t.get("title") or (t.get("recording") or {}).get("title", ""),
+                "artist": credit(t) or credit(t.get("recording") or {}) or credit(r)} for t in tr}}
+
+
+class Names(threading.Thread):
+    """Finds a disc's titles and cover, and keeps them."""
+    AGAIN = (20, 60, 300, 900, 3600)    # s until the next try, while the disc is in
+
+    def __init__(self, disc, enabled=True):
+        super().__init__(daemon=True)
+        self.disc, self.enabled = disc, enabled
+        self.path = os.path.join(DISCS_DIR, re.sub(r"[^\w.-]", "_", disc.id))
+        self.gone = threading.Event()
+        self.state, self.info, self.art = "asking" if enabled else "off", None, None
+        self._load()
+        if self.state == "asking":
+            self.start()
+
+    def _load(self):
+        try:
+            with open(self.path + ".json") as f:
+                self.info = json.load(f)
+            self.state = "found"
+        except (OSError, ValueError):
+            return
+        try:
+            with open(self.path + ".jpg", "rb") as f:
+                self.art = f.read()
+        except OSError:
+            if self.info.get("covers") and self.enabled:
+                self.state = "asking"   # the cover is still to come
+
+    def _keep(self, ext, data):
+        try:
+            os.makedirs(DISCS_DIR, exist_ok=True)
+            with open(self.path + ext + ".tmp", "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(self.path + ext + ".tmp", self.path + ext)
+        except OSError as e:
+            log.warning("titles not kept: %s", e)
+
+    def run(self):
+        for wait in self.AGAIN + (None,):
+            try:
+                if self.ask():
+                    return
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                log.info("titles: %s", e)
+            if self.state == "asking":
+                self.state = "waiting"  # the page: "titles later"
+            if wait is None or self.gone.wait(wait):
+                return
+
+    def ask(self):
+        """True: nothing left to ask."""
+        if not self.info:
+            q = urllib.parse.urlencode({"fmt": "json", "cdstubs": "no",
+                                        "inc": "artist-credits+recordings+release-groups"}, safe="+")
+            try:
+                d = json.loads(fetch(MB + self.disc.id + "?toc=" + self.disc.toc_query() + "&" + q))
+            except urllib.error.HTTPError as e:
+                if e.code not in (400, 404):
+                    raise
+                d = {}
+            info = pick(d, self.disc)
+            if self.gone.is_set():
+                return True
+            if not info:
+                self.state = "unknown"
+                log.info("disc %s: not in MusicBrainz", self.disc.id)
+                return True
+            self._keep(".json", json.dumps(info, ensure_ascii=False).encode())
+            self.info = info            # "found" once the cover is settled, too
+            log.info("disc found, %d titles", len(info["tracks"]))
+        while self.info.get("covers") and not self.art:
+            try:
+                art = fetch(CAA + self.info["covers"][0] + "/front-500")
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
+                del self.info["covers"][0]      # none there: don't ask again
+                self._keep(".json", json.dumps(self.info, ensure_ascii=False).encode())
+                continue
+            self._keep(".jpg", art)
+            self.art = art
+        self.state = "found"
+        return True
+
+
+# --------------------------------------------------------------- service ---
+
+class Service:
+    def __init__(self, drive, ahead=480, low=150, speed=8, lookup=True):
+        self.drive, self.lookup = drive, lookup
+        self.ahead, self.low, self.speed = ahead, low, speed
+        self.lock = threading.RLock()
+        self.state, self.problem = "nodrive", ""
+        self.disc = self.names = self.reader = None
+
+    def watch(self, period=2):
+        while True:
+            try:
+                self.look()
+            except Exception:           # the watch must go on
+                log.exception("watching the drive")
+            time.sleep(period)
+
+    def look(self):
+        st = self.drive.status()
+        if st == "disc" and self.disc or st == "disc" and self.state in ("data", "bad"):
+            return
+        if st == "busy" and self.disc:
+            return                      # it says so now and then while reading
+        if st != "disc":
+            self.forget()
+            if self.state != st:
+                log.info("drive: %s", st)
+            self.state, self.problem = st, ""
+            return
+        try:
+            disc = Disc(*self.drive.toc())
+        except OSError as e:
+            # right after insertion this may take a few tries
+            self.problem = str(e)
+            if self.state != "busy":
+                log.info("no track list yet: %s", e)
+            self.state = "busy"
+            return
+        if not disc.tracks:
+            self.state = "data"
+            log.info("drive: a disc without music")
+            return
+        disc.barcode = self.drive.barcode()
+        with self.lock:
+            self.disc, self.state, self.problem = disc, "disc", ""
+            self.names = Names(disc, self.lookup)
+        log.info("drive: audio CD %s, %d tracks, %d min", disc.id, len(disc.tracks),
+                 sum(n for _, n in disc.tracks.values()) // 75 // 60)
+
+    def forget(self):
+        with self.lock:
+            r, n = self.reader, self.names
+            self.disc = self.names = self.reader = None
+        if n:
+            n.gone.set()
+        if r:
+            r.close()
+
+    def stream(self, did, numbers):
+        with self.lock:
+            if not self.disc or self.disc.id != did or \
+                    not numbers or any(n not in self.disc.tracks for n in numbers):
+                return None, None
+            if not self.reader:
+                self.reader = Reader(self.drive, self.disc, self.ahead, self.low, self.speed)
+            return Stream(self.disc, numbers), self.reader
+
+    def eject(self):
+        self.forget()
+        self.drive.eject()
+        self.state = "open"
+
+    def status(self):
+        with self.lock:
+            disc, names, r = self.disc, self.names, self.reader
+        out = {"state": self.state}
+        if self.problem:
+            out["problem"] = self.problem
+        if not disc:
+            return out
+        info = names.info or {}
+        out.update(id=disc.id, names=names.state, extra=disc.extra,
+                   title=info.get("title", ""), artist=info.get("artist", ""),
+                   year=info.get("year", ""), sure=info.get("sure", False),
+                   art=bool(names.art), tracks=[])
+        for n, (_, sectors) in disc.tracks.items():
+            t = (info.get("tracks") or {}).get(str(n), {})
+            out["tracks"].append({"n": n, "title": t.get("title", ""),
+                                  "artist": t.get("artist", ""), "sectors": sectors})
+        if r:
+            with r.cv:
+                out["reading"] = {"ahead": r.waiting(), "skips": r.skips, "error": r.error}
+        return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "audiocd"
+
+    def log_message(self, fmt, *args):
+        log.debug(fmt, *args)
+
+    def send(self, code, body, ctype="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        svc = self.server.svc
+        if self.path == "/disc":
+            return self.send(200, svc.status())
+        if self.path.split("?")[0] == "/art":
+            art = svc.names.art if svc.names else None
+            return self.send(200, art, "image/jpeg") if art else self.send(404, {"error": "no cover"})
+        m = re.fullmatch(r"/([\w.-]+)/(\d+(?:-\d+)*)\.wav", self.path)
+        s, reader = svc.stream(m[1], [int(x) for x in m[2].split("-")]) if m else (None, None)
+        if not s:
+            return self.send(404, {"error": "not in the drive"})
+        total, first = len(s.head) + s.length, 0
+        last = total - 1
+        r = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        if r:
+            first, last = int(r[1]), min(int(r[2] or last), last)
+            if first > last:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{total}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+        self.send_response(206 if r else 200)
+        if r:
+            self.send_header("Content-Range", f"bytes {first}-{last}/{total}")
+        for k, v in (("Content-Type", "audio/wav"), ("Accept-Ranges", "bytes"),
+                     ("Content-Length", str(last - first + 1))):
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        left = last - first + 1
+        try:
+            if first < len(s.head):
+                h = s.head[first:][:left]
+                self.wfile.write(h)
+                left -= len(h)
+            if left:
+                for d in s.chunks(reader, max(0, first - len(s.head))):
+                    self.wfile.write(d[:left])
+                    left -= min(left, len(d))
+                    if not left:
+                        break
+        except OSError:
+            pass                        # the player has gone
+        if left:
+            self.close_connection = True
+
+    def do_POST(self):
+        if self.path != "/eject":
+            return self.send(404, {"error": "not found"})
+        try:
+            self.server.svc.eject()
+        except OSError as e:
+            return self.send(502, {"error": "the drive doesn't open: %s" % e.strerror})
+        self.send(200, {"ok": True})
+
+
+def main():
+    conf = configparser.ConfigParser()
+    conf.read_dict({"drive": {"device": "/dev/sr0", "speed": "8", "ahead": "480", "low": "150"},
+                    "titles": {"musicbrainz": "yes"},
+                    "http": {"port": "8090", "debug": "no"}})
+    conf.read(sys.argv[1] if len(sys.argv) > 1 else CONF)
+    log.setLevel(logging.DEBUG if conf["http"].getboolean("debug") else logging.INFO)
+    if os.path.exists("/dev/log") and not sys.stderr.isatty():
+        h = logging.handlers.SysLogHandler("/dev/log")
+        h.setFormatter(logging.Formatter("audiocd: %(message)s"))
+    else:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    log.addHandler(h)
+    d = conf["drive"]
+    dev = d["device"]
+    svc = Service((Image if dev.endswith(".cue") else Drive)(dev), d.getint("ahead"),
+                  d.getint("low"), d.getint("speed"), conf["titles"].getboolean("musicbrainz"))
+    srv = ThreadingHTTPServer(("127.0.0.1", conf["http"].getint("port")), Handler)
+    srv.daemon_threads, srv.svc = True, svc
+    threading.Thread(target=svc.watch, daemon=True).start()
+    log.info("serving on port %d, drive %s", srv.server_port, dev)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

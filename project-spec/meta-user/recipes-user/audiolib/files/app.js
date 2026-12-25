@@ -79,7 +79,7 @@ function parse(hash) {
   const args = rest.map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   if (page === "browse" && args[0]) return {page, ids: args};
   if (page === "search" && args[0]) return {page, q: args.join("/")};
-  return {page: ["starred", "now"].includes(page) ? page : "radio"};
+  return {page: ["starred", "now", "cd"].includes(page) ? page : "radio"};
 }
 const browseUrl = ids => "#/browse/" + ids.map(x => encodeURIComponent(x).replace(/%24/g, "$")).join("/");
 const searchUrl = q => "#/search/" + encodeURIComponent(q);
@@ -185,7 +185,7 @@ function playing(s) {
       artist: n.title ? n.artist : "", album: s.radio.name, art: n.art};
   }
   const t = s.track || {};
-  return {on: !!t.title, state: s.state, track: t, title: t.title, artist: t.artist, album: t.album, art: t.art, big: cover("item", t.id, t.title),
+  return {on: !!t.title, state: s.state, track: t, cd: s.cd, title: t.title, artist: t.artist, album: t.album, art: t.art, big: s.cd ? "" : cover("item", t.id, t.title),
     time: secs(s.time), duration: secs(s.duration)};
 }
 // both the title and, where known, artist and album: "Intro" is on many albums
@@ -275,6 +275,7 @@ const I = {
   add: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
   soon: "M4 6h11v2H4zM4 11h7v2H4zM4 16h7v2H4zM14 11.2v7.6a.7.7 0 0 0 1.1.6l5.6-3.8a.7.7 0 0 0 0-1.2l-5.6-3.8a.7.7 0 0 0-1.1.6z",
   shuffle: "M16.5 4 20.5 7.5 16.5 11V8.6h-1.6c-1 0-1.9.5-2.4 1.3l-3.1 4.7A4.9 4.9 0 0 1 5.300 16.800H3.500v-2.200h1.800c1 0 1.900-.5 2.400-1.300l3.100-4.700a4.900 4.900 0 0 1 4.100-2.200h1.600zM16.500 13v2.400h-1.600c-.7 0-1.400-.3-1.900-.8l-1.300 1.900a4.900 4.900 0 0 0 3.200 1.100h1.600V20l4-3.500zM3.500 6.400v2.200h1.800c.7 0 1.300.200 1.800.7l1.300-1.900a4.900 4.900 0 0 0-3.100-1z",
+  eject: "M12 5l7.500 9h-15zM4.500 16.500h15v2.200h-15z",
   list: "M4 6h16v2H4zM4 11h16v2H4zM4 16h10v2H4z",
   grip: "M9 5h2v2H9zM13 5h2v2h-2zM9 11h2v2H9zM13 11h2v2h-2zM9 17h2v2H9zM13 17h2v2h-2z",
   pause: "M6.2 5h1.8a1.2 1.2 0 0 1 1.2 1.2v11.6A1.2 1.2 0 0 1 8 19H6.2A1.2 1.2 0 0 1 5 17.8V6.2A1.2 1.2 0 0 1 6.2 5zM16 5h1.8A1.2 1.2 0 0 1 19 6.2v11.6a1.2 1.2 0 0 1-1.2 1.2H16a1.2 1.2 0 0 1-1.2-1.2V6.2A1.2 1.2 0 0 1 16 5z"};
@@ -293,12 +294,14 @@ function Badge({x}) {
 function Header() {
   const r = route.use(), s = status.use(), off = offline.use();
   const root = r.page === "browse" ? "#/browse/" + r.ids[0] : "#/" + r.page;
-  const nav = useRef();
+  const nav = useRef(), tabs = [...TABS];
+  // the CD's tab is there while there is a drive
+  if (r.page === "cd" || (s?.disc && s.disc.state !== "nodrive")) tabs.splice(2, 0, ["CD", "#/cd"]);
   // on a phone the tabs scroll: bring the open one into view
   useEffect(() => { const a = nav.current.querySelector(".on"); if (a) nav.current.scrollLeft = a.offsetLeft - 60; }, [root]);
   return html`<header>
     <h1><a href="#/radio" onClick=${again}>AudioOne</a></h1>
-    <nav ref=${nav}>${TABS.map(([t, url]) => html`<a key=${url} href=${url} class=${url === root ? "on" : ""} onClick=${again}>${t}</a>`)}</nav>
+    <nav ref=${nav}>${tabs.map(([t, url]) => html`<a key=${url} href=${url} class=${url === root ? "on" : ""} onClick=${again}>${t}</a>`)}</nav>
     <${Search}/>
     <a class="link ${off || s?.attention ? "bad" : ""}" href="/status" title="The box's state">${off ? "Not answering" : s?.attention ? "Needs attention" : "Status"}</a>
   </header>`;
@@ -366,6 +369,40 @@ function Starred() {
           <${Sure} title="Remove" onYes=${() => change("/api/unstar", x)}>✕</${Sure}></div></div>`; })}</div>`;
 }
 
+const getCd = () => api("/api/cd");
+function Cd() {
+  const s = status.use(), p = playing(s), want = wanted.use(), now = s?.disc || {};
+  const {data: d, error} = useData("cd", getCd, 0), [busy, setBusy] = useState(false);
+  // titles and the cover come a little after the disc
+  useEffect(() => { ask("cd", getCd); }, [now.state, now.id, now.title]);
+  const late = d?.names === "asking" || d?.names === "waiting" || d?.state !== now.state;
+  useEffect(() => { if (!late) return; const t = setInterval(() => ask("cd", getCd), 3000); return () => clearInterval(t); }, [late]);
+  useScroll(!!d);
+  if (!d) return error ? html`<${Failed} what="CD" error=${error} retry=${() => ask("cd", getCd)}/>` : html`<${Loading}/>`;
+  const eject = async () => { setBusy(true);
+    try { await api("/api/cd/eject", {}); } catch (e) { say("Not ejected: " + e.message); }
+    setBusy(false); ask("cd", getCd); queueChanged(); poll.now(); };
+  const open = html`<button class="btn" title="Eject" aria-label="Eject" disabled=${busy} onClick=${eject}><${Icon} d=${I.eject}/><span>${busy ? "Ejecting…" : "Eject"}</span></button>`;
+  if (d.state !== "disc") return html`<div class="msg">${{nodrive: "No CD drive. Connect one to the USB port.", empty: "No disc in the drive.", open: "The drive is open. Put a CD in.",
+    busy: "Reading the disc…", data: "This disc has no music on it."}[d.state] || "The disc can't be read."}
+    ${d.state === "data" ? html`<div class="whole one">${open}</div>` : ""}</div>`;
+  const it = d.items, title = d.title || "Audio CD", artist = d.artist || "", various = it.some(x => x.artist !== it[0].artist);
+  const note = d.title ? d.sure ? "" : "Titles of a disc with the same track lengths"
+    : {asking: "Looking for the titles…", waiting: "MusicBrainz doesn't answer: titles come later", unknown: "MusicBrainz doesn't know this disc"}[d.names];
+  const start = x => play(x.id, {cd: x.cd}), all = {cd: 0};
+  return html`<div class="album"><${Cover} art=${it[0].art} name=${title}/>
+      <div><h2>${title}</h2><div class="by">${join(" · ", artist, d.year)}</div>
+        <div class="facts">${it.length} track${it.length > 1 ? "s" : ""} · ${long(it.reduce((a, x) => a + x.seconds, 0))}${note ? ` · ${note}` : ""}
+          ${d.reading?.skips ? html`<div class="bad">${d.reading.skips} place${d.reading.skips > 1 ? "s" : ""} on the disc could not be read right</div>` : ""}</div>
+        <${Whole} what=${all} name=${title} all="Play CD" onPlay=${() => play("all", all)} extra=${open}/></div></div>
+    <div class="rows">${it.map(x => { const on = p.track?.id === x.id || want === x.id; return html`<div key=${x.id} role="button" tabindex="0"
+        class="row ${on ? "playing" : ""}" onClick=${() => start(x)}
+        onKeyDown=${e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); start(x); } }}>
+      <div class="n">${on ? html`<${Icon} d=${I.play}/>` : x.cd}</div>
+      <div class="main"><div>${x.title}</div>${various ? html`<div class="sub">${x.artist}</div>` : ""}</div>
+      <${Adders} what=${{cd: x.cd}} name=${x.title}/><div class="d">${mmss(x.seconds)}</div></div>`; })}</div>`;
+}
+
 function Browse({ids}) {
   const id = ids[ids.length - 1], what = listing.browse(id), {data, error} = useListing(what);
   return html`${ids.length > 1 ? html`<${Path} ids=${ids}/>` : ""}
@@ -427,12 +464,12 @@ function List({data, error, what, open, from}) {
 }
 
 // play or queue everything on the page
-function Whole({what, name, all, onPlay}) {
+function Whole({what, name, all, onPlay, extra}) {
   const mixed = () => play("all", {...what, shuffle: true});
   return html`<div class="whole"><button class="btn go" onClick=${() => status.get()?.queue?.shuffle ? mixed() : onPlay()}><${Icon} d=${I.play}/><span>Play<span class="more">${all.slice(4)}</span></span></button>
     <button class="btn" title="Shuffle" aria-label=${"Shuffle " + name} onClick=${mixed}><${Icon} d=${I.shuffle}/><span>Shuffle</span></button>
     <button class="btn" title="Play next" aria-label="Play next" onClick=${() => add(what, name, true)}><${Icon} d=${I.soon}/><span>Play next</span></button>
-    <button class="btn" title="Add to queue" aria-label="Add to queue" onClick=${() => add(what, name, false)}><${Icon} d=${I.add}/><span>Add to queue</span></button></div>`;
+    <button class="btn" title="Add to queue" aria-label="Add to queue" onClick=${() => add(what, name, false)}><${Icon} d=${I.add}/><span>Add to queue</span></button>${extra}</div>`;
 }
 
 // loads the rest as the reader comes near the end
@@ -462,6 +499,9 @@ function sound(s, p) {
     add("Source", q.tier === "lossless" ? `Spotify lossless, ${khz(q.rate || 44100)} / ${q.bits || 16}-bit` : join(" ", "Spotify", q.tier));
     if (c.verdict === "partly") add("Mixed", `${n} s of this song, as with Spotify's crossfade`);
     verdict = {clean: ["✓ Bit-perfect", "ok"], partly: ["✓ Bit-perfect now", "ok"], altered: ["✗ Altered by Spotify", "bad"], checking: ["Checking…", "k"]}[c.verdict];
+  } else if (p.cd) {
+    add("Source", "Audio CD, 44.1 kHz / 16-bit");
+    verdict = tx.rate !== 44100 ? ["Resampled", "bad"] : ["✓ Lossless", "ok"];
   } else if (p.airplay) add("Source", "AirPlay, 44.1 kHz / 16-bit");
   else if (p.track && o.source === "upnp") {
     const v = m.track?.title === p.title ? m.track : {}, src = v.source || {};
@@ -638,11 +678,12 @@ function Toast() { const t = toast.use(); return t ? html`<div class="toast" rol
 
 function App() {
   const r = route.use();
-  useEffect(() => { document.title = join(" · ", {radio: "Radio", now: "Now playing", starred: "Starred", search: r.q && `“${r.q}”`,
+  useEffect(() => { document.title = join(" · ", {radio: "Radio", now: "Now playing", starred: "Starred", cd: "CD", search: r.q && `“${r.q}”`,
     browse: r.ids && (titles[r.ids.at(-1)] || "Library")}[r.page], "AudioOne"); });
   const page = r.page === "browse" ? html`<${Browse} key=${r.ids.join("/")} ids=${r.ids}/>`
     : r.page === "search" ? html`<${Found} key="search" q=${r.q}/>`
     : r.page === "now" ? html`<${Now} key="now"/>`
+    : r.page === "cd" ? html`<${Cd} key="cd"/>`
     : r.page === "starred" ? html`<${Starred} key="starred"/>` : html`<${Radio} key="radio"/>`;
   return html`<${Header}/><main class=${"p-" + r.page}>${page}</main><${Player}/><${Toast}/>`;
 }
