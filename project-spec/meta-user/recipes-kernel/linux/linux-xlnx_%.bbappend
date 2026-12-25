@@ -15,6 +15,7 @@ SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch \
             file://0007-xlnx-formatter-spdif-restart-diagnostics.patch \
             file://0008-xlnx-formatter-no-hardware-pause.patch \
             file://0009-xlnx_spdif-drain-and-flush-tx-fifo.patch \
+            file://0010-xlnx_formatter_pcm-quiet-open.patch \
             "
 
 # Audio board: 8250 UART for the nRF52
@@ -25,3 +26,6 @@ SRC_URI += "file://tft.cfg"
 
 # A/B updates (RAUC verity bundles)
 SRC_URI += "file://rauc.cfg"
+
+# USB CD drive
+SRC_URI += "file://cdrom.cfg"

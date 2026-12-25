@@ -1,0 +1,3 @@
+# A USB CD drive: the audio group may read it (sr: the drive, sg: its commands)
+SUBSYSTEM=="block", KERNEL=="sr[0-9]*", GROUP="audio", MODE="0660"
+SUBSYSTEM=="scsi_generic", SUBSYSTEMS=="scsi", ATTRS{type}=="5", GROUP="audio", MODE="0660"

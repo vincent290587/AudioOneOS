@@ -1,0 +1,25 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx_formatter_pcm: don't log every open
+
+audiohub looks for a signal on the S/PDIF input every 3 s, and each look
+opens the capture stream: this line filled over half of /var/log/messages,
+which then went back only an hour and a half.
+
+---
+--- a/sound/soc/xilinx/xlnx_formatter_pcm.c	2026-12-25 11:46:41.455953674 +0100
++++ b/sound/soc/xilinx/xlnx_formatter_pcm.c	2026-12-25 11:46:41.480044037 +0100
+@@ -465,10 +465,10 @@
+ 
+ 	stream_data->xfer_mode = (val & data_xfer_mode) >> data_xfer_shift;
+ 	stream_data->ch_limit = (val & ch_count_mask) >> ch_count_shift;
+-	dev_info(component->dev,
+-		 "stream %d : format = %d mode = %d ch_limit = %d\n",
+-		 substream->stream, stream_data->interleaved,
+-		 stream_data->xfer_mode, stream_data->ch_limit);
++	dev_dbg(component->dev,
++		"stream %d : format = %d mode = %d ch_limit = %d\n",
++		substream->stream, stream_data->interleaved,
++		stream_data->xfer_mode, stream_data->ch_limit);
+ 
+ 	snd_soc_set_runtime_hwparams(substream, &xlnx_pcm_hardware);
+ 	if (fix & 8)
