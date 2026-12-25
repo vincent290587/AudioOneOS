@@ -766,7 +766,7 @@ class Player:
                 self._remember("replaced")
             self.shuffle = self.shuffle or shuffle
             self._set_queue(items, index)
-            self._start(self.queue[index])
+            self._start(self.queue[self.pos])      # shuffled, it is the first
             return True
 
     UNDO_S = 60

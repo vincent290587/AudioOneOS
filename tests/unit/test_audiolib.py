@@ -93,6 +93,13 @@ class PlayerTest(unittest.TestCase):
         [t.join() for t in th]
         self.assertEqual(len(self.p.started), 1)
 
+    def test_a_click_with_shuffle_on_plays_that_song(self):
+        many = [item(i) for i in range(60)]
+        self.p.shuffle = True
+        self.p.play(many, 5)
+        self.assertEqual(self.p.started, ["http://m/5.flac"])
+        self.assertEqual(self.p.queue[self.p.pos]["id"], "t5")
+
     def test_the_queue_advances_at_the_end(self):
         self.p.play(self.items, 2)
         self.p.watch()
