@@ -550,6 +550,9 @@ CLASH = re.compile(r"the other direction holds|ASoC: error at .* -16$")
 KERNEL = re.compile(r" kern\.(?:err|crit|alert|emerg) kernel: (.*)")
 OOPS = re.compile(r"kernel: .*(Internal error|Oops|BUG:|WARNING: CPU|blocked for more than|"
                   r"Unable to handle kernel|I/O error|EXT4-fs error)")
+# The kernel looks for a file system on every disc that goes in, and a music
+# CD has none. (What the player can't read, audiocd says itself.)
+CD_DRIVE = re.compile(r"kernel: (?:sr \d|.*I/O error,? (?:on )?dev sr\d)")
 
 
 class Watch:
@@ -572,7 +575,7 @@ class Watch:
 
     def line(self, s):
         b = self.book
-        if " caretaker: " in s:
+        if " caretaker: " in s or CD_DRIVE.search(s):
             return
         if "spdifmon: bit-perfect: " in s:
             b.count("tracks verified")

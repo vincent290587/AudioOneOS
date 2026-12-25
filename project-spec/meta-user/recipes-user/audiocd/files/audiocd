@@ -205,6 +205,12 @@ class Reader(threading.Thread):
     def size(self, b):
         return max(0, min(BLOCK, self.disc.end - b * BLOCK)) * SECTOR
 
+    def begin(self, seconds):
+        """Have the start of the disc ready: the drive takes 10 s to begin."""
+        a, n = next(iter(self.disc.tracks.values()))
+        b = a // BLOCK
+        self.follow(list(range(b, min(b + seconds, (a + n - 1) // BLOCK + 1))), 0)
+
     def follow(self, plan, at):
         """The player is at plan[at] and goes on from there."""
         with self.cv:
@@ -254,8 +260,13 @@ class Reader(threading.Thread):
                 if self.closed:
                     break
                 if want is None:
-                    self.cv.wait(5)
-                    continue
+                    idle = self.proc
+                    if not idle:
+                        self.cv.wait(5)
+            if want is None:
+                if idle:                # let go of the drive while it rests
+                    self._stop()
+                continue
             data = self._read(want)
             with self.cv:
                 if data:
@@ -548,6 +559,8 @@ class Service:
                 log.exception("watching the drive")
             time.sleep(period)
 
+    FIRST = 30              # s read as soon as a disc is in
+
     def look(self):
         st = self.drive.status()
         if st == "disc" and self.disc or st == "disc" and self.state in ("data", "bad"):
@@ -577,6 +590,8 @@ class Service:
         with self.lock:
             self.disc, self.state, self.problem = disc, "disc", ""
             self.names = Names(disc, self.lookup)
+            self.reader = Reader(self.drive, disc, self.ahead, self.low, self.speed)
+            self.reader.begin(self.FIRST)
         log.info("drive: audio CD %s, %d tracks, %d min", disc.id, len(disc.tracks),
                  sum(n for _, n in disc.tracks.values()) // 75 // 60)
 
@@ -594,8 +609,6 @@ class Service:
             if not self.disc or self.disc.id != did or \
                     not numbers or any(n not in self.disc.tracks for n in numbers):
                 return None, None
-            if not self.reader:
-                self.reader = Reader(self.drive, self.disc, self.ahead, self.low, self.speed)
             return Stream(self.disc, numbers), self.reader
 
     def eject(self):

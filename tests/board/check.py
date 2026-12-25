@@ -317,7 +317,7 @@ def health_screen(b):
 
 def health_kernel(b):
     log = b.ssh("sudo -n dmesg | grep -E 'Oops|BUG:|Call trace|hung_task|I/O error|EXT4-fs error' "
-                "| tail -5", check=False).strip()
+                "| grep -vE 'I/O error,? (on )?dev sr[0-9]' | tail -5", check=False).strip()
     if log:
         raise Fail(log)
     return "no kernel errors"

@@ -73,6 +73,8 @@ class ServiceTest(unittest.TestCase):
         for k, v in (("PARANOIA", r), ("DISCS_DIR", self.dir.name + "/discs")):
             self.addCleanup(setattr, C, k, getattr(C, k))
             setattr(C, k, v)
+        self.addCleanup(setattr, C.Service, "FIRST", C.Service.FIRST)
+        C.Service.FIRST = 2
         self.svc = C.Service(C.Image(self.dir.name + "/disc.cue"), ahead=6, low=3, lookup=False)
         self.addCleanup(self.svc.forget)
         self.svc.look()
@@ -120,8 +122,19 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(int.from_bytes(b[40:44], "little"), len(b) - 44)
 
     def test_the_whole_disc_is_read_in_one_go(self):
+        self.svc.reader.low = self.svc.reader.ahead     # no rest
         self.open([1, 2, 3, 4]).read()
-        self.assertEqual(self.runs(), ["1[.0]-"])
+        self.assertLessEqual(len(self.runs()), 2)       # the start, then the rest
+        self.assertEqual(self.runs()[0], "1[.0]-")
+
+    def test_the_start_is_ready_and_the_drive_let_go(self):
+        end = time.monotonic() + 5
+        while (len(self.svc.reader.blocks) < 2 or self.svc.reader.proc) and time.monotonic() < end:
+            time.sleep(.02)
+        self.assertEqual((sorted(self.svc.reader.blocks), self.svc.reader.proc), ([0, 1], None))
+        r = self.open([1, 2, 3, 4])
+        self.assertEqual(r.read()[44:], self.sound(1, 2, 3, 4))
+        self.assertEqual(self.runs()[:2], ["1[.0]-", "1[.150]-"])
 
     def test_jumps(self):
         w = self.sound(1, 2, 3, 4)

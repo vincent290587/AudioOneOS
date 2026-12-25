@@ -253,6 +253,9 @@ class LogbookTest(Base):
             "kern.err kernel: xlnx_snd_card x: 96000 Hz: the other direction holds the 4 Hz clock",
             "kern.err kernel:  xilinx: ASoC: error at snd_soc_link_hw_params on x: -16",
             "kern.err kernel: mmc0: error 1 in 77",
+            "kern.err kernel: I/O error, dev sr0, sector 8 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0",
+            "kern.err kernel: Buffer I/O error on dev sr0, logical block 2, async page read",
+            "kern.err kernel: sr 0:0:0:0: [sr0] tag#0 Sense Key : 0x5 [current] ",
             "kern.err kernel: mmc0: error 2 in 78")) + "\n")
         c.watch.starting = None         # not at the start
         self.go(c, 10)
