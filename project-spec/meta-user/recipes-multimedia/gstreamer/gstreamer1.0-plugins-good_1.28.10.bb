@@ -5,7 +5,9 @@ SUMMARY = "'Good' GStreamer plugins"
 HOMEPAGE = "https://gstreamer.freedesktop.org/"
 BUGTRACKER = "https://gitlab.freedesktop.org/gstreamer/gst-plugins-good/-/issues"
 
-SRC_URI = "https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-${PV}.tar.xz"
+SRC_URI = "https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-${PV}.tar.xz \
+           file://0003-aacparse-wait-for-the-rest-of-a-frame.patch \
+           "
 
 SRC_URI[sha256sum] = "1d5b4eadb355abebc73007431040802697331f50800b301369dcdbe1435ecd80"
 

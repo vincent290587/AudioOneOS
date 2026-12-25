@@ -1,0 +1,29 @@
+From: Vincent Golle
+Subject: [PATCH] aacparse: wait for the rest of a frame
+
+With pushed data (a network stream), a frame whose end hasn't arrived yet
+was dropped: handle_frame left skipsize at -1, which means "skip a byte and
+look for the next sync". A radio station's AAC lost 21 ms of music every few
+seconds. Ask for the whole frame instead, as is done when its header is
+incomplete.
+
+Upstream-Status: Pending
+
+---
+--- a/gst/audioparsers/gstaacparse.c	2026-12-25 13:33:21.878254879 +0100
++++ b/gst/audioparsers/gstaacparse.c	2026-12-25 13:33:21.902390714 +0100
+@@ -1488,6 +1488,14 @@
+ 
+   ret = framesize <= map.size;
+ 
++  if (!ret && !GST_BASE_PARSE_DRAINING (parse)) {
++    /* The start of a good frame: wait for the rest of it. Skipping a byte
++     * instead would lose the sync, and this frame with it. */
++    *skipsize = 0;
++    gst_base_parse_set_min_frame_size (parse, framesize);
++    goto exit;
++  }
++
+   if (aacparse->header_type == DSPAAC_HEADER_ADTS) {
+     /* see above */
+     frame->overhead = 7;
