@@ -284,6 +284,22 @@ class NamesTest(unittest.TestCase):
         self.assertEqual((self.names().state, len(self.asked)), ("found", 2))
         self.assertEqual((self.names().state, len(self.asked)), ("found", 2))   # kept: not asked again
 
+    def test_a_busy_server_is_asked_again_soon_but_not_too_often(self):
+        waits, busy = [], lambda h={}: urllib.error.HTTPError("", 503, "busy", h, None)
+
+        class Gone:
+            is_set = staticmethod(lambda: False)
+            wait = staticmethod(lambda s: waits.append(s))
+        n = C.Names.__new__(C.Names)
+        n.enabled, n.disc, n.path = True, self.disc, self.dir.name + "/x"
+        n.gone, n.state, n.info, n.art = Gone, "asking", None, None
+        self.answers = [busy(), busy({"Retry-After": "30"}), busy({"Retry-After": "2"})]
+        n.run()                         # then nothing but failures
+        self.assertEqual(waits[:4], [5, 30, 5, 5])
+        self.assertGreaterEqual(min(waits), 5)
+        self.assertEqual(waits[-4:], [60, 300, 900, 3600])
+        self.assertLess(sum(C.Names.AGAIN[:-4]), 150)
+
     def test_down_or_unknown(self):
         self.assertEqual(self.names().state, "waiting")
         self.answers = [urllib.error.HTTPError("", 404, "", {}, None)]
