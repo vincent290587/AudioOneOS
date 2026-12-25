@@ -667,24 +667,30 @@ def stress_album(b):
     """Track after track, as in an album: each starts, and starts once (the
     output opened twice let the first milliseconds out twice, or stopped)."""
     sigs = [tone(i, 2.5, 44100, 16) for i in (1, 2, 3, 4)]
-    opened = "cat /var/log/messages.0 /var/log/messages 2>/dev/null | grep -c 'stream 0 : format'"
+    trace = "| sudo -n tee /sys/module/snd_soc_xlnx_spdif/parameters/trace"
+    # the S/PDIF driver's trace: one "startup" line per open, [0] = playback
+    opened = "cat /var/log/messages.0 /var/log/messages 2>/dev/null | grep -c 'spdif startup: .*[[]0]' || true"
     b.guard()
     b.stop()
     base = b.rest()
-    before = int(b.ssh(opened))
-    for i in range(12):
-        b.play(sigs[i % 4])
-        t = time.monotonic()
-        b.wait("the end of the track", lambda: b.state() == "STOPPED", 20, 0.05)
-        if time.monotonic() - t < 2:
-            raise Fail(f"track {i + 1} did not play")
-    got = delta(base, b.rest())
-    n = int(b.ssh(opened)) - before
+    b.ssh("echo Y " + trace)
+    try:
+        before = int(b.ssh(opened))
+        for i in range(12):
+            b.play(sigs[i % 4])
+            t = time.monotonic()
+            b.wait("the end of the track", lambda: b.state() == "STOPPED", 20, 0.05)
+            if time.monotonic() - t < 2:
+                raise Fail(f"track {i + 1} did not play")
+        got = delta(base, b.rest())
+        n = int(b.ssh(opened)) - before
+    finally:
+        b.ssh("echo N " + trace)
     exp = 3 * sum(s.sum for s in sigs) & M64, 3 * sum(s.n for s in sigs)
     if got != exp:
         raise Fail(f"the wire is not the 12 tracks ({got[1] - exp[1]:+d} samples)")
-    if n > 12:
-        raise Fail(f"12 tracks opened the output {n} times: started twice")
+    if n != 12:         # fewer: the trace isn't seen, so this proves nothing
+        raise Fail(f"12 tracks opened the output {n} times")
     return "12 tracks, each started once"
 
 
