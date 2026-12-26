@@ -19,3 +19,14 @@ genres. To add one, give it a free cell there (x, y, next number, colour), then
 `pool.py GENRE`, `choose.py --keep --covers`. Genre names and song ids are
 sent out, and for `mine.py` the names of your artists, without an account. To show the last
 songs, write `places.json` ({"title": "genre"}).
+
+## Playing on the box (trial)
+
+`box/route.py` runs on the box from `/tmp` (gone after a reboot), serves the
+map on port 8099 and plays the route: it hands Spotify one song at a time,
+30 s before the current one ends. The page is live when it comes from there,
+a mock-up when opened as a file.
+
+    rsync -a index.html box/route.py covers petalinux@BOX:/tmp/genre-map/
+    ssh petalinux@BOX 'cd /tmp/genre-map; setsid nohup nice python3 route.py . 8099 >route.log 2>&1 </dev/null &'
+    cd box; python3 -m unittest test_route      on the PC
