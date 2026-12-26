@@ -187,6 +187,7 @@ class Reader(threading.Thread):
     """Keeps the seconds around the player in memory. The drive reads until
     `ahead` s are waiting, then rests until fewer than `low` s are left."""
     BEHIND = 60             # s kept for a jump back
+    SLIP = 5 * 588 * 4      # bytes a new start may land beside the last one
 
     def __init__(self, drive, disc, ahead, low, speed):
         super().__init__(daemon=True)
@@ -198,7 +199,7 @@ class Reader(threading.Thread):
         self.plan, self.at = [], 0      # block numbers in playing order, and where it is
         self.filling = True
         self.proc, self.next = None, None           # the reading process, its next block
-        self.pad = b""                  # silence before its first sector
+        self.pad = b""                  # what comes before its next byte
         self.error, self.closed = "", False
         self.skips = 0                  # places the drive could not read right
         self.start()
@@ -294,23 +295,62 @@ class Reader(threading.Thread):
         if self.proc and self.next != b:
             self._stop()
         if not self.proc:
-            self._begin(b)
+            with self.cv:
+                before = self.blocks.get(b - 1)
+            if before and self.disc.track_at((b - 1) * BLOCK)[0] is not None:
+                self._begin(b - 1)
+                self._join(before)
+            else:
+                self._begin(b)
         need, out, self.pad = self.size(b), self.pad, b""
-        try:
-            while len(out) < need and not self.closed:
-                d = self.proc.stdout.read(need - len(out))
-                if not d:
-                    break
-                out += d
-        except (OSError, ValueError):
-            pass
+        self.pad, out = out[need:], out[:need]
+        out += self._take(need - len(out))
         self.next = b + 1
+        if (b + 1) * BLOCK >= self.disc.end and need - self.SLIP <= len(out) < need:
+            out += bytes(need - len(out))   # joined a little late: the disc ends early
         if len(out) < need:
             self._stop()
             return None
         if self.next * BLOCK >= self.disc.end:
             self._stop()                # nothing after it: free the drive
         return out
+
+    def _take(self, n):
+        """n bytes from the reading process; fewer at its end."""
+        out = b""
+        try:
+            while len(out) < n and not self.closed:
+                d = self.proc.stdout.read(n - len(out))
+                if not d:
+                    break
+                out += d
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def _join(self, before):
+        """The process starts with the second we have already, `before`: go on
+        exactly where that ends. On a disc burned track by track the drive's
+        position moves some samples at every track; cd-paranoia follows that
+        within one run, but a new run starts without it."""
+        new = self._take(len(before) + self.SLIP)
+        shift = 0
+        for back in range(0, len(before) // 2, len(before) // 16 // 4 * 4):
+            end = len(before) - back
+            key = before[end - 2048:end]
+            if len(set(key)) < 32:      # silence is the same everywhere
+                continue
+            at, near = new.find(key, max(0, end - 2048 - self.SLIP), end + self.SLIP), []
+            while at >= 0:
+                if at % 4 == 0:
+                    near.append(at + 2048 - end)
+                at = new.find(key, at + 1, end + self.SLIP)
+            if near:
+                shift = min(near, key=abs)
+                break
+        if shift:
+            log.info("the drive came back %d samples beside its place", shift // 4)
+        self.pad = new[len(before) + shift:]
 
     def _begin(self, b):
         # A start in track terms means the same on every disc. The end is left

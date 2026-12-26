@@ -22,7 +22,9 @@ STARTS = [0, 21597, 39604, 56211, 77372, 96601, 112520, 129199, 148553, 166887,
 ENHANCED = [(i + 1, s, True) for i, s in enumerate(STARTS)] + [(16, 292143, False)], 293939
 
 # cd-paranoia for a made-up disc: "-d image.cue N[.off]- -"; it writes to
-# the end of the disc, and dies at the sector named in the file "scratch"
+# the end of the disc, and dies at the sector named in the file "scratch".
+# "joins" (sector:samples) is a disc burned track by track: from that sector on
+# a new start lands so many samples beside the place an earlier run went on to
 READER = """#!%s -I
 import os, re, sys, time
 dev, span = sys.argv[sys.argv.index("-d") + 1], sys.argv[-2]
@@ -34,6 +36,9 @@ bad = int(open(d + "/scratch").read()) if os.path.exists(d + "/scratch") else 1 
 sys.stderr.write("##: 0 [read] @ 1176\\n##: 6 [skip] @ %%d\\n" %% (first * 1176) if os.path.exists(d + "/skip") else "")
 sys.stderr.flush()
 f = open(d + "/disc.bin", "rb"); f.seek(first * 2352)
+if os.path.exists(d + "/joins"):
+    j = [tuple(map(int, x.split(":"))) for x in open(d + "/joins").read().split()]
+    f = open(d + "/burned.bin", "rb"); f.seek(first * 2352 + 4 * sum(n for a, n in j if a <= first))
 s = first
 while s < bad:
     b = f.read(2352)
@@ -127,6 +132,30 @@ class ServiceTest(unittest.TestCase):
         self.assertLessEqual(len(self.runs()), 2)       # the start, then the rest
         self.assertEqual(self.runs()[0], "1[.0]-")
 
+    def test_no_jump_when_the_drive_goes_on_after_a_rest(self):
+        """A disc burned track by track: every start lands beside the last."""
+        with open(self.dir.name + "/disc.bin", "rb") as f:
+            d = f.read()
+        for joins, music in (("151:12 461:-30 536:102", d), ("151:-12 461:-40", d),
+                             ("151:12 536:90", d[:460 * 2352] + bytes(80 * 2352) + d[540 * 2352:])):
+            self.svc.forget()
+            self.write("burned.bin", music + d[:20 * 2352])
+            self.write("joins", joins)
+            open(self.dir.name + "/runs", "w").close()
+            self.svc.look()
+            rd, got = self.svc.reader, b""
+            for piece in C.Stream(self.svc.disc, [1, 2, 3, 4]).chunks(rd, 0):
+                got += piece
+                end = time.monotonic() + 5      # play on once the drive rests
+                while (rd.proc or rd.filling) and time.monotonic() < end:
+                    time.sleep(.005)
+            self.assertGreater(len(self.runs()), 2, "it never rested")
+            n = next((i for i in range(0, len(music), 4) if got[i:i + 4] != music[i:i + 4]), None)
+            # a start that lands early or late may only cost the last samples
+            self.assertEqual(len(got), len(music))
+            self.assertTrue(n is None or n >= len(music) - 4 * 102 and not any(got[n:]),
+                            (joins, n and n / 4 / 588))
+
     def test_the_start_is_ready_and_the_drive_let_go(self):
         end = time.monotonic() + 5
         while (len(self.svc.reader.blocks) < 2 or self.svc.reader.proc) and time.monotonic() < end:
@@ -134,7 +163,7 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual((sorted(self.svc.reader.blocks), self.svc.reader.proc), ([0, 1], None))
         r = self.open([1, 2, 3, 4])
         self.assertEqual(r.read()[44:], self.sound(1, 2, 3, 4))
-        self.assertEqual(self.runs()[:2], ["1[.0]-", "1[.150]-"])
+        self.assertEqual(self.runs()[:2], ["1[.0]-", "1[.75]-"])  # a second twice, to join them
 
     def test_jumps(self):
         w = self.sound(1, 2, 3, 4)
