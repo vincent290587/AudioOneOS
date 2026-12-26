@@ -2,6 +2,9 @@
 import http.client
 import json
 import os
+import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -479,7 +482,7 @@ class ApiTest(unittest.TestCase):
             pl = self.srv.playlists = A.Playlists(d)
             pl.lookup = lambda u: ("daylist", "")
             p.spotify = A.Spotify()
-            p.spotify.start = lambda u, s: asked.append((u, s))
+            p.spotify.start_list = lambda u, s: asked.append((u, s))
             p.spotify.status = lambda: {"context_uri": uri, "context": "sunny morning"}
             self.assertEqual(self.req("POST", "/api/play", {"spotify": uri})[0].status, 404)
             self.assertEqual(self.req("POST", "/api/playlists", {"add": "nonsense"})[0].status, 409)
@@ -825,6 +828,44 @@ class RadioTest(unittest.TestCase):
 
 
 
+class ServiceTest(unittest.TestCase):
+    def test_the_service_starts_and_answers(self):
+        """The program itself, all its threads included, as at boot."""
+        with socket.socket() as c:
+            c.bind(("127.0.0.1", 0))
+            port = c.getsockname()[1]
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, "conf")
+            with open(conf, "w") as f:
+                f.write("[http]\nport = %d\n[library]\nserver = none\n" % port)
+            with open(os.path.join(d, "log"), "w+") as out:
+                p = subprocess.Popen([sys.executable, "-B", A.__file__, conf], stdout=out, stderr=out,
+                                     env=dict(os.environ, AUDIOLIB_STARS=d, AUDIOLIB_COVERS=d + "/covers",
+                                              AUDIOLIB_PAGE=os.path.join(os.path.dirname(A.__file__), "index.html")))
+                try:
+                    end = time.monotonic() + 15
+                    while True:
+                        try:
+                            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                            c.request("GET", "/api/playlists")
+                            break
+                        except OSError:
+                            if p.poll() is not None or time.monotonic() > end:
+                                out.seek(0)
+                                self.fail("it doesn't run: " + out.read()[-1500:])
+                            time.sleep(0.1)
+                    self.assertEqual(json.loads(c.getresponse().read()), [])
+                    for path in ("/", "/app.js", "/api/status", "/api/radios", "/api/recent"):
+                        c.request("GET", path)
+                        r = c.getresponse()
+                        r.read()
+                        self.assertEqual((path, r.status), (path, 200))
+                    self.assertIsNone(p.poll())
+                finally:
+                    p.kill()
+                    p.wait()
+
+
 class PlaylistsTest(unittest.TestCase):
     P, Q = "spotify:playlist:" + "a1" * 11, "spotify:album:" + "b2" * 11
 
@@ -899,26 +940,26 @@ class PlaylistsTest(unittest.TestCase):
 
     def test_start_in_order_and_shuffled(self):
         sp, said = self.spotify()
-        sp.start(self.P)
+        sp.start_list(self.P)
         self.assertEqual(said, ["play " + self.P])
         said.clear()
-        sp.start(self.P, shuffle=True)
+        sp.start_list(self.P, shuffle=True)
         self.assertEqual(said, ["play " + self.P, "shuffle on"])
         said.clear()
         sp.event('x {"type": "options_changed", "options": {"shuffle": true}}')
-        sp.start(self.P)
+        sp.start_list(self.P)
         self.assertEqual(said, ["shuffle off", "play " + self.P])
 
     def test_a_list_that_does_not_start_is_an_error(self):
         sp, said = self.spotify(exists=False)
         sp.pb = {"status": "playing", "item": {"uri": "spotify:track:x"}, "context": {"uri": self.Q}}
         with self.assertRaises(A.SpotifyError):
-            sp.start(self.P, shuffle=True, wait=0.3)
+            sp.start_list(self.P, shuffle=True, wait=0.3)
         self.assertEqual(said, ["play " + self.P, "deactivate"])
         self.assertNotIn("title", sp.status())      # not "playing" for ever
         sp.connected = False
         with self.assertRaises(A.SpotifyError):
-            sp.start(self.P)
+            sp.start_list(self.P)
 
 
 class SpotifyVerdictTest(unittest.TestCase):

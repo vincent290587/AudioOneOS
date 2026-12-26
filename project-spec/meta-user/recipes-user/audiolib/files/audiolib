@@ -1379,7 +1379,7 @@ class Spotify(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.lock = threading.Lock()
-        self.starting = threading.Lock()    # one start() at a time
+        self.starting = threading.Lock()    # one start_list() at a time
         self.connected = False
         self.auth = {}
         self.pb = {}
@@ -1455,7 +1455,7 @@ class Spotify(threading.Thread):
             return (self.pb.get("context") or {}).get("uri") == uri and \
                 self.pb.get("status") == "playing"
 
-    def start(self, uri, shuffle=False, wait=8.0):
+    def start_list(self, uri, shuffle=False, wait=8.0):
         """Play a playlist or album on this box, from its first song, the
         rest in order or shuffled. Soloist says "ok" to anything, also to a
         link that doesn't exist: only its events tell whether it plays. It
@@ -2847,7 +2847,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not pl:
                         return self.send(404, {"error": "not in the list of playlists"})
                     player.ticket()     # an older, slower request must not win
-                    player.spotify.start(pl["id"], bool(body.get("shuffle")))
+                    player.spotify.start_list(pl["id"], bool(body.get("shuffle")))
                     return self.send(200, {"ok": True})
                 if "queue" in body:
                     player.ticket()     # an older, slower request must not win
