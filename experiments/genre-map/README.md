@@ -9,6 +9,12 @@ local file on a PC and isn't part of the image.
     python3 choose.py --covers   nine clean songs per genre and band, and their covers
     python3 build.py             index.html, with the box's last songs
 
+To add the artists of your own liked songs (gold towns):
+
+    python3 liked.py start CLIENT_ID, then finish 'ADDRESS'
+    python3 mine.py look, like, place     then build.py
+
 `layout.json` is the map as it is known: running `layout.py` again moves the
-genres. Only genre names and song ids are sent out. To show the last
+genres. Genre names and song ids are
+sent out, and for `mine.py` the names of your artists, without an account. To show the last
 songs, write `places.json` ({"title": "genre"}).

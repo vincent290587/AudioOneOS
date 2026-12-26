@@ -6,3 +6,6 @@ places.json
 liked.json
 choose.log
 __pycache__/
+mine.json
+mine_tags.json
+mine_like.json

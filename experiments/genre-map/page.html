@@ -34,6 +34,8 @@
   .q:hover::after, .q:focus-visible::after { opacity: 1; }
   #empty { color: var(--soft); max-width: 46em; }
   #clear { flex: none; text-decoration: underline; padding: 8px; }
+  #legend { left: 16px; bottom: 108px; padding: 5px 14px 5px 4px; pointer-events: none; }
+  #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--ink); background: #e0a21a; margin: 0 7px 0 10px; } #legend i.d { background: #8a5a4b; margin-left: 18px; }
   #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 8px 12px; border-radius: 3px; max-width: 300px; display: none; }
   #tip img { width: 92px; height: 92px; object-fit: cover; float: left; margin: -2px 12px 0 -6px; border-radius: 2px; } #tip b { display: block; } #tip span { color: #ffffffc4; font-size: 14px; }
   #toast { position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 8px 9px 16px; border-radius: 3px; opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; }
@@ -53,10 +55,11 @@
   <div id="now"></div><button id="skip">Next</button>
   <div id="queue"></div><button id="clear" hidden>Clear</button>
 </div>
+<div id="legend" class="panel"><i></i>Your artists<i class="d"></i>Discoveries</div>
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
 <script>
 "use strict";
-const KIN = /*KIN*/{}, SONGS = /*SONGS*/[], RECENT = /*RECENT*/[];
+const KIN = /*KIN*/{}, SONGS = /*SONGS*/[], RECENT = /*RECENT*/[], MINE = /*MINE*/[];
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 /* The places come from layout.py: genres that share artists touch. */
@@ -90,6 +93,15 @@ SONGS.forEach(s => { if (by[s.g]) by[s.g].songs[s.b].push(s); s.g = by[s.g]; s.i
 G.forEach((g, gi) => { for (const b in g.songs) g.songs[b].forEach((s, i) => { // a loose spiral around the name
   const a = i * 2.39996 + gi, r = g.r * (.36 + .56 * Math.sqrt((i + .5) / 9)); s.x = g.x + Math.cos(a) * r * 1.06; s.y = g.y + Math.sin(a) * r * .86; settle(s); if (Math.abs(s.y - g.y) < 27) s.y = g.y + (s.y < g.y ? -30 : 30); }); });
 settleRadios();
+// the listener's own artists: those already on the map are marked, the others get towns of their own
+const plain = s => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), owned = new Map(MINE.map(m => [plain(m.a), m]));
+SONGS.forEach(s => { if (owned.has(plain(s.a))) s.mine = true; });
+const settled = new Set(SONGS.map(s => plain(s.a)));
+G.forEach((g, gi) => { const l = MINE.filter(m => m.g === g.id && !settled.has(plain(m.a))).sort((a, b) => b.n - a.n || b.sure - a.sure), all = Object.values(g.songs).flat(); g.mine = [];
+  for (const m of l) { let best = null; // the roomiest of some tries, nearer the middle for those liked most
+    for (let k = 0; k < 26; k++) { const a = hash(gi * 97 + k, g.mine.length) * 6.283, d = g.r * (.3 + .78 * Math.sqrt(hash(k + 311, g.mine.length + gi * 53))), o = settle({ g, x: g.x + Math.cos(a) * d * 1.05, y: g.y + Math.sin(a) * d * .95 }); if (Math.abs(o.y - g.y) < 22 && Math.abs(o.x - g.x) < 70) continue;
+      let room = 1e9; for (const q of g.mine) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); for (const q of all) room = Math.min(room, 1.2 * Math.hypot(q.x - o.x, q.y - o.y)); if (!best || room > best[0]) best = [room, o]; }
+    if (best) g.mine.push({ ...m, g, x: best[1].x, y: best[1].y, mine: true, own: true }); } });
 const recent = RECENT.slice(0, 6).map((r, i) => { const g = by[r.g], a = i * 2.1 + 1; return { ...r, g, x: g.x + Math.cos(a) * g.r * .3, y: g.y + 24 + Math.abs(Math.sin(a)) * g.r * .28 }; });
 
 /* --------------------------------------------------------- state -- */
@@ -173,7 +185,7 @@ function cover(o, r, ring) {
 }
 function curve(a, b, bend) { const mx = (a[0] + b[0]) / 2 + (a[1] - b[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend; c.beginPath(); c.moveTo(...a); c.quadraticCurveTo(mx, my, ...b); return [mx, my]; }
 function text(s, x, y, font, spacing = 0, halo = "#ffffffa0", ink = "#35251e") { c.font = font; c.letterSpacing = spacing + "px"; c.textAlign = "center"; c.textBaseline = "middle"; if (halo) { c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = halo; c.strokeText(s, x + spacing / 2, y); } c.fillStyle = ink; c.fillText(s, x + spacing / 2, y); c.letterSpacing = "0px"; }
-const SANS = '"Minion Pro","Palatino Linotype",Palatino,P052,"URW Palladio L","Book Antiqua",Georgia,serif', INK = "#35251e";
+const SANS = '"Minion Pro","Palatino Linotype",Palatino,P052,"URW Palladio L","Book Antiqua",Georgia,serif', INK = "#35251e", GOLD = "#e0a21a", g0 = s => s.g.mine.indexOf(s) > 5;
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
 function caption(o, r) { const x = sx(o.x), y = sy(o.y) + r / 2 + 13; if (x < -99 || x > VW + 99 || y < 0 || y > VH) return; text(cut(o.a, 20), x, y, `600 13px ${SANS}`); text(cut(o.t, 22), x, y + 16, `13px ${SANS}`); }
 const widths = {}; function wide(s, f) { const k = f + s; if (widths[k] === undefined) { c.font = f; widths[k] = c.measureText(s).width; } return widths[k]; }
@@ -183,6 +195,8 @@ const altAt = (() => { const l = ["alternative rock", "indie rock", "shoegaze", 
 function continent() {
   letters = []; const a = clamp((2.1 - cam.z) / .6, 0, 1); if (!altAt || !a) return; const s = "ALTERNATIVE", w = 690 * scale(); const f = 50 * scale(); c.save(); c.globalAlpha = a * .8; c.font = `italic ${f}px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#7a2e2a";
   for (let i = 0; i < s.length; i++) { const t = i / (s.length - 1) - .5; const lx = sx(altAt.x) + t * w, ly = sy(altAt.y) + (t * t * 4 - .4) * 22 * scale(); letters.push([lx - f * .38, ly - f * .36, lx + f * .38, ly + f * .36]); c.save(); c.translate(lx, ly); c.rotate(t * .13); c.fillText(s[i], 0, 0); c.restore(); } c.restore(); }
+const around = (s, r) => { const x = sx(s.x), y = sy(s.y), t = cam.z > 2.8; return [x - r / 2 - (t ? 14 : 3), y - r / 2 - 5, x + r / 2 + (t ? 14 : 3), y + r / 2 + (t ? 36 : 5)]; };
+function seal(s, r) { const x = sx(s.x) + r / 2, y = sy(s.y) - r / 2; c.fillStyle = GOLD; c.strokeStyle = "#fffaf0"; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 6.5, 0, 7); c.fill(); c.stroke(); }
 function marker() { if (glide >= 1 || !from) return now; const t = glide * glide * (3 - 2 * glide); return { x: from.x + (now.x - from.x) * t, y: from.y + (now.y - from.y) * t }; }
 function draw(T) {
   drawGround(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, VW, VH); c.imageSmoothingQuality = "high"; c.lineCap = c.lineJoin = "round";
@@ -201,13 +215,18 @@ function draw(T) {
   for (const q of [...rivers.map(q => q.s), ...queue]) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7 + (hot.has(q) ? 24 : 0)]);
   for (const q of RADIO) busyAt.push([sx(q.x) - 14, sy(q.y) - 9, sx(q.x) + 14, sy(q.y) + 9]);
   const off = s => s === hover || hot.has(s) || queue.includes(s) || s === now;
-  if (near2()) { for (const g of G) for (const s of shownSongs(g)) if (!off(s)) { c.globalAlpha = played.has(s) ? .35 : 1; cover(s, r); if (cam.z > 2.8) caption(s, r); c.globalAlpha = 1; } }
+  if (near2()) { for (const g of G) for (const s of shownSongs(g)) if (!off(s)) { c.globalAlpha = played.has(s) ? .35 : 1; cover(s, r); if (cam.z > 2.8) caption(s, r); if (s.mine) seal(s, r); c.globalAlpha = 1; busyAt.push(around(s, r)); }
+    for (const g of G) if (Math.abs(sx(g.x) - VW / 2) < VW / 2 + g.r * 1.4 * scale() && Math.abs(sy(g.y) - VH / 2) < VH / 2 + g.r * 1.4 * scale()) for (const s of g.mine) { if (off(s)) continue; const b = around(s, r * .84), x = sx(s.x), y = sy(s.y); if (x < -r || y < -r || x > VW + r || y > VH) continue; c.globalAlpha = played.has(s) ? .35 : 1;
+      if (free(b)) { cover(s, r * .84); if (cam.z > 2.8) caption(s, r * .84); seal(s, r * .84); busyAt.push(b); towns.push({ s, x, y, box: [x - r * .42, y - r * .42, x + r * .42, y + r * .42] }); }
+      else if (free([x - 5, y - 5, x + 5, y + 5])) { c.fillStyle = GOLD; c.strokeStyle = INK; c.lineWidth = .8; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill(); c.stroke(); towns.push({ s, x, y, box: null }); busyAt.push([x - 5, y - 5, x + 5, y + 5]); }
+      c.globalAlpha = 1; } }
   else { const fs = clamp(11.5 * Math.pow(cam.z, .35), 11.5, 15);
-    for (let i = 0; i < 9; i++) for (const g of G) { const s = shownSongs(g)[i]; if (!s || off(s)) continue; const x = sx(s.x), y = sy(s.y); if (x < -80 || y < -20 || x > VW + 80 || y > VH) continue;
-      const cap = i === 0, f = `${cap ? 700 : 400} ${fs + (cap ? 1 : 0)}px ${SANS}`, n = cut(s.a, 22), w = wide(n, f), k = cap ? 4 : 2.6; let put = null;
-      if (!free([x - k, y - k, x + k, y + k])) continue;
+    const order = []; for (let i = 0; i < 400; i++) { let any2 = false; for (const g of G) { const d = shownSongs(g)[i], m = g.mine[i]; if (i < 2 && m) order.push([m, 0]); if (d) order.push([d, i === 0]); if (i >= 2 && m) order.push([m, 0]); any2 = any2 || d || m; } if (!any2) break; }
+    for (const [s, cap] of order) { if (off(s)) continue; const x = sx(s.x), y = sy(s.y); if (x < -80 || y < -20 || x > VW + 80 || y > VH) continue;
+      const f = `${cap ? 700 : 400} ${fs + (cap ? 1 : 0)}px ${SANS}`, n = cut(s.a, 22), w = wide(n, f), k = cap ? 4 : s.mine ? 3.6 : 2.6; let put = null;
+      if (!free([x - k, y - k, x + k, y + k])) continue; if (s.own && cam.z < 1.35 && s.n < 2 && g0(s)) continue;
       for (const [bx, by2] of [[x + k + 3, y - fs * .5], [x - k - 3 - w, y - fs * .5], [x - w / 2, y - k - fs * 1.05], [x - w / 2, y + k + 1]]) { const b = [bx - 1, by2, bx + w + 1, by2 + fs]; if (free(b)) { put = b; break; } }
-      c.globalAlpha = played.has(s) ? .4 : 1; c.beginPath(); if (cap) { c.fillStyle = "#7c3a30"; c.rect(x - 4, y - 4, 8, 8); } else { c.fillStyle = "#8a5a4b"; c.arc(x, y, 2.7, 0, 7); } c.fill(); c.lineWidth = .8; c.strokeStyle = INK; c.stroke();
+      c.globalAlpha = played.has(s) ? .4 : 1; c.beginPath(); if (cap) { c.fillStyle = s.mine ? GOLD : "#7c3a30"; c.rect(x - 4, y - 4, 8, 8); } else { c.fillStyle = s.mine ? GOLD : "#8a5a4b"; c.arc(x, y, s.mine ? 3.6 : 2.7, 0, 7); } c.fill(); c.lineWidth = .8; c.strokeStyle = INK; c.stroke();
       busyAt.push([x - k, y - k, x + k, y + k]); if (put) { busyAt.push(put); c.font = f; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = INK; c.fillText(n, put[0] + 1, y + (put[1] + fs * .5 - y)); }
       c.globalAlpha = 1; towns.push({ s, x, y, box: put }); } }
   for (const q of RADIO) { const x = sx(q.x), y = sy(q.y), k = clamp(r * .2, 5, 11); c.strokeStyle = c.fillStyle = "#23566b"; c.lineWidth = 1.6; c.beginPath(); c.arc(x, y, k * .4, 0, 7); c.fill(); for (const m of [1, 1.7]) for (const a of [0, Math.PI]) { c.beginPath(); c.arc(x, y, k * m, a - .7, a + .7); c.stroke(); } if (cam.z > 1.7 || q === hover) text(q.name, x, y + k + 11, `italic 700 14px ${SANS}`, 0, "#ffffffa0", "#23566b"); }
@@ -256,7 +275,7 @@ function follow(line) {
   let len = 0; const at = [0]; for (let i = 1; i < line.length; i++) at.push(len += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
   const n = clamp(Math.round(len / 105) + 1, 2, 16), out = [];
   for (let k = 0; k < n; k++) { const d = len * k / (n - 1), i = Math.max(1, at.findIndex(a => a >= d - 1e-6)), t = (d - at[i - 1]) / (at[i] - at[i - 1] || 1), x = line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, y = line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t, p = where(x, y); if (p.land < 0) continue;
-    const s = p.g.songs[band].filter(s => !out.includes(s) && s !== now && !played.has(s)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; if (s) out.push(s); }
+    const far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0), s = [...p.g.songs[band], ...p.g.mine].filter(s => !out.includes(s) && s !== now && !played.has(s)).sort((a, b) => far(a) - far(b))[0]; if (s) out.push(s); }
   if (!out.length) return toast("That route stays at sea. Draw it over land."); const names = [...new Set(out.map(s => s.g.name))];
   change(() => queue = out, `${out.length} songs, from ${names[0]}${names.length > 1 ? " to " + names[names.length - 1] : ""}`);
 }
@@ -267,7 +286,7 @@ function hit(px, py) {
   for (const s of queue) if (inside(s, 1.1)) return s; for (const q of rivers) if (inside(q.s, 1.25)) return q.s;
   for (const q of RADIO) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 16) return q;
   for (const q of [...recent]) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 9) return q;
-  let best = null; if (!near2()) { for (const t of towns) if (Math.hypot(t.x - px, t.y - py) < 9 || t.box && px > t.box[0] && px < t.box[2] && py > t.box[1] - 1 && py < t.box[3] + 1) return t.s; } else for (const g of G) for (const s of shownSongs(g)) if (inside(s, 1.05)) best = s; if (best) return best;
+  let best = null; { for (const t of towns) if (Math.hypot(t.x - px, t.y - py) < 9 || t.box && px > t.box[0] && px < t.box[2] && py > t.box[1] - 1 && py < t.box[3] + 1) return t.s; } if (near2()) for (const g of G) for (const s of shownSongs(g)) if (inside(s, 1.05)) best = s; if (best) return best;
   const p = where(wx(px), wy(py)); return p.land > 0 ? { place: p.g } : null;
 }
 let down = null, space = false;
@@ -278,7 +297,7 @@ cv.onpointermove = e => {
     if (down.pan) { want = null; Object.assign(cam, bound({ z: cam.z, x: down.cx - (x - down.x) / scale(), y: down.cy - (y - down.y) / scale() })); } else { route = route || [[wx(down.x), wy(down.y)]]; route.push([wx(x), wy(y)]); } needs = true; return; }
   const h = hit(x, y), t = $("tip"); if ((hover && hover.place ? hover.place : hover) !== (h && h.place ? h.place : h)) needs = true; hover = h; cv.classList.toggle("over", !!h && !(h && recent.includes(h)));
   if (!h) return t.style.display = "none";
-  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `${h.img ? `<img alt="" src="${esc(h.img)}">` : ""}<b>${esc(h.t)}</b><span>${esc(h.a)}</span>${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `${h.img ? `<img alt="" src="${esc(h.img)}">` : ""}<b>${esc(h.t)}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.own ? "In your liked songs" : "You like this artist"}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
   t.style.display = "block"; const b = t.getBoundingClientRect(), o = h.place || h.radio || !near2() ? 18 : 18 + size() * .5; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
 };
 cv.onpointerup = e => { const d = down; down = null; cv.classList.remove("pan"); if (!d) return; if (route) { const l = route; route = null; needs = true; return follow(l); } if (d.moved || d.pan) return;

@@ -18,5 +18,7 @@ songs = [{k: s[k] for k in ("g", "b", "t", "a", "al", "y", "c")} for s in json.l
 h = open("page.html").read().replace("/*SONGS*/[]", js(songs)).replace("/*RECENT*/[]", js(rec))
 S = json.load(open("similar.json")); L = json.load(open("layout.json"))
 kin = {t: [k for k, v in sorted(S[t].items(), key=lambda z: -z[1])[:4] if v > .03] for t in S}
+mine = json.load(open("mine.json"))["placed"] if os.path.exists("mine.json") else []
+h = h.replace("MINE = /*MINE*/[]", "MINE = " + js([{k: m[k] for k in ("a", "n", "g", "sure", "t", "uri", "img")} for m in mine]))
 h = h.replace('/*LAYOUT*/{"alt":[],"g":{}}', js(L)).replace("/*KIN*/{}", js(kin))
-open("index.html", "w").write(h); print(len(songs), "songs,", len(rec), "recent")
+open("index.html", "w").write(h); print(len(songs), "songs,", len(mine), "artists of yours,", len(rec), "recent")
