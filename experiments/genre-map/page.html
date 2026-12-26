@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Genre map</title>
 <style>
-  :root { --ink: #14232b; --soft: #14232bb8; --panel: #f3f7f5; --edge: #14232b2e; --route: #d3212c; --sea: #b9d0d3; }
+  :root { --ink: #35251e; --soft: #35251ebd; --panel: #f6f1e7; --edge: #35251e38; --route: #b01e28; --sea: #e4ddd2; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sea); color: var(--ink);
-    font: 15px/1.4 "Gill Sans", "Gill Sans MT", Cabin, "Trebuchet MS", Calibri, sans-serif; }
+    font: 16px/1.35 "Minion Pro", "Palatino Linotype", Palatino, P052, "URW Palladio L", "Book Antiqua", Georgia, serif; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  #ground { pointer-events: none; }
   canvas:focus-visible { outline: none; } canvas.over { cursor: pointer; } canvas.pan { cursor: grabbing; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
   button:focus-visible { outline: 3px solid var(--route); outline-offset: 2px; }
@@ -29,12 +30,12 @@
   #queue { display: flex; gap: 8px; overflow-x: auto; flex: 1; height: 100%; align-items: center; scrollbar-width: thin; }
   .q { position: relative; flex: none; width: 60px; height: 60px; padding: 0; }
   .q img { width: 60px; height: 60px; object-fit: cover; border-radius: 2px; display: block; }
-  .q::after { content: "×"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; color: #fff; background: #14232bb0; opacity: 0; border-radius: 2px; }
+  .q::after { content: "×"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; color: #fff; background: #35251eb8; opacity: 0; border-radius: 2px; }
   .q:hover::after, .q:focus-visible::after { opacity: 1; }
   #empty { color: var(--soft); max-width: 46em; }
   #clear { flex: none; text-decoration: underline; padding: 8px; }
   #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 8px 12px; border-radius: 3px; max-width: 300px; display: none; }
-  #tip b { display: block; } #tip span { color: #ffffffc4; font-size: 14px; }
+  #tip img { width: 92px; height: 92px; object-fit: cover; float: left; margin: -2px 12px 0 -6px; border-radius: 2px; } #tip b { display: block; } #tip span { color: #ffffffc4; font-size: 14px; }
   #toast { position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 8px 9px 16px; border-radius: 3px; opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; }
   #toast.on { opacity: 1; pointer-events: auto; } #toast button { text-decoration: underline; padding: 4px 8px; }
   #toast span { padding-right: 8px; }
@@ -43,7 +44,7 @@
 </style>
 </head>
 <body>
-<canvas id="map" tabindex="0" aria-label="Map of genres. Use the wheel to zoom, drag to draw a route."></canvas>
+<canvas id="ground"></canvas><canvas id="map" tabindex="0" aria-label="Map of genres. Use the wheel to zoom, drag to draw a route."></canvas>
 <div id="fame" class="panel" role="group" aria-label="How well known the songs are">
   <button data-b="known">Famous</button><button data-b="between">In between</button><button data-b="deep">Hidden</button>
 </div>
@@ -60,14 +61,14 @@ const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Ma
 
 /* The places come from layout.py: genres that share artists touch. */
 const LAYOUT = /*LAYOUT*/{"alt":[],"g":{}}, CELL = 200, XS = Object.values(LAYOUT.g).map(p => p[0]), X0 = Math.min(...XS), W = (Math.max(...XS) - X0) * CELL + 290, H = 1240;
-const NAMES = { "progressive rock": "Progressive", "drum and bass": "Drum & bass", "alternative rock": "Alternative rock" };
-const HUES = { "alternative rock": [356, 58, 66], "indie rock": [14, 52, 72], "indie pop": [28, 58, 76], "indie folk": [44, 48, 72], indietronica: [326, 36, 76], "dream pop": [312, 34, 80], shoegaze: [292, 28, 74], "post-rock": [268, 26, 74], "math rock": [340, 38, 72], britpop: [2, 48, 76], madchester: [38, 62, 70], grunge: [18, 38, 60], "noise rock": [350, 32, 60], "stoner rock": [30, 40, 60], emo: [332, 44, 70], "post-punk": [280, 20, 64], "gothic rock": [300, 18, 58] };
+const NAMES = { "progressive rock": "Progressive rock", "drum and bass": "Drum & bass", "alternative rock": "Alternative rock" };
+// grey, lilac, straw, apricot, olive, rose, sea green: as on a political wall map
+const LANDS = [[205, 206, 204], [214, 203, 222], [240, 229, 176], [240, 206, 170], [196, 201, 164], [232, 199, 206], [190, 212, 206]];
 const LIST = Object.keys(LAYOUT.g), G = LIST.map((id, i) => {
   const [cx, cy] = LAYOUT.g[id], a = i * 2.4, k = id === "alternative rock" ? 1.16 : 1, alt = LAYOUT.alt.includes(id);
-  // outside Alternative: the greens, blues and ochres
-  const [h, s, l] = HUES[id] || [[88, 34, 68], [200, 34, 70], [52, 50, 72], [160, 28, 68], [222, 30, 74], [112, 26, 64], [180, 32, 72]][i * 3 % 7];
-  return { id, name: NAMES[id] || id[0].toUpperCase() + id.slice(1), x: 145 + (cx - X0) * CELL + Math.cos(a) * 16, y: 150 + cy * CELL * 1.08 + Math.sin(a) * 16, r: 122 * k, h, s, l, alt, songs: { known: [], between: [], deep: [] } };
+  return { id, name: NAMES[id] || id[0].toUpperCase() + id.slice(1), x: 145 + (cx - X0) * CELL + Math.cos(a) * 16, y: 150 + cy * CELL * 1.08 + Math.sin(a) * 16, r: 122 * k, alt, songs: { known: [], between: [], deep: [] } };
 });
+G.forEach((g, i) => { const near = G.filter(q => q !== g && q.tint !== undefined && Math.hypot(q.x - g.x, q.y - g.y) < 300), used = near.map(q => q.tint), n = [0, 1, 2, 3, 4, 5, 6].map(t => [used.filter(u => u === t).length * 10 + G.filter(q => q.tint === t).length + (t * 3 + i) % 7 / 10, t]); g.tint = n.sort((a, b) => a[0] - b[0])[0][1]; g.css = `rgb(${LANDS[g.tint].map(v => Math.round(v * .72))})`; });
 const by = Object.fromEntries(G.map(g => [g.id, g]));
 const RADIO = [["fipjazz", "FIP Jazz", "jazz"], ["fipgroove", "FIP Groove", "funk"], ["fipworld", "FIP Monde", "afrobeat"], ["fipreggae", "FIP Reggae", "reggae"], ["fipelectro", "FIP Electro", "electro"], ["fipmetal", "FIP Metal", "metal"], ["fippop", "FIP Pop", "pop"], ["fiphiphop", "FIP Hip-Hop", "hip hop"], ["fiprock", "FIP Rock", "alternative rock"], ["rprock", "RP Rock", "classic rock"], ["rpmellow", "RP Mellow", "downtempo"], ["francemusique", "France Musique", "classical"]]
   .map(([id, name, g]) => ({ id, name, g: by[g], radio: true, x: by[g].x + by[g].r * .62, y: by[g].y - by[g].r * .5 }));
@@ -78,7 +79,7 @@ const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 66826526
 const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), s = t => t * t * (3 - 2 * t), u = s(x - i), v = s(y - j), a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
 const fbm = (x, y) => noise(x, y) * .55 + noise(x * 2.1 + 9, y * 2.1) * .28 + noise(x * 4.3, y * 4.3 + 5) * .17;
 function where(x, y) { // the genre at a point, and how far inland it is (< 0: sea)
-  const wx = x + (fbm(x / 95, y / 95) - .5) * 95, wy = y + (fbm(x / 95 + 40, y / 95 + 17) - .5) * 95;
+  const wx = x + (fbm(x / 95, y / 95) - .5) * 95 + (fbm(x / 17, y / 17) - .5) * 17, wy = y + (fbm(x / 95 + 40, y / 95 + 17) - .5) * 95 + (fbm(x / 17 + 7, y / 17 + 3) - .5) * 17;
   let g = null, g2 = null, d1 = 1e9, d2 = 1e9, land = 0;
   for (const q of G) { const d = Math.hypot(wx - q.x, wy - q.y) / q.r; if (d < d1) { d2 = d1; g2 = g; d1 = d; g = q; } else if (d < d2) { d2 = d; g2 = q; } land += Math.exp(-d * d * 2.1); }
   return { g, land: land - .34, border: (d2 - d1) * g.r, front: g2 && g2.alt !== g.alt };
@@ -101,77 +102,128 @@ const any = l => l[Math.floor(Math.random() * l.length)];
 const near = g => G.filter(q => q !== g).sort((a, b) => Math.hypot(a.x - g.x, a.y - g.y) - Math.hypot(b.x - g.x, b.y - g.y));
 const kin = g => (KIN[g.id] || []).map(i => by[i]).filter(Boolean);
 function chooseRivers() {
-  const g = (queue.length ? queue[queue.length - 1] : now).g, n = near(g), pick = gs => { for (const q of gs) { const f = fresh(q).filter(s => !rivers.some(r => r.s === s)); if (f.length) return any(f); } };
+  const g = (queue.length ? queue[queue.length - 1] : now).g, n = near(g), pick = gs => { for (const q of gs) { const all = fresh(q).filter(s => !rivers.some(r => r.s === s)), end = queue[queue.length - 1] || now, f2 = all.filter(s => [end, now, ...rivers.map(r => r.s)].every(o => Math.hypot(o.x - s.x, o.y - s.y) > 85)), f = f2.length ? f2 : all; if (f.length) return any(f); } };
   rivers = []; const mix = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   for (const [label, gs] of [["Stay", [g, ...n]], ["Next door", mix(kin(g)).concat(n)], ["Far away", mix(n.slice(18))]]) { const s = pick(gs); if (s) rivers.push({ label, s }); }
 }
 
-/* ------------------------------------------------------ the land, once -- */
-const SC = 1.25, land = document.createElement("canvas"); land.width = W * SC; land.height = H * SC;
-function paintLand() {
-  const c = land.getContext("2d"), w = land.width, h = land.height, im = c.createImageData(w, h), d = im.data;
-  const rgb = g => { const s = g.s / 100, l = g.l / 100, a = s * Math.min(l, 1 - l); return [0, 8, 4].map(n => { const k = (n + g.h / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }); };
-  G.forEach(g => g.rgb = rgb(g)); const sea = [185, 208, 211];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = where(x / SC, y / SC), i = (y * w + x) * 4; let r, gr, b;
-    if (p.land < 0) { // depth lines along the coast
-      const t = -p.land, k = [.045, .1, .17].reduce((m, e) => Math.max(m, 1 - Math.abs(t - e) / .006), 0) * .3 * Math.max(0, 1 - t * 4); [r, gr, b] = sea.map(v => v * (1 - k * .45) + (t < .045 ? 10 : 0)); }
-    else { const s = 1 + (fbm(x / SC / 26, y / SC / 26) - .5) * .13 - Math.max(0, 1 - p.border / 9) * .13; [r, gr, b] = p.g.rgb.map(v => v * s);
-      const e = p.front ? Math.max(1 - Math.abs(p.border - 1.6) / 3.4, 0) * .95 : Math.max(1 - Math.abs(p.border - .8) / 1.3, 0) * .42, co = Math.max(1 - p.land / .016, 0) * .8, m = Math.max(e, co); r += (20 - r) * m; gr += (45 - gr) * m; b += (55 - b) * m; }
-    d[i] = r; d[i + 1] = gr; d[i + 2] = b; d[i + 3] = 255;
-  }
-  c.putImageData(im, 0, 0);
+/* ---------------------------------------------------- the ground, WebGL -- */
+const gv = $("ground"), gl = gv.getContext("webgl2", { antialias: false, alpha: false }); let ground = null, shown = "";
+const FRAG = `#version 300 es
+precision highp float; precision highp int; out vec4 o; uniform vec2 uCam, uMid; uniform float uScale; uniform vec4 uG[64]; uniform float uAlt[64]; uniform vec3 uLand[7]; uniform int uN;
+float hash(ivec2 p){ uint h=uint(p.x)*374761393u+uint(p.y)*668265263u; h=(h^(h>>13))*1274126177u; return float(h^(h>>16))/4294967296.; }
+float noise(vec2 p){ ivec2 i=ivec2(floor(p)); vec2 f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+ivec2(1,0)),f.x),mix(hash(i+ivec2(0,1)),hash(i+ivec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ return noise(p*1.+0.)*.55+noise(p*2.1+vec2(9.,0.))*.28+noise(p*4.3+vec2(0.,5.))*.17; }
+float hills(vec2 p){ float a=1.-abs(2.*fbm(p/64.+vec2(70.,21.))-1.); return a*a*.9+.1*(1.-abs(2.*noise(p/13.)-1.)); }
+void main(){
+  vec2 p=(gl_FragCoord.xy-uMid)*vec2(1.,-1.)/uScale+uCam; float px=1./uScale;
+  vec2 w=p+vec2(fbm(p/95.)-.5,fbm(p/95.+vec2(40.,17.))-.5)*95.+vec2(fbm(p/17.)-.5,fbm(p/17.+vec2(7.,3.))-.5)*17.;
+  float d1=1e9,d2=1e9,land=-.34; int a=0,b=0;
+  for(int i=0;i<uN;i++){ float d=length(w-uG[i].xy)/uG[i].z; if(d<d1){ d2=d1; b=a; d1=d; a=i; } else if(d<d2){ d2=d; b=i; } land+=exp(-d*d*2.1); }
+  float border=(d2-d1)*uG[a].z*.5, coast=land*105.; bool front=uAlt[a]!=uAlt[b];
+  // sea: white shelves, then warm grey deeps
+  float rag=(fbm(p/34.+vec2(3.,90.))-.5)*.16, t=-land+rag; vec3 sea=vec3(.992,.984,.965);
+  sea=mix(sea,vec3(.945,.924,.89),smoothstep(.10,.112,t)); sea=mix(sea,vec3(.908,.88,.84),smoothstep(.19,.205,t)); sea=mix(sea,vec3(.882,.85,.806),smoothstep(.285,.30,t));
+  sea*=1.+(fbm(p/21.)-.5)*.035; sea=mix(sea,vec3(.80,.86,.87),.35*smoothstep(-5.,0.,coast)*step(coast,0.));
+  // land: pale inside, a deeper band of its own colour along every edge
+  vec3 base=uLand[int(uG[a].w)]; float edge=min(border,max(coast,0.)); vec3 deep=pow(base,vec3(2.3))*.96; float band=smoothstep(15.,1.,edge);
+  vec3 c=mix(mix(base,vec3(.985,.965,.92),.22),deep,band*.62);
+  float e=2.6, h=hills(p), sh=(hills(p+vec2(e,0.))-h)*.8+(hills(p+vec2(0.,e))-h)*.8, high=smoothstep(.5,.9,h)*smoothstep(4.,34.,edge);
+  c*=1.+clamp(sh*1.0,-.13,.09)*(.18+.82*high);
+  if(front) c=mix(c,vec3(.66,.33,.29),.34*smoothstep(8.,1.,border)*smoothstep(0.,7.,coast));
+  float lw=front?1.6:.8; vec3 line=front?vec3(.42,.12,.12):vec3(.47,.33,.27);
+  c=mix(c,line,(front?.95:.75)*smoothstep((lw+.8)*px,max(lw-.5,0.)*px,border));
+  float fw=max(fwidth(land),1e-6), s=smoothstep(-.6,.6,land/fw); vec3 col=mix(sea,c,s);
+  col=mix(col,vec3(.42,.29,.22),.85*(1.-smoothstep(.5,1.7,abs(land)/fw)));
+  // the net of meridians, and the paper
+  vec2 g=abs(fract(p/250.+.5)-.5)*250.; float net=1.-smoothstep(.3*px,1.2*px,min(g.x,g.y)); col=mix(col,vec3(.45,.36,.30),net*mix(.26,.10,s));
+  col*=1.+(hash(ivec2(gl_FragCoord.xy))-.5)*.02;
+  o=vec4(col,1.); }`;
+function initGround() {
+  if (!gl) return console.warn("This browser can't draw the map's land (WebGL 2 is missing).");
+  const q = gl.createProgram(), add = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x)); gl.attachShader(q, x); };
+  add(gl.VERTEX_SHADER, `#version 300 es\nvoid main(){ gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.); }`); add(gl.FRAGMENT_SHADER, FRAG); gl.linkProgram(q); gl.useProgram(q); const u = n => gl.getUniformLocation(q, n);
+  gl.uniform4fv(u("uG"), G.flatMap(g => [g.x, g.y, g.r, g.tint])); gl.uniform1fv(u("uAlt"), G.map(g => +g.alt)); gl.uniform3fv(u("uLand"), LANDS.flat().map(v => v / 255)); gl.uniform1i(u("uN"), G.length);
+  ground = { cam: u("uCam"), mid: u("uMid"), scale: u("uScale") };
 }
+function drawGround() {
+  if (!ground) return; const key = [cam.x, cam.y, cam.z, VW, VH].join(); if (key === shown) return; shown = key;
+  gl.viewport(0, 0, gv.width, gv.height); gl.uniform2f(ground.cam, cam.x, cam.y); gl.uniform2f(ground.mid, gv.width / 2, gv.height - (VH - 92) / 2 * gdpr); gl.uniform1f(ground.scale, scale() * gdpr); gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+// rivers run from the hills down to the nearest coast
+const RIVERS = G.map((g, i) => { if (i % 2) return null; let x = g.x + 34 * Math.cos(i), y = g.y + 40 * Math.sin(i * 1.7), vx = 0, vy = 0; const l = [[x, y]];
+  for (let k = 0; k < 90; k++) { const f = (a, b) => where(a, b).land, h = 7, dx = f(x + h, y) - f(x - h, y), dy = f(x, y + h) - f(x, y - h), m = Math.hypot(dx, dy) || 1; vx = vx * .72 - dx / m * .28 + (noise(x / 13, y / 13) - .5) * .34; vy = vy * .72 - dy / m * .28 + (noise(x / 13 + 50, y / 13) - .5) * .34; const n = Math.hypot(vx, vy) || 1; x += vx / n * 4; y += vy / n * 4; l.push([x, y]); if (f(x, y) < 0) return l; } return null; }).filter(Boolean);
+// the open waters, named where they are widest
+const WATERS = (() => { const c = []; for (let y = 150; y < H - 50; y += 22) for (let x = 150; x < W - 150; x += 22) { let m = 9; for (const [a, b] of [[0, 0], [95, 0], [-95, 0], [50, 0], [-50, 0], [0, 26], [0, -26]]) m = Math.min(m, -where(x + a, y + b).land); if (m > .03) c.push([m, x, y]); }
+  const out = []; for (const [, x, y] of c.sort((a, b) => b[0] - a[0])) if (out.every(o => Math.hypot(o.x - x, o.y - y) > 330)) { out.push({ x, y }); if (out.length === 6) break; }
+  ["OCEAN OF NOISE", "SILENT SEA", "SEA OF ECHOES", "BAY OF REVERB", "GULF OF STATIC", "FEEDBACK STRAIT"].forEach((n, i) => { if (out[i]) out[i].name = n; }); return out; })();
 
 /* ------------------------------------------------------------ drawing -- */
-const cv = $("map"), c = cv.getContext("2d"); let VW, VH, dpr;
+const cv = $("map"), c = cv.getContext("2d"); let VW, VH, dpr, gdpr = 1;
 const base = () => Math.min(VW / W, (VH - 92) / H) * 1.02, scale = () => base() * cam.z;
 const sx = x => (x - cam.x) * scale() + VW / 2, sy = y => (y - cam.y) * scale() + (VH - 92) / 2;
 const wx = x => (x - VW / 2) / scale() + cam.x, wy = y => (y - (VH - 92) / 2) / scale() + cam.y;
 const size = () => clamp(32 * Math.pow(cam.z, .85) * Math.sqrt(base() / .72) * .86, 20, 96);
-const shownSongs = g => { const n = cam.z < 1.5 ? 3 : 9; const l = g.songs[band].slice(0, n); return l; };
+const near2 = () => cam.z >= 2.2, shownSongs = g => g.songs[band];
 function cover(o, r, ring) {
   const x = sx(o.x), y = sy(o.y); if (x < -r || y < -r || x > VW + r || y > VH) return;
-  c.save(); c.shadowColor = "#14232b66"; c.shadowBlur = 7; c.shadowOffsetY = 2; c.fillStyle = "#fff"; c.fillRect(x - r / 2 - 2, y - r / 2 - 2, r + 4, r + 4); c.restore();
-  const i = o.img && pic(o.img); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = `hsl(${o.g.h} 30% 45%)`; c.fillRect(x - r / 2, y - r / 2, r, r); }
+  c.save(); c.shadowColor = "#35251e66"; c.shadowBlur = 7; c.shadowOffsetY = 2; c.fillStyle = "#fff"; c.fillRect(x - r / 2 - 2, y - r / 2 - 2, r + 4, r + 4); c.restore();
+  const i = o.img && pic(o.img); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = o.g.css; c.fillRect(x - r / 2, y - r / 2, r, r); }
   if (ring) { c.strokeStyle = ring; c.lineWidth = 3; c.strokeRect(x - r / 2 - 3, y - r / 2 - 3, r + 6, r + 6); }
 }
 function curve(a, b, bend) { const mx = (a[0] + b[0]) / 2 + (a[1] - b[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend; c.beginPath(); c.moveTo(...a); c.quadraticCurveTo(mx, my, ...b); return [mx, my]; }
-function text(s, x, y, font, spacing = 0, halo = "#ffffffa0", ink = "#14232b") { c.font = font; c.letterSpacing = spacing + "px"; c.textAlign = "center"; c.textBaseline = "middle"; if (halo) { c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = halo; c.strokeText(s, x + spacing / 2, y); } c.fillStyle = ink; c.fillText(s, x + spacing / 2, y); c.letterSpacing = "0px"; }
-const SANS = '"Gill Sans","Gill Sans MT",Cabin,"Trebuchet MS",Calibri,sans-serif';
+function text(s, x, y, font, spacing = 0, halo = "#ffffffa0", ink = "#35251e") { c.font = font; c.letterSpacing = spacing + "px"; c.textAlign = "center"; c.textBaseline = "middle"; if (halo) { c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = halo; c.strokeText(s, x + spacing / 2, y); } c.fillStyle = ink; c.fillText(s, x + spacing / 2, y); c.letterSpacing = "0px"; }
+const SANS = '"Minion Pro","Palatino Linotype",Palatino,P052,"URW Palladio L","Book Antiqua",Georgia,serif', INK = "#35251e";
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
 function caption(o, r) { const x = sx(o.x), y = sy(o.y) + r / 2 + 13; if (x < -99 || x > VW + 99 || y < 0 || y > VH) return; text(cut(o.a, 20), x, y, `600 13px ${SANS}`); text(cut(o.t, 22), x, y + 16, `13px ${SANS}`); }
-// the continent's name, along a curve, only when you see it from afar
-const altBox = (() => { const l = G.filter(g => g.alt); return l.length ? { x: l.reduce((a, g) => a + g.x, 0) / l.length, y: l.reduce((a, g) => a + g.y, 0) / l.length, w: Math.max(...l.map(g => g.x)) - Math.min(...l.map(g => g.x)) } : null; })();
+const widths = {}; function wide(s, f) { const k = f + s; if (widths[k] === undefined) { c.font = f; widths[k] = c.measureText(s).width; } return widths[k]; }
+let towns = [], letters = [];
+// the continent's name, spaced wide between two rows of countries
+const altAt = (() => { const l = ["alternative rock", "indie rock", "shoegaze", "grunge", "britpop", "madchester"].map(i => by[i]).filter(Boolean); return l.length ? { x: l.reduce((a, g) => a + g.x, 0) / l.length, y: l.reduce((a, g) => a + g.y, 0) / l.length } : null; })();
 function continent() {
-  const a = clamp((1.9 - cam.z) / .6, 0, 1); if (!altBox || !a) return; const s = "ALTERNATIVE", w = altBox.w * .62 * scale(), f = 78 * scale(); c.save(); c.globalAlpha = a * .3; c.font = `700 ${f}px Georgia, serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#5a0f1c";
-  for (let i = 0; i < s.length; i++) { const t = i / (s.length - 1) - .5; c.save(); c.translate(sx(altBox.x) + t * w, sy(altBox.y) + (t * t * 4 - .5) * 46 * scale()); c.rotate(t * .32); c.fillText(s[i], 0, 0); c.restore(); } c.restore(); }
+  letters = []; const a = clamp((2.1 - cam.z) / .6, 0, 1); if (!altAt || !a) return; const s = "ALTERNATIVE", w = 690 * scale(); const f = 50 * scale(); c.save(); c.globalAlpha = a * .8; c.font = `italic ${f}px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#7a2e2a";
+  for (let i = 0; i < s.length; i++) { const t = i / (s.length - 1) - .5; const lx = sx(altAt.x) + t * w, ly = sy(altAt.y) + (t * t * 4 - .4) * 22 * scale(); letters.push([lx - f * .38, ly - f * .36, lx + f * .38, ly + f * .36]); c.save(); c.translate(lx, ly); c.rotate(t * .13); c.fillText(s[i], 0, 0); c.restore(); } c.restore(); }
 function marker() { if (glide >= 1 || !from) return now; const t = glide * glide * (3 - 2 * glide); return { x: from.x + (now.x - from.x) * t, y: from.y + (now.y - from.y) * t }; }
 function draw(T) {
-  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = "#b9d0d3"; c.fillRect(0, 0, VW, VH); c.imageSmoothingQuality = "high";
-  c.drawImage(land, sx(0), sy(0), W * scale(), H * scale());
-  // where you have been
-  c.setLineDash([2, 7]); c.lineCap = "round"; c.lineWidth = 2; c.strokeStyle = "#14232b70";
-  for (let i = 0; i < recent.length - 1; i++) { curve([sx(recent[i].x), sy(recent[i].y)], [sx(recent[i + 1].x), sy(recent[i + 1].y)], .12); c.stroke(); }
-  c.setLineDash([]); for (const r of recent) { c.fillStyle = "#14232b"; c.beginPath(); c.arc(sx(r.x), sy(r.y), 4, 0, 7); c.fill(); }
-  const r = size(), hot = new Set(rivers.map(q => q.s));
-  for (const g of G) for (const s of shownSongs(g)) if (s !== hover && !hot.has(s) && !queue.includes(s) && s !== now) { c.globalAlpha = played.has(s) ? .35 : 1; cover(s, r); if (cam.z > 2.6) caption(s, r); c.globalAlpha = 1; }
-  for (const q of RADIO) { const x = sx(q.x), y = sy(q.y), k = clamp(r * .2, 6, 12); c.strokeStyle = c.fillStyle = "#14232b"; c.lineWidth = 2; c.beginPath(); c.arc(x, y, k * .4, 0, 7); c.fill(); for (const m of [1, 1.7]) for (const a of [0, Math.PI]) { c.beginPath(); c.arc(x, y, k * m, a - .7, a + .7); c.stroke(); } if (cam.z > 1.5 || q === hover) text(q.name, x, y + k + 11, `600 13px ${SANS}`); }
-  // names, spaced like the names of countries
-  for (const g of G) { const f = clamp(15.5 * Math.pow(scale() / .68, .6), 11.5, 34); text(g.name.toUpperCase(), sx(g.x), sy(g.y), `600 ${f}px ${SANS}`, f * .08, "#ffffffb0"); }
+  drawGround(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, VW, VH); c.imageSmoothingQuality = "high"; c.lineCap = c.lineJoin = "round";
+  c.strokeStyle = "#7fb0c4"; for (const l of RIVERS) { const n = l.length; for (let i = 0; i < n - 1; i += 6) { c.lineWidth = (.5 + 1.1 * i / n) * Math.sqrt(cam.z); c.beginPath(); for (let k = i; k <= Math.min(n - 1, i + 6); k++) c[k > i ? "lineTo" : "moveTo"](sx(l[k][0]), sy(l[k][1])); c.stroke(); } }
+  for (const q of WATERS) text(q.name, sx(q.x), sy(q.y), `italic ${clamp(15 * Math.sqrt(cam.z), 14, 26)}px ${SANS}`, 3, null, "#75665c");
   continent();
+  // where you have been
+  c.setLineDash([2, 7]); c.lineCap = "round"; c.lineWidth = 2; c.strokeStyle = "#35251e80";
+  for (let i = 0; i < recent.length - 1; i++) { curve([sx(recent[i].x), sy(recent[i].y)], [sx(recent[i + 1].x), sy(recent[i + 1].y)], .12); c.stroke(); }
+  c.setLineDash([]); for (const r of recent) { c.fillStyle = "#35251e"; c.beginPath(); c.arc(sx(r.x), sy(r.y), 4, 0, 7); c.fill(); }
+  const r = size(), hot = new Set(rivers.map(q => q.s)), busyAt = []; towns = [];
+  const free = b => busyAt.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
+  // the countries first, so that no town writes over them
+  for (const g of G) { const f = clamp(16.5 * Math.pow(scale() / .68, .62), 12.5, 36), sp = f * .11, l = g.name.toUpperCase().split(/ (?=\S+$)/), w = Math.max(...l.map(t => wide(t, `700 ${f}px ${SANS}`) + sp * t.length)), h = f * .56 * l.length; g.label = [f, sp, l]; busyAt.push([sx(g.x) - w / 2 - 3, sy(g.y) - h, sx(g.x) + w / 2 + 3, sy(g.y) + h]); }
+  if (cam.z < 1.9) for (const b of letters) busyAt.push(b);
+  for (const q of [...rivers.map(q => q.s), ...queue]) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7 + (hot.has(q) ? 24 : 0)]);
+  for (const q of RADIO) busyAt.push([sx(q.x) - 14, sy(q.y) - 9, sx(q.x) + 14, sy(q.y) + 9]);
+  const off = s => s === hover || hot.has(s) || queue.includes(s) || s === now;
+  if (near2()) { for (const g of G) for (const s of shownSongs(g)) if (!off(s)) { c.globalAlpha = played.has(s) ? .35 : 1; cover(s, r); if (cam.z > 2.8) caption(s, r); c.globalAlpha = 1; } }
+  else { const fs = clamp(11.5 * Math.pow(cam.z, .35), 11.5, 15);
+    for (let i = 0; i < 9; i++) for (const g of G) { const s = shownSongs(g)[i]; if (!s || off(s)) continue; const x = sx(s.x), y = sy(s.y); if (x < -80 || y < -20 || x > VW + 80 || y > VH) continue;
+      const cap = i === 0, f = `${cap ? 700 : 400} ${fs + (cap ? 1 : 0)}px ${SANS}`, n = cut(s.a, 22), w = wide(n, f), k = cap ? 4 : 2.6; let put = null;
+      if (!free([x - k, y - k, x + k, y + k])) continue;
+      for (const [bx, by2] of [[x + k + 3, y - fs * .5], [x - k - 3 - w, y - fs * .5], [x - w / 2, y - k - fs * 1.05], [x - w / 2, y + k + 1]]) { const b = [bx - 1, by2, bx + w + 1, by2 + fs]; if (free(b)) { put = b; break; } }
+      c.globalAlpha = played.has(s) ? .4 : 1; c.beginPath(); if (cap) { c.fillStyle = "#7c3a30"; c.rect(x - 4, y - 4, 8, 8); } else { c.fillStyle = "#8a5a4b"; c.arc(x, y, 2.7, 0, 7); } c.fill(); c.lineWidth = .8; c.strokeStyle = INK; c.stroke();
+      busyAt.push([x - k, y - k, x + k, y + k]); if (put) { busyAt.push(put); c.font = f; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = INK; c.fillText(n, put[0] + 1, y + (put[1] + fs * .5 - y)); }
+      c.globalAlpha = 1; towns.push({ s, x, y, box: put }); } }
+  for (const q of RADIO) { const x = sx(q.x), y = sy(q.y), k = clamp(r * .2, 5, 11); c.strokeStyle = c.fillStyle = "#23566b"; c.lineWidth = 1.6; c.beginPath(); c.arc(x, y, k * .4, 0, 7); c.fill(); for (const m of [1, 1.7]) for (const a of [0, Math.PI]) { c.beginPath(); c.arc(x, y, k * m, a - .7, a + .7); c.stroke(); } if (cam.z > 1.7 || q === hover) text(q.name, x, y + k + 11, `italic 700 14px ${SANS}`, 0, "#ffffffa0", "#23566b"); }
+  for (const g of G) g.label[2].forEach((t, i, l) => text(t, sx(g.x), sy(g.y) + (i - (l.length - 1) / 2) * g.label[0] * 1.06, `700 ${g.label[0]}px ${SANS}`, g.label[1], near2() ? "#fffaf0b0" : null));
   // the route: now, then the queue
-  const pts = [now, ...queue]; c.lineWidth = 4; c.strokeStyle = "#d3212c";
+  const pts = [now, ...queue]; c.lineWidth = 4; c.strokeStyle = "#b01e28";
   for (let i = 0; i < pts.length - 1; i++) { curve([sx(pts[i].x), sy(pts[i].y)], [sx(pts[i + 1].x), sy(pts[i + 1].y)], .08); c.stroke(); }
   // three ways on
-  const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#d3212cb0"; curve([sx(end.x), sy(end.y)], [sx(q.s.x), sy(q.s.y)], .16); c.lineDashOffset = -T / 60; c.stroke(); c.setLineDash([]); }
-  if (!route) for (const q of rivers) { cover(q.s, r * 1.25, "#d3212c"); const y = sy(q.s.y) + r * .625 + 17; c.font = `600 14px ${SANS}`; const w = c.measureText(q.label).width + 16; c.fillStyle = "#d3212c"; c.fillRect(sx(q.s.x) - w / 2, y - 11, w, 22); text(q.label, sx(q.s.x), y, `600 14px ${SANS}`, 0, null, "#fff"); }
-  queue.forEach((s, i) => { cover(s, r * 1.1, "#d3212c"); const x = sx(s.x) - r * .55, y = sy(s.y) - r * .55; c.fillStyle = "#d3212c"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
-  if (hover && hover.g && !hover.radio && hover.t) cover(hover, r * 1.45, "#14232b");
+  const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#b01e28b0"; curve([sx(end.x), sy(end.y)], [sx(q.s.x), sy(q.s.y)], .16); c.lineDashOffset = -T / 60; c.stroke(); c.setLineDash([]); }
+  if (!route) for (const q of rivers) { cover(q.s, r * 1.25, "#b01e28"); const y = sy(q.s.y) + r * .625 + 17; c.font = `600 14px ${SANS}`; const w = c.measureText(q.label).width + 16; c.fillStyle = "#b01e28"; c.fillRect(sx(q.s.x) - w / 2, y - 11, w, 22); text(q.label, sx(q.s.x), y, `600 14px ${SANS}`, 0, null, "#fff"); }
+  queue.forEach((s, i) => { cover(s, r * 1.1, "#b01e28"); const x = sx(s.x) - r * .55, y = sy(s.y) - r * .55; c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
+  if (near2() && hover && hover.g && !hover.radio && hover.t) cover(hover, r * 1.45, "#35251e");
   // you are here
-  const m = marker(), x = sx(m.x), y = sy(m.y), p = still ? .4 : T / 1600 % 1; c.strokeStyle = `rgba(211,33,44,${1 - p})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 12 + p * 34, 0, 7); c.stroke();
-  c.fillStyle = "#fff"; c.beginPath(); c.arc(x, y, 13, 0, 7); c.fill(); c.fillStyle = "#d3212c"; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
-  if (route) { c.lineWidth = 5; c.lineCap = c.lineJoin = "round"; c.strokeStyle = "#d3212c"; c.beginPath(); route.forEach((q, i) => c[i ? "lineTo" : "moveTo"](sx(q[0]), sy(q[1]))); c.stroke(); }
+  const m = marker(), x = sx(m.x), y = sy(m.y), p = still ? .4 : T / 1600 % 1; c.strokeStyle = `rgba(176,30,40,${1 - p})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 12 + p * 34, 0, 7); c.stroke();
+  c.fillStyle = "#fff"; c.beginPath(); c.arc(x, y, 13, 0, 7); c.fill(); c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
+  if (route) { c.lineWidth = 5; c.lineCap = c.lineJoin = "round"; c.strokeStyle = "#b01e28"; c.beginPath(); route.forEach((q, i) => c[i ? "lineTo" : "moveTo"](sx(q[0]), sy(q[1]))); c.stroke(); }
 }
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches; let lastT = 0, lastDraw = 0;
 function tick(T) {
@@ -181,14 +233,14 @@ function tick(T) {
   if (needs || (!still && T - lastDraw > 40)) { draw(T); needs = false; lastDraw = T; }
   requestAnimationFrame(tick);
 }
-function resize() { dpr = Math.min(2, devicePixelRatio || 1); VW = innerWidth; VH = innerHeight; cv.width = VW * dpr; cv.height = VH * dpr; needs = true; }
+function resize() { dpr = Math.min(2, devicePixelRatio || 1); VW = innerWidth; VH = innerHeight; cv.width = VW * dpr; cv.height = VH * dpr; gdpr = Math.min(dpr, 1.5); gv.width = VW * gdpr; gv.height = VH * gdpr; shown = ""; needs = true; }
 const bound = o => { o.z = clamp(o.z, 1, 8); const hx = Math.min(W / 2, VW / 2 / (base() * o.z)), hy = Math.min(H / 2, (VH - 92) / 2 / (base() * o.z)); o.x = clamp(o.x, hx, W - hx); o.y = clamp(o.y, hy, H - hy); return o; };
 function zoomAt(k, px = VW / 2, py = (VH - 92) / 2) { const o = want || { ...cam }, ax = wx(px), ay = wy(py), z = clamp(o.z * k, 1, 8), q = base() * z; want = bound({ z, x: ax - (px - VW / 2) / q, y: ay - (py - (VH - 92) / 2) / q }); }
 
 /* ------------------------------------------------------------ playing -- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
 function bar() {
-  $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:hsl(${now.g.h} 40% 45%)"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${esc(now.g.name)}</span></div>`;
+  $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${esc(now.g.name)}</span></div>`;
   $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click a cover, click a genre for a surprise, or drag across the map to draw a route.</div>`;
   queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q"; b.title = `Remove ${s.t}, ${s.a}`; b.setAttribute("aria-label", b.title); b.innerHTML = `<img alt="" src="${esc(s.img)}">`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${s.t}`); $("queue").append(b); });
   $("clear").hidden = !queue.length; needs = true;
@@ -215,7 +267,7 @@ function hit(px, py) {
   for (const s of queue) if (inside(s, 1.1)) return s; for (const q of rivers) if (inside(q.s, 1.25)) return q.s;
   for (const q of RADIO) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 16) return q;
   for (const q of [...recent]) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 9) return q;
-  let best = null; for (const g of G) for (const s of shownSongs(g)) if (inside(s, 1.05)) best = s; if (best) return best;
+  let best = null; if (!near2()) { for (const t of towns) if (Math.hypot(t.x - px, t.y - py) < 9 || t.box && px > t.box[0] && px < t.box[2] && py > t.box[1] - 1 && py < t.box[3] + 1) return t.s; } else for (const g of G) for (const s of shownSongs(g)) if (inside(s, 1.05)) best = s; if (best) return best;
   const p = where(wx(px), wy(py)); return p.land > 0 ? { place: p.g } : null;
 }
 let down = null, space = false;
@@ -226,8 +278,8 @@ cv.onpointermove = e => {
     if (down.pan) { want = null; Object.assign(cam, bound({ z: cam.z, x: down.cx - (x - down.x) / scale(), y: down.cy - (y - down.y) / scale() })); } else { route = route || [[wx(down.x), wy(down.y)]]; route.push([wx(x), wy(y)]); } needs = true; return; }
   const h = hit(x, y), t = $("tip"); if ((hover && hover.place ? hover.place : hover) !== (h && h.place ? h.place : h)) needs = true; hover = h; cv.classList.toggle("over", !!h && !(h && recent.includes(h)));
   if (!h) return t.style.display = "none";
-  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `<b>${esc(h.t)}</b><span>${esc(h.a)}${h.y && h.al ? "" : ""}</span>${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
-  t.style.display = "block"; const b = t.getBoundingClientRect(), o = h.place || h.radio ? 18 : 18 + size() * .5; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
+  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `${h.img ? `<img alt="" src="${esc(h.img)}">` : ""}<b>${esc(h.t)}</b><span>${esc(h.a)}</span>${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+  t.style.display = "block"; const b = t.getBoundingClientRect(), o = h.place || h.radio || !near2() ? 18 : 18 + size() * .5; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
 };
 cv.onpointerup = e => { const d = down; down = null; cv.classList.remove("pan"); if (!d) return; if (route) { const l = route; route = null; needs = true; return follow(l); } if (d.moved || d.pan) return;
   const h = hit(e.clientX, e.clientY); if (!h || recent.includes(h)) return; if (h.place) surprise(h.place); else if (h.radio) change(() => { played.add(now); go(h); }, `Listening to ${h.name}`); else add(h, rivers.some(q => q.s === h)); };
@@ -242,7 +294,7 @@ addEventListener("keyup", e => { if (e.key === " ") space = false; });
 document.querySelectorAll("#fame button").forEach(b => { const s = () => document.querySelectorAll("#fame button").forEach(x => x.setAttribute("aria-pressed", x.dataset.b === band)); s(); b.onclick = () => { band = b.dataset.b; s(); chooseRivers(); needs = true; }; });
 $("in").onclick = () => zoomAt(1.6); $("out").onclick = () => zoomAt(1 / 1.6); $("here").onclick = () => want = bound({ x: now.x, y: now.y, z: 2.4 });
 $("skip").onclick = next; $("clear").onclick = () => change(() => queue = [], "Route cleared"); $("toast").children[1].onclick = () => { if (undo) undo(); undo = null; $("toast").classList.remove("on"); };
-addEventListener("resize", resize); resize(); paintLand(); chooseRivers(); bar(); requestAnimationFrame(tick);
+addEventListener("resize", resize); initGround(); resize(); chooseRivers(); bar(); requestAnimationFrame(tick);
 </script>
 </body>
 </html>
