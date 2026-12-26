@@ -177,6 +177,17 @@ class Route:
                 return False
         return self.c.ctl("next") is not None
 
+    def resume(self):
+        """Go on after a pause. Paused just before a song's end, there would
+        be no time left to hand over the next one."""
+        st = self.c.now()
+        with self.lock:
+            s = self.ready()
+            left = (st.get("duration") or 0) - (st.get("position") or 0)
+            if s and s["state"] == "found" and st.get("active") and st.get("duration") and left < AHEAD:
+                self.hand(s)
+        return self.c.ctl("play") is not None
+
     # -- the work --
 
     def ready(self):
@@ -421,7 +432,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/pause":
                 r.c.ctl("pause")
             elif self.path == "/api/resume":
-                r.c.ctl("play")
+                r.resume()
             else:
                 return self.answer(404, {"error": "not here"})
             self.answer(200, r.state())
