@@ -1,0 +1,215 @@
+{
+"alt": [
+"alternative rock",
+"britpop",
+"dream pop",
+"emo",
+"gothic rock",
+"grunge",
+"indie folk",
+"indie pop",
+"indie rock",
+"indietronica",
+"madchester",
+"math rock",
+"noise rock",
+"post-punk",
+"post-rock",
+"shoegaze",
+"stoner rock"
+],
+"g": {
+"classical": [
+7.5,
+0.0
+],
+"math rock": [
+5.5,
+0.0
+],
+"emo": [
+4.5,
+0.0
+],
+"indietronica": [
+3.5,
+0.0
+],
+"indie folk": [
+2.5,
+0.0
+],
+"soundtrack": [
+7.0,
+0.866
+],
+"post-rock": [
+5.0,
+0.866
+],
+"dream pop": [
+4.0,
+0.866
+],
+"indie pop": [
+3.0,
+0.866
+],
+"folk": [
+2.0,
+0.866
+],
+"dub": [
+8.5,
+1.732
+],
+"trip hop": [
+7.5,
+1.732
+],
+"downtempo": [
+6.5,
+1.732
+],
+"ambient": [
+5.5,
+1.732
+],
+"shoegaze": [
+4.5,
+1.732
+],
+"indie rock": [
+3.5,
+1.732
+],
+"alternative rock": [
+2.5,
+1.732
+],
+"metal": [
+1.5,
+1.732
+],
+"chanson": [
+10.0,
+2.598
+],
+"reggae": [
+9.0,
+2.598
+],
+"hip hop": [
+8.0,
+2.598
+],
+"drum and bass": [
+7.0,
+2.598
+],
+"house": [
+6.0,
+2.598
+],
+"techno": [
+5.0,
+2.598
+],
+"madchester": [
+4.0,
+2.598
+],
+"britpop": [
+3.0,
+2.598
+],
+"grunge": [
+2.0,
+2.598
+],
+"stoner rock": [
+1.0,
+2.598
+],
+"bossa nova": [
+10.5,
+3.464
+],
+"jazz": [
+9.5,
+3.464
+],
+"soul": [
+8.5,
+3.464
+],
+"pop": [
+7.5,
+3.464
+],
+"synth-pop": [
+6.5,
+3.464
+],
+"electro": [
+5.5,
+3.464
+],
+"gothic rock": [
+4.5,
+3.464
+],
+"post-punk": [
+3.5,
+3.464
+],
+"noise rock": [
+2.5,
+3.464
+],
+"classic rock": [
+1.5,
+3.464
+],
+"blues": [
+0.5,
+3.464
+],
+"afrobeat": [
+10.0,
+4.33
+],
+"funk": [
+9.0,
+4.33
+],
+"disco": [
+8.0,
+4.33
+],
+"city pop": [
+7.0,
+4.33
+],
+"industrial": [
+6.0,
+4.33
+],
+"new wave": [
+4.0,
+4.33
+],
+"punk": [
+3.0,
+4.33
+],
+"art rock": [
+2.0,
+4.33
+],
+"progressive rock": [
+1.0,
+4.33
+]
+}
+}
