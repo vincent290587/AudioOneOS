@@ -96,6 +96,8 @@ CAP_KEEP = 8
 CONF = ("/etc/spdifmon.conf", "/data/etc/spdifmon.conf")
 EVENTS = ("software", "acquired", "lost", "break", "click", "gap", "parity")
 CAP_DEFAULT = "break,parity"
+# chrony's estimate of the PS crystal, all clocks here are measured against
+DRIFT = "/var/lib/chrony/drift"
 # the clocks the meters count, and their nominal rates
 CLOCKS = (("cr45", 0x94, 45158400), ("cr49", 0x98, 49152000))
 FETCH_BPS = 1500000     # a file is fetched no faster (192/24 FLAC needs 0.8 MB/s), to
@@ -639,6 +641,18 @@ def write_capture(name, data):
         log.warning("capture %s: %s", name, e)
 
 
+def crystal_ppm():
+    """How fast the PS crystal runs against network time (< 0: slow), from
+    chrony's drift file (error and its uncertainty in ppm, rewritten about
+    hourly). None while chrony doesn't know it well."""
+    try:
+        with open(DRIFT) as f:
+            ppm, skew = map(float, f.read().split()[:2])
+    except (OSError, ValueError):
+        return None
+    return round(ppm, 2) if abs(ppm) < 500 and 0 <= skew < 2 else None
+
+
 class ClockWatch:
     """The oscillators' frequency, once a gate (1 s), against FCLK0 (the PS
     crystal), with the extremes and the board temperature."""
@@ -672,7 +686,10 @@ class ClockWatch:
 
     def info(self, out):
         d = dict(self.cur)
+        # every hz and ppm in the status is a raw reading against this crystal;
+        # add its own error for the true one (the status page does)
         d["reference"] = "FCLK0 (PS crystal)"
+        d["crystal_ppm"] = crystal_ppm()
         if self.temp[0] is not None:
             d["temp_c"] = round(self.temp[0], 1)
             d["temp_sensor"] = self.temp[1]

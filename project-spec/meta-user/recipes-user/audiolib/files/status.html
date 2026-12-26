@@ -161,7 +161,8 @@ function output(st) {
   let head = src ? (SRC[src] || src) : "Idle";
   if (o.bypass) head += ' <span class="ok">· bypass</span>';
   const tx = o.tx ? [khz(o.tx.rate), esc(o.tx.format)].filter(Boolean).join(" · ") : "closed";
-  const a = m.announced || {};
+  const a = m.announced || {}, xtal = (m.clocks || {}).crystal_ppm || 0;   // see integrity()
+  const off = m.ppm == null ? null : (m.ppm + xtal).toFixed(1);
   const ann = a.rate ? `${khz(a.rate)}${a.bits ? " · " + a.bits + "-bit" : ""}` +
     (m.announced_ok === false ? ' <span class="bad">≠ measured</span>' : m.announced_ok ? ' <span class="ok">✓</span>' : "") : "—";
   const v = m.track || m.last, pre = m.track && src ? "" : "last track: ";
@@ -170,8 +171,8 @@ function output(st) {
   else if (v && v.state === "mismatch") ver = `<span class="bad">${pre}✗ not bit-perfect</span>`;
   else if (v && v.state) ver = `<span class="dim">${pre}${esc(v.state)}</span>`;
   $("#out").innerHTML = "<h2>Output</h2>" + `<div class="big">${head}</div>` + dl([
-    ["S/PDIF", m.locked ? `<span class="ok">locked</span> · ${m.rate ? (m.rate / 1000).toFixed(3) + " kHz" : "—"}` +
-       (m.ppm != null ? ` · ${m.ppm > 0 ? "+" : ""}${m.ppm} ppm` : "") : '<span class="dim">no signal</span>'],
+    ["S/PDIF", m.locked ? `<span class="ok">locked</span> · ${m.rate ? (m.rate * (1 + xtal / 1e6) / 1000).toFixed(3) + " kHz" : "—"}` +
+       (off != null ? ` · ${off > 0 ? "+" : ""}${off} ppm` : "") : '<span class="dim">no signal</span>'],
     m.locked && ["Bits", m.bits ? m.bits + "-bit" + (m.dop ? " · DoP" : "") : "—"],
     m.locked && ["Announced", ann],
     ["Transmitter", tx],
@@ -186,9 +187,12 @@ function integrity(st) {
   const n = (v, what) => v ? `<span class="bad">${v} ${what}</span>` : `<span class="ok">0 ${what}</span>`;
   const since = new Date(g.since * 1000).toLocaleString();
   const ppm = x => x == null ? "" : `${x > 0 ? "+" : ""}${x.toFixed(2)} ppm`;
+  // the readings are against the board's crystal: take out its own error,
+  // which the network time gives
+  const known = c.crystal_ppm != null, xtal = c.crystal_ppm || 0;
   const osc = k => { const o = c[k]; if (!o || !o.hz) return '<span class="dim">not running</span>';
-    const r = o.ppm_range ? ` <span class="dim">(${ppm(o.ppm_range[0])} … ${ppm(o.ppm_range[1])})</span>` : "";
-    return `${(o.hz / 1e6).toFixed(6)} MHz · ${ppm(o.ppm)}${r}`; };
+    const r = o.ppm_range ? ` <span class="dim">(${ppm(o.ppm_range[0] + xtal)} … ${ppm(o.ppm_range[1] + xtal)})</span>` : "";
+    return `${(o.hz * (1 + xtal / 1e6) / 1e6).toFixed(6)} MHz · ${ppm(o.ppm + xtal)}${r}`; };
   const txs = {cr45: "CR45 oscillator", cr49: "CR49 oscillator", mmcm: "MMCM (from the PS clock)"};
   const lv = Object.entries(c).find(([k]) => k.startsWith("line_vs_"));
   const recent = (g.recent || []).slice(-3).reverse().map(e =>
@@ -204,7 +208,9 @@ function integrity(st) {
     ["CR49", osc("cr49")],
     ["TX clock", c.tx && c.tx.source ? esc(txs[c.tx.source]) : "—"],
     lv && ["Line vs " + lv[0].slice(8, -4).toUpperCase(), ppm(lv[1])],
-    c.temp_c != null && ["Temperature", `${c.temp_c} °C <span class="dim">(${c.temp_sensor === "die" ? "Zynq die" : "board"}) · clocks against the PS crystal</span>`],
+    ["Board crystal", known ? `${ppm(xtal)} <span class="dim">· against network time; taken out of the clocks above</span>`
+      : '<span class="dim">not measured yet: the clocks above include its error</span>'],
+    c.temp_c != null && ["Temperature", `${c.temp_c} °C <span class="dim">(${c.temp_sensor === "die" ? "Zynq die" : "board"})</span>`],
     p && ["Preroll", p.ms ? `${p.ms} ms of silence before each stream <span class="dim">· ${p.count} so far</span>` : '<span class="dim">off</span>'],
     cap && ["Capture", (cap.writing ? `armed on ${esc(cap.on.join(", ") || "nothing")}` : '<span class="dim">stopped</span>') +
       (cap.saved.length ? ` <span class="dim">· ${cap.saved.length} saved in ${esc(cap.dir)}</span>` : "")],

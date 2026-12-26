@@ -259,6 +259,27 @@ class DecodeTest(unittest.TestCase):
         self.assertNotIn("unpack_from", cls)
 
 
+class CrystalTest(unittest.TestCase):
+    """chrony's drift file: the crystal's error, or None if it isn't known."""
+
+    def read(self, text):
+        m = common.load("spdifmon")
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "drift")
+            if text is not None:
+                with open(path, "w") as f:
+                    f.write(text)
+            m.DRIFT = path
+            return m.crystal_ppm(), m.ClockWatch().info({})["crystal_ppm"]
+
+    def test_known(self):
+        self.assertEqual(self.read("           -9.477158             0.083126\n"), (-9.48, -9.48))
+
+    def test_not_known(self):
+        for text in (None, "", "-9.4", "junk 0.1", "nan 0.1", "-9.4 nan", "-9.4 100.0", "9000 0.1"):
+            self.assertEqual(self.read(text), (None, None), text)
+
+
 class CaptureTest(unittest.TestCase):
     def test_saving_does_not_hold_up_the_sampling(self):
         m = common.load("spdifmon")
