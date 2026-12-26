@@ -296,6 +296,16 @@ const tests = {
     if (seen.some((x, i) => i && x < seen[i - 1])) throw new Error("went back: " + seen);
     if (seen.at(-1) - seen[0] < 2) throw new Error("stood still: " + seen);
   },
+  async "on a phone: how far the song is, as a thin line on the bar"() {
+    await cdp("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 2, mobile: true});
+    box.status = song("S", "PLAYING", {time: "0:01:30"}); await open(); await until("the song", "document.querySelector('.np .t').textContent === 'S'");
+    const [np, bar, part] = await js(`['.np', '.np .bar i', '.np .bar b'].map(x => { const r = document.querySelector(x).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })`);
+    equal([bar[0], bar[2], bar[3]], [0, 390, 3], "the line's left, width and height"); equal(Math.abs(bar[1] - np[1]) <= 1, true, "at the top edge");
+    if (Math.abs(part[2] - 195) > 6) throw new Error("not half way: " + part[2]);
+    equal(await js("document.elementFromPoint(100, " + (np[1] + 1) + ").closest('.bar')"), null, "a touch goes past it");
+    box.status = {...song("Radio", "PLAYING"), duration: "0:00:00", radio: {id: "fip", name: "FIP", now: {title: "On air"}}};
+    await until("no line for a radio", "!document.querySelector('.np .bar')");
+  },
   async "AirPlay: its song, and its buttons if the sender can be reached"() {
     box.status = song("old", "STOPPED", {output: {source: "airplay", tx: {rate: 44100}}, airplay: {title: "From the phone", artist: "X", album: "Y", art: ""}});
     await open(); await until("the song", "document.querySelector('.np .t').textContent === 'From the phone'");

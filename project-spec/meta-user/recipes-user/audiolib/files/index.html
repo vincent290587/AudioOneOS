@@ -231,7 +231,10 @@ main.p-now ~ .np { display: none; }
   /* a slim bar; a touch on the song opens the page with everything */
   .np { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .np .art { width: 48px; } .np .t { font-size: 15px; }
-  .np .right, .np .time, .np .star, .np .stop, .np .prev { display: none !important; }
+  .np .right, .np .star, .np .stop, .np .prev, .np .time > span { display: none !important; }
+  /* the time as a thin line along the top edge, only to look at: too thin for a finger */
+  .np .time { position: absolute; top: -1px; left: 0; right: 0; min-height: 0; pointer-events: none; }
+  .np .bar { padding: 0; } .np .bar i { height: 3px; } .np .bar i, .np .bar b { border-radius: 0; }
   .np .ctl { gap: 4px; } .np .ctl button { width: 44px; height: 44px; }
   .now { flex-direction: column; align-items: stretch; gap: 26px; padding-top: 4px; }
   .now .big { width: 100%; position: static; } .now .big .art { width: min(72vw, 38vh); }
