@@ -1153,6 +1153,16 @@ class CdTest(unittest.TestCase):
         self.assertEqual(self.at(161), (2, "Song 3", "0:00:01", "0:03:20"))
         self.assertEqual(self.p.started, [self.U % "1-2-3-4"])
 
+    def test_pre_emphasis_reaches_the_page(self):
+        self.p.disc.now["tracks"][1]["emphasis"] = True
+        self.assertEqual([x["emphasis"] for x in self.p.disc.status()["items"]],
+                         [False, True, False, False])
+        self.play()
+        self.at(99)
+        self.assertNotIn("emphasis", self.p.status()["track"])
+        self.at(101)
+        self.assertTrue(self.p.status()["track"]["emphasis"])
+
     def test_the_time_of_the_song_before_is_not_believed(self):
         self.p.play(self.p.disc.items(), 1)
         self.p.rel = 150

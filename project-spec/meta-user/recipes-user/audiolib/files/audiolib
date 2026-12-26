@@ -395,7 +395,8 @@ class Disc(threading.Thread):
                   "artist": t["artist"] or d.get("artist", ""),
                   "album": d.get("title") or "Audio CD", "art": art, "track": t["n"],
                   "rate": 44100, "bits": 16, "mime": "audio/x-cd",
-                  "seconds": sec, "duration": clock(sec)}
+                  "seconds": sec, "duration": clock(sec),
+                  "emphasis": bool(t.get("emphasis"))}
             it["url"] = it["id"]        # Player makes the stream's address
             out.append(it)
         return out
@@ -1286,6 +1287,8 @@ class Player:
                 x = st["items"][max(i, st["items"].index(cur))]
                 out.update(time=clock(t), duration=x["duration"], cd=x["cd"], track={
                     k: x[k] for k in ("title", "artist", "album", "art", "rate", "bits", "id")})
+                if x.get("emphasis"):
+                    out["track"]["emphasis"] = True
         except OSError as e:
             out["error"] = str(e)
         out["queue"] = {"pos": self.pos, "length": len(self.queue), "rev": self.rev,

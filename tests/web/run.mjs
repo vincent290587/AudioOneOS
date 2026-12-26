@@ -393,6 +393,18 @@ const tests = {
     box.cd = cd({title: "", names: "unknown", reading: {skips: 2}}); box.status = song("x", "STOPPED", {disc: {state: "disc", id: "E", title: ""}});
     await until("the notes", "/know this disc[^]*2 places/.test(document.querySelector('main').textContent)", 5000);
   },
+  async "a CD with pre-emphasis says so, for the tracks that have it"() {
+    const text = "(document.querySelector('.album .facts')?.textContent || '')", flag = (...on) => { const d = cd(); d.items.forEach(x => x.emphasis = on.includes(x.cd)); return d; };
+    const disc = {state: "disc", id: "D", title: "The Album"};
+    box.cd = flag(); box.status = song("Nothing yet", "STOPPED", {disc});
+    await open("#/cd"); await until("the disc", "document.querySelectorAll('.row').length === 3");
+    equal(await js(`${text}.includes('Pre-emphasis')`), false, "a normal disc");
+    box.cd = flag(1, 3); await open("#/cd"); await until("two tracks", `${text}.includes('Pre-emphasis on tracks 1, 3: ')`);
+    box.cd = flag(1, 2, 3); await open("#/cd"); await until("the whole disc", `${text}.includes('Pre-emphasis: ')`);
+    box.status = {...song("Song 2"), cd: 2, disc}; Object.assign(box.status.track, {id: "cd/D/2", emphasis: true});
+    await until("playing", "document.querySelector('.np .sound').textContent.includes('Lossless')");
+    await js("document.querySelector('.np .sound button').click()"); await until("the details", "document.querySelector('.np .sound dl')?.textContent.includes('Pre-emphasis')");
+  },
   async "names with HTML or quotes in them are only text"() {
     box.radios[0].now = {title: `<img src=x onerror="window.bad=1"> & 'co'`, artist: "", art: `x'"); } body { display: none`};
     await open(); await page("radio"); await sleep(200);

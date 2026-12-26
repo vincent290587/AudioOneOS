@@ -80,7 +80,7 @@ class Drive:
             os.close(fd)
 
     def toc(self):
-        """([(track, start sector, is audio)], end of the disc)."""
+        """([(track, start sector, is audio, pre-emphasis)], end of the disc)."""
         fd = self._open()
         try:
             h = bytearray(2)
@@ -90,7 +90,8 @@ class Drive:
                 b = bytearray(struct.pack("BBBxiB3x", t, 0, 1, 0, 0))
                 fcntl.ioctl(fd, self.TOCENTRY, b)
                 x = struct.unpack("BBBxiB3x", b)
-                return x[3], not x[1] >> 4 & 4
+                ctrl = x[1] >> 4        # 4: data; 1: pre-emphasis, on music only
+                return x[3], not ctrl & 4, ctrl & 5 == 1
             return [(t, *entry(t)) for t in range(h[0], h[1] + 1)], entry(0xAA)[0]
         finally:
             os.close(fd)
@@ -131,9 +132,10 @@ class Image:
             s = f.read()
         size = os.path.getsize(os.path.join(os.path.dirname(self.dev),
                                             re.search(r'FILE "(.+?)"', s)[1]))
-        t = re.findall(r"TRACK (\d+) (\w+).*?INDEX 01 (\d+):(\d+):(\d+)", s, re.S)
-        return [(int(n), (int(m) * 60 + int(sec)) * 75 + int(f), kind == "AUDIO")
-                for n, kind, m, sec, f in t], size // SECTOR
+        t = re.findall(r"TRACK (\d+) (\w+)(.*?)INDEX 01 (\d+):(\d+):(\d+)", s, re.S)
+        return [(int(n), (int(m) * 60 + int(sec)) * 75 + int(f), kind == "AUDIO",
+                 bool(re.search(r"FLAGS\b.*\bPRE\b", more)))
+                for n, kind, more, m, sec, f in t], size // SECTOR
 
     def barcode(self):
         return ""
@@ -145,13 +147,16 @@ class Image:
 # ----------------------------------------------------------------- disc ---
 
 class Disc:
-    """The audio tracks of a disc: self.tracks = {number: (start, sectors)}."""
+    """The audio tracks of a disc: self.tracks = {number: (start, sectors)}.
+    self.emphasis: those recorded with the treble boosted (50/15 us), for the
+    player to undo. We don't: the page tells. Only the track list's flag is
+    read; a few discs have it in the subcode alone, or nowhere."""
 
     def __init__(self, toc, end, barcode=""):
         audio = [t for t in toc if t[2]]
-        self.barcode, self.tracks = barcode, {}
+        self.barcode, self.tracks, self.emphasis = barcode, {}, set()
         self.extra = len(audio) < len(toc)
-        for t, start, is_audio in toc:
+        for t, start, is_audio, *pre in toc:
             if not is_audio:
                 continue
             after = next((x for x in toc if x[1] > start), None)
@@ -160,6 +165,8 @@ class Disc:
                 stop -= SESSION_GAP     # the data is a session of its own
             if stop > start:
                 self.tracks[t] = (start, stop - start)
+                if any(pre):
+                    self.emphasis.add(t)
         self.end = max((a + n for a, n in self.tracks.values()), default=0)
         self.id = self._id() if self.tracks else ""
 
@@ -683,7 +690,8 @@ class Service:
         for n, (_, sectors) in disc.tracks.items():
             t = (info.get("tracks") or {}).get(str(n), {})
             out["tracks"].append({"n": n, "title": t.get("title", ""),
-                                  "artist": t.get("artist", ""), "sectors": sectors})
+                                  "artist": t.get("artist", ""), "sectors": sectors,
+                                  "emphasis": n in disc.emphasis})
         if r:
             with r.cv:
                 out["reading"] = {"ahead": r.waiting(), "skips": r.skips, "error": r.error}

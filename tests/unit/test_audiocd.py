@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.error
 
 import common
@@ -60,6 +61,23 @@ class DiscTest(unittest.TestCase):
         """Old games: the data is track 1, with no session of its own."""
         d = C.Disc([(1, 0, False), (2, 1000, True), (3, 2000, True)], 3000)
         self.assertEqual(d.tracks, {2: (1000, 1000), 3: (2000, 1000)})
+
+    def test_pre_emphasis(self):
+        """The flag is bit 0 of the control nibble; on data it means another thing."""
+        control = {1: 0, 2: 1, 3: 3, 4: 5}
+
+        def ioctl(fd, what, b):
+            if what == C.Drive.TOCHDR:
+                b[:] = bytes((1, 4))
+            else:
+                b[1] = 1 | control.get(b[0], 0) << 4        # ADR 1 below it
+                b[4:8] = (20000 * min(b[0], 5)).to_bytes(4, sys.byteorder)
+        with unittest.mock.patch.object(C.fcntl, "ioctl", ioctl):
+            toc, end = C.Drive(os.devnull).toc()
+        self.assertEqual(toc, [(1, 20000, True, False), (2, 40000, True, True),
+                               (3, 60000, True, True), (4, 80000, False, False)])
+        self.assertEqual((end, C.Disc(toc, end).emphasis), (100000, {2, 3}))
+        self.assertEqual(C.Disc(*ENHANCED).emphasis, set())
 
     def test_only_data(self):
         self.assertEqual(C.Disc([(1, 0, False)], 1000).tracks, {})
@@ -117,6 +135,15 @@ class ServiceTest(unittest.TestCase):
     def runs(self):
         with open(self.dir.name + "/runs") as f:
             return f.read().split()
+
+    def test_pre_emphasis_is_told(self):
+        self.assertFalse(any(t["emphasis"] for t in self.svc.status()["tracks"]))
+        with open(self.dir.name + "/disc.cue") as f:
+            s = f.read()
+        self.write("disc.cue", s.replace("TRACK 03 AUDIO\n", "TRACK 03 AUDIO\n    FLAGS DCP PRE\n"))
+        self.svc.forget()
+        self.svc.look()
+        self.assertEqual([t["n"] for t in self.svc.status()["tracks"] if t["emphasis"]], [3])
 
     def test_tracks_in_a_row_without_a_gap(self):
         for row in ([1, 2, 3, 4], [2], [4, 2, 3], [3, 4]):

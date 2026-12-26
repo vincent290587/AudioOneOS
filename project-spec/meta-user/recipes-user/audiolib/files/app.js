@@ -420,10 +420,13 @@ function Cd() {
   const note = d.title ? d.sure ? "" : "Titles of a disc with the same track lengths"
     : {asking: "Looking for the titles…", waiting: "MusicBrainz doesn't answer: titles come later", unknown: "MusicBrainz doesn't know this disc"}[d.names];
   const start = x => play(x.id, {cd: x.cd}), all = {cd: 0};
+  // recorded with boosted treble, for the player to undo; we don't
+  const pre = it.filter(x => x.emphasis).map(x => x.cd);
   return html`<div class="album"><${Cover} art=${it[0].art} name=${title}/>
       <div><h2>${title}</h2><div class="by">${join(" · ", artist, d.year)}</div>
         <div class="facts">${it.length} track${it.length > 1 ? "s" : ""} · ${long(it.reduce((a, x) => a + x.seconds, 0))}${note ? ` · ${note}` : ""}
-          ${d.reading?.skips ? html`<div class="bad">${d.reading.skips} place${d.reading.skips > 1 ? "s" : ""} on the disc could not be read right</div>` : ""}</div>
+          ${d.reading?.skips ? html`<div class="bad">${d.reading.skips} place${d.reading.skips > 1 ? "s" : ""} on the disc could not be read right</div>` : ""}
+          ${pre.length ? html`<div class="bad">Pre-emphasis${pre.length < it.length ? ` on track${pre.length > 1 ? "s" : ""} ${pre.join(", ")}` : ""}: the treble is not corrected and sounds too bright</div>` : ""}</div>
         <${Whole} what=${all} name=${title} all="Play CD" onPlay=${() => play("all", all)} extra=${open}/></div></div>
     <div class="rows">${it.map(x => { const on = p.track?.id === x.id || want === x.id; return html`<div key=${x.id} role="button" tabindex="0"
         class="row ${on ? "playing" : ""}" onClick=${() => start(x)}
@@ -531,6 +534,7 @@ function sound(s, p) {
     verdict = {clean: ["✓ Bit-perfect", "ok"], partly: ["✓ Bit-perfect now", "ok"], altered: ["✗ Altered by Spotify", "bad"], checking: ["Checking…", "k"]}[c.verdict];
   } else if (p.cd) {
     add("Source", "Audio CD, 44.1 kHz / 16-bit");
+    if (p.track.emphasis) add("Pre-emphasis", "not corrected: the treble sounds too bright", "bad");
     verdict = tx.rate !== 44100 ? ["Resampled", "bad"] : ["✓ Lossless", "ok"];
   } else if (p.airplay) add("Source", "AirPlay, 44.1 kHz / 16-bit");
   else if (p.track && o.source === "upnp") {
