@@ -61,7 +61,7 @@
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
 <script>
 "use strict";
-const KIN = /*KIN*/{}, SONGS = /*SONGS*/[], RECENT = /*RECENT*/[], MINE = /*MINE*/[];
+const KIN = /*KIN*/{}, SONGS = /*SONGS*/[], RECENT = /*RECENT*/[], MINE = /*MINE*/[], FESTIVALS = /*FESTIVALS*/[];
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 /* The places come from layout.py: genres that share artists touch. */
@@ -84,10 +84,11 @@ const settleRadios = () => RADIO.forEach(settle);
 const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), s = t => t * t * (3 - 2 * t), u = s(x - i), v = s(y - j), a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
 const fbm = (x, y) => noise(x, y) * .55 + noise(x * 2.1 + 9, y * 2.1) * .28 + noise(x * 4.3, y * 4.3 + 5) * .17;
+const ragged = (x, y) => [x + (fbm(x / 95, y / 95) - .5) * 95 + (fbm(x / 17, y / 17) - .5) * 17, y + (fbm(x / 95 + 40, y / 95 + 17) - .5) * 95 + (fbm(x / 17 + 7, y / 17 + 3) - .5) * 17];
 function where(x, y) { // the genre at a point, and how far inland it is (< 0: sea)
-  const wx = x + (fbm(x / 95, y / 95) - .5) * 95 + (fbm(x / 17, y / 17) - .5) * 17, wy = y + (fbm(x / 95 + 40, y / 95 + 17) - .5) * 95 + (fbm(x / 17 + 7, y / 17 + 3) - .5) * 17;
+  const [wx, wy] = ragged(x, y);
   let g = null, g2 = null, d1 = 1e9, d2 = 1e9, land = 0;
-  for (const q of G) { const d = Math.hypot(wx - q.x, wy - q.y) / q.r; if (d < d1) { d2 = d1; g2 = g; d1 = d; g = q; } else if (d < d2) { d2 = d; g2 = q; } land += Math.exp(-d * d * 2.1); }
+  for (const q of G) { const d = Math.hypot(wx - (q.ax ?? q.x), wy - (q.ay ?? q.y)) / q.r; if (d < d1) { d2 = d1; g2 = g; d1 = d; g = q; } else if (d < d2) { d2 = d; g2 = q; } land += Math.exp(-d * d * 2.1); }
   return { g, land: land - .34, border: (d2 - d1) * g.r, front: g2 && g2.alt !== g.alt };
 }
 // pull a spot towards its genre's name until it is on that genre's land
@@ -106,6 +107,16 @@ G.forEach(g => { const gi = g.i, l = MINE.filter(m => m.g === g.id && !settled.h
     for (let k = 0; k < 26; k++) { const a = hash(gi * 97 + k, g.mine.length) * 6.283, d = g.r * (.3 + .78 * Math.sqrt(hash(k + 311, g.mine.length + gi * 53))), o = settle({ g, x: g.x + Math.cos(a) * d * 1.05, y: g.y + Math.sin(a) * d * .95 }); if (Math.abs(o.y - g.y) < 22 && Math.abs(o.x - g.x) < 70) continue;
       let room = 1e9; for (const q of g.mine) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); for (const q of all) room = Math.min(room, 1.2 * Math.hypot(q.x - o.x, q.y - o.y)); if (!best || room > best[0]) best = [room, o]; }
     if (best) g.mine.push({ ...m, g, x: best[1].x, y: best[1].y, mine: true, own: true }); } });
+/* Festival islands: each in the widest water left, with its line-up as towns.
+   They come after everything else, so that nothing on the mainland moves. */
+FESTIVALS.forEach((f, n) => { const r = clamp(64 + f.towns.length * 1.5, 74, 112); let best = null;
+  for (let y = 95; y < H - 110; y += 15) for (let x = LEFT + 100; x < W - 100; x += 15) { let room = Math.min(x - LEFT, W - x, y + 25, H - y) - r * .72; for (const q of G) room = Math.min(room, Math.hypot(q.x - x, q.y - y) - (q.r + r) * .74); if (!best || room > best[0]) best = [room, x, y]; }
+  if (!best || best[0] < 12 || G.length >= 64) return console.warn("No sea left for " + f.name);
+  const [, x, y] = best, [ax, ay] = ragged(x, y), g = { id: "f:" + f.name, i: 60 + n, tint: [3, 6, 5, 2, 1, 4][n % 6], name: f.name, x, y, ax, ay, r, alt: false, island: true, mine: [] }; g.css = `rgb(${LANDS[g.tint].map(v => Math.round(v * .72))})`; G.push(g); by[g.id] = g;
+  const l = []; for (const m of f.towns) { let spot = null;
+    for (let k = 0; k < 40; k++) { const a = hash(g.i * 97 + k, l.length) * 6.283, d = r * (.25 + .6 * Math.sqrt(hash(k + 311, l.length + g.i * 53))), o = settle({ g, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d * .9 }); if (where(o.x, o.y).land < .03) continue; let room = Math.abs(o.y - y) < 20 && Math.abs(o.x - x) < 60 ? 0 : 1e9; for (const q of l) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); if (!spot || room > spot[0]) spot = [room, o]; }
+    if (spot) l.push({ ...m, g, x: spot[1].x, y: spot[1].y }); }
+  g.songs = { known: l, between: l, deep: l }; });
 const recent = RECENT.slice(0, 6).map((r, i) => { const g = by[r.g], a = i * 2.1 + 1; return { ...r, g, x: g.x + Math.cos(a) * g.r * .3, y: g.y + 24 + Math.abs(Math.sin(a)) * g.r * .28 }; });
 
 /* --------------------------------------------------------- state -- */
@@ -159,7 +170,7 @@ function initGround() {
   if (!gl) return console.warn("This browser can't draw the map's land (WebGL 2 is missing).");
   const q = gl.createProgram(), add = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x)); gl.attachShader(q, x); };
   add(gl.VERTEX_SHADER, `#version 300 es\nvoid main(){ gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.); }`); add(gl.FRAGMENT_SHADER, FRAG); gl.linkProgram(q); gl.useProgram(q); const u = n => gl.getUniformLocation(q, n);
-  gl.uniform4fv(u("uG"), G.flatMap(g => [g.x, g.y, g.r, g.tint])); gl.uniform1fv(u("uAlt"), G.map(g => +g.alt)); gl.uniform3fv(u("uLand"), LANDS.flat().map(v => v / 255)); gl.uniform1i(u("uN"), G.length);
+  gl.uniform4fv(u("uG"), G.flatMap(g => [g.ax ?? g.x, g.ay ?? g.y, g.r, g.tint])); gl.uniform1fv(u("uAlt"), G.map(g => +g.alt)); gl.uniform3fv(u("uLand"), LANDS.flat().map(v => v / 255)); gl.uniform1i(u("uN"), G.length);
   ground = { cam: u("uCam"), mid: u("uMid"), scale: u("uScale") };
 }
 function drawGround() {
@@ -167,7 +178,7 @@ function drawGround() {
   gl.viewport(0, 0, gv.width, gv.height); gl.uniform2f(ground.cam, cam.x, cam.y); gl.uniform2f(ground.mid, gv.width / 2, gv.height - (VH - 92) / 2 * gdpr); gl.uniform1f(ground.scale, scale() * gdpr); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 // rivers run from the hills down to the nearest coast
-const RIVERS = G.map(g => { const i = g.i; if (i % 2) return null; let x = g.x + 34 * Math.cos(i), y = g.y + 40 * Math.sin(i * 1.7), vx = 0, vy = 0; const l = [[x, y]];
+const RIVERS = G.map(g => { const i = g.i; if (i % 2 || g.island) return null; let x = g.x + 34 * Math.cos(i), y = g.y + 40 * Math.sin(i * 1.7), vx = 0, vy = 0; const l = [[x, y]];
   for (let k = 0; k < 90; k++) { const f = (a, b) => where(a, b).land, h = 7, dx = f(x + h, y) - f(x - h, y), dy = f(x, y + h) - f(x, y - h), m = Math.hypot(dx, dy) || 1; vx = vx * .72 - dx / m * .28 + (noise(x / 13, y / 13) - .5) * .34; vy = vy * .72 - dy / m * .28 + (noise(x / 13 + 50, y / 13) - .5) * .34; const n = Math.hypot(vx, vy) || 1; x += vx / n * 4; y += vy / n * 4; l.push([x, y]); if (f(x, y) < 0) return l; } return null; }).filter(Boolean);
 // the open waters, named where they are widest
 const WATERS = (() => { const c = []; for (let y = 150; y < H - 50; y += 22) for (let x = LEFT + 150; x < W - 150; x += 22) { let m = 9; for (const [a, b] of [[0, 0], [95, 0], [-95, 0], [50, 0], [-50, 0], [0, 26], [0, -26]]) m = Math.min(m, -where(x + a, y + b).land); if (m > .03) c.push([m, x, y]); }
@@ -184,7 +195,7 @@ const near2 = () => cam.z >= 2.2, shownSongs = g => g.songs[band];
 function cover(o, r, ring) {
   const x = sx(o.x), y = sy(o.y); if (x < -r || y < -r || x > VW + r || y > VH) return;
   c.save(); c.shadowColor = "#35251e66"; c.shadowBlur = 7; c.shadowOffsetY = 2; c.fillStyle = "#fff"; c.fillRect(x - r / 2 - 2, y - r / 2 - 2, r + 4, r + 4); c.restore();
-  const src = what(o).img, i = src && pic(src); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = o.g.css; c.fillRect(x - r / 2, y - r / 2, r, r); }
+  const src = what(o).img, i = src && pic(src); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = o.g.css; c.fillRect(x - r / 2, y - r / 2, r, r); text((o.a || "?")[0].toUpperCase(), x, y + 1, `700 ${r * .5}px ${SANS}`, 0, null, "#fffaf0"); }
   if (ring) { c.strokeStyle = ring; c.lineWidth = 3; c.strokeRect(x - r / 2 - 3, y - r / 2 - 3, r + 6, r + 6); }
 }
 function curve(a, b, bend) { const mx = (a[0] + b[0]) / 2 + (a[1] - b[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend; c.beginPath(); c.moveTo(...a); c.quadraticCurveTo(mx, my, ...b); return [mx, my]; }
@@ -219,10 +230,10 @@ function draw(T) {
   for (const q of [...rivers.map(q => q.s), ...queue]) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7 + (hot.has(q) ? 24 : 0)]);
   for (const q of RADIO) busyAt.push([sx(q.x) - 14, sy(q.y) - 9, sx(q.x) + 14, sy(q.y) + 9]);
   const off = s => hot.has(s) || queue.includes(s) || s === now;
-  if (near2()) { for (const g of G) for (const s of shownSongs(g)) if (!off(s)) { c.globalAlpha = played.has(s) ? .35 : 1; cover(s, r); if (cam.z > 2.8) caption(s, r); if (s.mine) seal(s, r); c.globalAlpha = 1; busyAt.push(around(s, r)); }
-    for (const g of G) if (Math.abs(sx(g.x) - VW / 2) < VW / 2 + g.r * 1.4 * scale() && Math.abs(sy(g.y) - VH / 2) < VH / 2 + g.r * 1.4 * scale()) for (const s of g.mine) { if (off(s)) continue; const b = around(s, r * .84), x = sx(s.x), y = sy(s.y); if (x < -r || y < -r || x > VW + r || y > VH) continue; c.globalAlpha = played.has(s) ? .35 : 1;
-      if (free(b)) { cover(s, r * .84); if (cam.z > 2.8) caption(s, r * .84); seal(s, r * .84); busyAt.push(b); towns.push({ s, x, y, box: [x - r * .42, y - r * .42, x + r * .42, y + r * .42] }); }
-      else if (free([x - 5, y - 5, x + 5, y + 5])) { c.fillStyle = GOLD; c.strokeStyle = INK; c.lineWidth = .8; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill(); c.stroke(); busyAt.push([x - 5, y - 5, x + 5, y + 5]); const f = `13px ${SANS}`, n = cut(s.a, 22), w = wide(n, f); let put = null; for (const bx of [x + 7, x - 8 - w]) { const b2 = [bx - 1, y - 7, bx + w + 1, y + 7]; if (free(b2)) { put = b2; break; } }
+  if (near2()) { for (const g of G) if (!g.island) for (const s of shownSongs(g)) if (!off(s)) { c.globalAlpha = played.has(s) ? .35 : 1; cover(s, r); if (cam.z > 2.8) caption(s, r); if (s.mine) seal(s, r); c.globalAlpha = 1; busyAt.push(around(s, r)); }
+    for (const g of G) if (Math.abs(sx(g.x) - VW / 2) < VW / 2 + g.r * 1.4 * scale() && Math.abs(sy(g.y) - VH / 2) < VH / 2 + g.r * 1.4 * scale()) for (const s of g.island ? g.songs.known : g.mine) { if (off(s)) continue; const b = around(s, r * .84), x = sx(s.x), y = sy(s.y); if (x < -r || y < -r || x > VW + r || y > VH) continue; c.globalAlpha = played.has(s) ? .35 : 1;
+      if (what(s).img && free(b)) { cover(s, r * .84); if (cam.z > 2.8) caption(s, r * .84); if (s.mine) seal(s, r * .84); busyAt.push(b); towns.push({ s, x, y, box: [x - r * .42, y - r * .42, x + r * .42, y + r * .42] }); }
+      else if (free([x - 5, y - 5, x + 5, y + 5])) { c.fillStyle = s.mine ? GOLD : "#8a5a4b"; c.strokeStyle = INK; c.lineWidth = .8; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill(); c.stroke(); busyAt.push([x - 5, y - 5, x + 5, y + 5]); const f = `13px ${SANS}`, n = cut(s.a, 22), w = wide(n, f); let put = null; for (const bx of [x + 7, x - 8 - w]) { const b2 = [bx - 1, y - 7, bx + w + 1, y + 7]; if (free(b2)) { put = b2; break; } }
         if (put) { busyAt.push(put); c.font = f; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = INK; c.fillText(n, put[0] + 1, y); } towns.push({ s, x, y, box: put }); }
       c.globalAlpha = 1; } }
   else { const fs = clamp(11.5 * Math.pow(cam.z, .35), 11.5, 15);
@@ -263,7 +274,7 @@ function zoomAt(k, px = VW / 2, py = (VH - 92) / 2) { const o = want || { ...cam
 
 /* ------------------------------------------- the box: only when it serves the page -- */
 const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0, seen = -1, begun = new Set(), heard = {}, offline = 0;
-SONGS.forEach(s => ALL.set(s.id, s)); G.forEach(g => g.mine.forEach(m => ALL.set(m.id, m)));
+SONGS.forEach(s => ALL.set(s.id, s)); G.forEach(g => { g.mine.forEach(m => ALL.set(m.id, m)); if (g.island) g.songs.known.forEach(s => ALL.set(s.id, s)); });
 // a town is an artist: `pick` is the song the box drew for it, `lately` that the artist was heard in the last days
 const what = s => s.pick || s;
 async function box(path, body) {
@@ -293,7 +304,7 @@ function bar() {
   $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.lost ? "Not on the map" : esc(now.g.name)}</span></div>`;
   if (LIVE) { const on = heard.active && heard.status === "playing"; $("hold").hidden = !heard.title; $("hold").textContent = on ? "❚❚" : "▶"; $("hold").setAttribute("aria-label", on ? "Pause" : "Play"); }
   $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click a cover, click a genre for a surprise, or drag across the map to draw a route.</div>`;
-  queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); b.innerHTML = `<img alt="" src="${esc(what(s).img || s.img)}">`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${what(s).t}`); $("queue").append(b); });
+  queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${what(s).t}`); $("queue").append(b); });
   $("clear").hidden = !queue.length; needs = true;
 }
 let toastT = 0;
@@ -305,7 +316,8 @@ function go(o) { from = { ...marker() }; now = o; glide = 0; }
 function next() { if (LIVE) { if (!queue.length && rivers[0]) add(rivers[0].s); return box("/api/next", {}); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
 function surprise(g) { const l = fresh(g); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l)); }
 // Songs along a line: one for every 52 units in a country (a straight way through
-// the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20).
+// the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20). An
+// island is smaller: twice as many.
 const EVERY = 52, MOST = 20;
 // one of the four towns nearest to a point, the nearer the likelier: the same line twice isn't the same route
 function chance(l, far) {
@@ -319,8 +331,8 @@ function follow(line) {
   // a border is ragged: a short slip across it doesn't cut a stretch in two
   for (let i = 1; i < runs.length - 1; i++) if (runs[i].len < 14 && runs[i - 1].g === runs[i + 1].g) { const a = runs[i - 1], b = runs[i + 1]; a.len += runs[i].len + b.len; a.p.push(...runs[i].p, ...b.p); runs.splice(i, 2); i--; }
   const out = [], per = new Map();
-  for (const r of runs) { if (!r.g || r.len < 18) continue; const n = Math.min(Math.max(1, Math.round(r.len / EVERY)), MOST - (per.get(r.g) || 0));
-    for (let k = 0; k < n; k++) { const [x, y] = r.p[Math.min(r.p.length - 1, Math.floor((k + .5) / n * r.p.length))], open = l => l.filter(s => !out.includes(s) && !queue.includes(s) && s !== now && s !== now.town && !s.missing), far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0) + (s.lately || played.has(s) ? 70 : 0);
+  for (const r of runs) { if (!r.g || r.len < 18) continue; const n = Math.min(Math.max(1, Math.round(r.len / (r.g.island ? EVERY / 2 : EVERY))), MOST - (per.get(r.g) || 0));
+    for (let k = 0; k < n; k++) { const [x, y] = r.p[Math.min(r.p.length - 1, Math.floor((k + .5) / n * r.p.length))], open = l => l.filter(s => !out.some(o => o === s || plain(o.a) === plain(s.a)) && !queue.includes(s) && s !== now && s !== now.town && !s.missing), far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0) + (s.lately || played.has(s) ? 70 : 0);
       let l = open([...r.g.songs[band], ...r.g.mine]); if (!l.length) l = open(Object.values(r.g.songs).flat()); // this level is used up: the others
       const s = chance(l, far); if (!s) break; out.push(s); per.set(r.g, (per.get(r.g) || 0) + 1); } }
   if (!out.length) return toast("Nothing new on that line. Draw it over land.");
@@ -334,7 +346,7 @@ function hit(px, py) {
   for (const s of queue) if (inside(s, 1.1)) return s; for (const q of rivers) if (inside(q.s, 1.25)) return q.s;
   for (const q of RADIO) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 16) return q;
   for (const q of [...recent]) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 9) return q;
-  let best = null; { for (const t of towns) if (Math.hypot(t.x - px, t.y - py) < 9 || t.box && px > t.box[0] && px < t.box[2] && py > t.box[1] - 1 && py < t.box[3] + 1) return t.s; } if (near2()) for (const g of G) for (const s of shownSongs(g)) if (inside(s, 1.05)) best = s; if (best) return best;
+  let best = null; { for (const t of towns) if (Math.hypot(t.x - px, t.y - py) < 9 || t.box && px > t.box[0] && px < t.box[2] && py > t.box[1] - 1 && py < t.box[3] + 1) return t.s; } if (near2()) for (const g of G) if (!g.island) for (const s of shownSongs(g)) if (inside(s, 1.05)) best = s; if (best) return best;
   const p = where(wx(px), wy(py)); return p.land > 0 ? { place: p.g } : null;
 }
 let down = null, space = false;
@@ -352,7 +364,7 @@ let peekT = 0, asked = null;
 async function peek(h, again) { asked = h; try { const r = await (await fetch("/api/peek?id=" + encodeURIComponent(h.id))).json(); if (r.t) { h.pick = { t: r.t, img: r.img, liked: r.liked }; h.vague = false; needs = true; } else if (!again) { h.vague = true; h.pick = null; setTimeout(() => peek(h, true), 2500); } if (hover === h) hint(h); } catch (e) {} setTimeout(() => { if (asked === h) asked = null; }, 4000); }
 function hint(h) {
   const t = $("tip"), w = what(h);
-  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `${w.img ? `<img alt="" src="${esc(w.img)}">` : ""}<b>${h.vague ? "Another song" : esc(w.t)}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `${w.img ? `<img alt="" src="${esc(w.img)}">` : ""}<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
 }
 function place(h, x, y) { const t = $("tip");
   t.style.display = "block"; const b = t.getBoundingClientRect(), o = h.place || h.radio || !near2() ? 18 : 18 + size() * .5; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";

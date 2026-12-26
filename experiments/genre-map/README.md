@@ -1,8 +1,8 @@
 # Genre map
 
-A mock-up of a page to choose what plays next: a map of genres where a click
+A page to choose what plays next: a map of genres where a click
 adds a song and a line drawn across it becomes the queue. It runs from a
-local file on a PC and isn't part of the image.
+local file on a PC and isn't part of the image. Why it is the way it is: `DESIGN.md`.
 
     python3 pool.py              songs and tags per genre, from ListenBrainz (pool.json)
     python3 layout.py 60 --anew  places the genres so that those sharing artists touch
@@ -20,6 +20,9 @@ genres. To add one, give it a free cell there (x, y, next number, colour), then
 sent out, and for `mine.py` the names of your artists, without an account. To show the last
 songs, write `places.json` ({"title": "genre"}).
 
+For festival islands, write `festivals.txt` as in `festivals.example.txt`. To
+try one without touching the map: `build.py festivals.example.txt FOLDER`.
+
 ## Playing on the box (trial)
 
 `box/route.py` runs on the box from `/tmp` (gone after a reboot), serves the
@@ -29,7 +32,8 @@ a mock-up when opened as a file.
 
     rsync -a index.html towns.json box/route.py box/songs.py covers petalinux@BOX:/tmp/genre-map/
     ssh petalinux@BOX 'cd /tmp/genre-map; setsid nohup nice python3 route.py . 8099 >route.log 2>&1 </dev/null &'
-    cd box; python3 -m unittest test_route      on the PC
+
+The tests, on the PC, are described in `DESIGN.md`.
 
 A town is an artist. `box/songs.py` draws its song like a card from a shuffled
 pack: none twice until all were heard; at a gold town from the liked songs and,

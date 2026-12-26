@@ -1,0 +1,140 @@
+# Genre map: design and decisions
+
+State of 27 December 2026. How to build and run it is in `README.md`; this is
+why it is the way it is. A decision marked (user) was asked for or confirmed by
+the user, the others are choices that can be changed.
+
+## What it is for
+
+A visual way to choose what plays next, by genre, seen on a PC and mainly for
+discoveries (user). A click adds one song; a line drawn over the map becomes
+the queue. It isn't a background picture: that idea ("Landscape") is parked in
+`../landscape`.
+
+## The parts
+
+| Part | Where | What it does |
+|---|---|---|
+| Collecting | `collect_lib.py`, `pool.py`, `layout.py`, `choose.py`, `liked.py`, `mine.py` | songs per genre, the places, the user's own artists. Run by hand on the PC, rarely |
+| Building | `build.py` | puts it all into one `index.html`, and `towns.json` for the box |
+| The page | `page.html` | map, drawing, picking the towns of a line |
+| The service | `box/route.py` | keeps the route, finds songs, hands them to Spotify |
+| The draw | `box/songs.py` | which song a town plays, and what was heard |
+
+The service holds the truth. Pages ask for the state every 1.5 s and send the
+whole route when it is changed, so several can be open.
+
+## The map
+
+- **Genres that share artists touch.** Likeness comes from the tags of the
+  artists on ListenBrainz; `layout.py` looks for the best places on a
+  honeycomb. 77 % of the close kinships are neighbours; free placement by
+  forces gave 57 %.
+- **Nothing moves any more.** `layout.json` is frozen: people remember places.
+  A new genre gets a free cell by hand.
+- **Alternative is a continent** (user) of 18 countries, with a dark red border.
+- **49 genres**; Psychedelic and Garage rock added, Math rock removed (user).
+- **The look is a political wall map** (user): flat colours, a deeper band along
+  borders, serif names. The land is drawn by a shader, and `where()` in the
+  page must give the same coast: change both or neither.
+- **A town is an artist** (user), not a song. Gold: an artist of the user's
+  liked songs. Brown: a discovery.
+- **Famous / In between / Hidden** choose which discoveries are shown, by
+  how much they are listened to.
+
+## From a line to towns
+
+- One song per 52 units of line in a country: 3 to 5 through the middle, 1 or 2
+  over a corner, up to 20 when wandering (user). On an island one per 26.
+- Slips over a ragged border of less than 14 units don't count.
+- At each point, one of the four nearest towns, the nearer the likelier (weight
+  exp(-distance / 22)). Gold towns count as 34 units further, because the map is
+  for discoveries; artists heard in the last 3 days as 70 further.
+- An artist comes once per line, even with several towns.
+- A new line is added to the route, it doesn't replace it (user).
+
+## From a town to a song
+
+Like a card from a shuffled pack, chance without repeats (user):
+
+1. A discovery opens with the map's song: it was chosen as an introduction.
+2. A gold town opens with a liked song. After that, one time in four (`NEW`) it
+   is one by the artist that isn't liked yet.
+3. No song comes back until all the box knows were heard. Then the pack is
+   shuffled, but the last third heard rests.
+4. The song is drawn when the town is added or hovered over, and stays until it
+   was heard: what the page shows is what plays.
+5. If Spotify doesn't have a song, another by the same artist takes its place.
+   Grey only means: nothing by this artist.
+
+An artist's towns (at home, on an island, on two genres' land) share one memory
+and never have the same song waiting. Songs count as the same across editions
+("- 2011 Remaster", "(Live)"), but "Part Two" isn't "Part One". Artists count as
+the same however written: `key()` in `songs.py`, `plain()` in the page.
+
+## Playing
+
+- **One song at a time, 30 s before the end of the current one.** Spotify's
+  client can add to its queue but not remove; whatever isn't handed over yet
+  can still be changed.
+- **It says "ok" to anything**, so the service looks in the queue whether the
+  song has arrived.
+- **A song removed after it was handed over** is skipped when it comes. If it is
+  wanted again before that, the one in the queue is used.
+- **Spotify may play another edition**, with its own address: songs are also
+  recognised by title and artist, and else by having left the queue.
+- **Pages can be a moment behind.** They send the state they last saw; what
+  began since isn't added again.
+- **Failures**: no answer from Spotify leaves the route as it is and tries
+  again, less and less often. A question it refuses is put aside and the next
+  song is looked for.
+
+## Safety and privacy
+
+- Only on the home network. The service answers to the box's address and local
+  names, and takes only JSON, so that other web sites can't use it.
+- Titles come from outside and are never put into the page as code (tested).
+- Out of git: listening history (`liked.json`, `mine.json`, `places.json`),
+  `festivals.txt`, and the covers, which aren't ours.
+- What was heard stays on the box: `~/genre-map/memory.json`. Files are written
+  whole or not at all.
+
+## Tests
+
+    cd box; python3 -B -m unittest test_route test_review test_evenings
+    cd tests; for i in 1 2 3 4; do node test_page.mjs $i/4 & done; wait
+
+- `test_route.py`, `test_review.py`: the rules above, one by one.
+- `test_evenings.py`: whole evenings against a pretend Spotify that loses the
+  network, renames songs and doesn't have others, with a listener who draws,
+  clears, skips and pauses at random. `python3 test_evenings.py 100 1` runs more.
+- `test_page.mjs`: the real page and service in Chrome, with a pretend Spotify.
+
+Neither replaces an evening on the box: the pretend Spotify only has the quirks
+we know.
+
+## Festival islands (prototype)
+
+`festivals.txt` holds "# Name Year" and the artists below it; see
+`festivals.example.txt`. `build.py` makes an island of each, in the widest water
+left; the mainland doesn't move. Islands come in the file's order: add new ones
+at the end, or the earlier ones move. Artists that aren't on the map are looked
+up on Spotify by name alone, which can find a namesake.
+
+A list by hand, because open sources are patchy: Wikipedia has a page per year
+for Glastonbury, but only headliners for the French festivals I tried, and
+MusicBrainz's search gave few names.
+
+## Known limits
+
+- The trial service has to be started again after a reboot.
+- With another source playing (AirPlay, CD, radio) the route waits. What Next
+  does then hasn't been tried.
+- Radios on the map aren't connected.
+- 167 liked artists have no known genre and aren't on the map. Songs liked since
+  the list was made aren't gold.
+- An artist is one place, though some belong in several.
+- Everyone at home shares one route and one memory.
+- Made for a PC with a mouse. A small window works, drawing by finger is untested.
+- If the network to Spotify's client is away when a song begins, it isn't noted
+  as heard.

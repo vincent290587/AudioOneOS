@@ -77,7 +77,7 @@ class Client:
     def songs_of(self, town):
         """More songs of the town's artist. Known by a track of theirs, since
         artists share names."""
-        uri = next((x["uri"] for x in (town.get("liked") or []) + [town] if x.get("uri")), None) or self.find(town, town["a"])
+        uri = next((x["uri"] for x in (town.get("liked") or []) + [town] if x.get("uri")), None) or (self.find(town, town["a"]) if town["t"] else None)
         api, who = self.link.api, None
         if uri:
             l = api("GET", "/tracks/" + uri.rsplit(":", 1)[-1]).get("artists") or []

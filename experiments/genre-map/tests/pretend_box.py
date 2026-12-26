@@ -1,6 +1,6 @@
 """The real service (box/route.py) with a pretend Spotify, for test_page.mjs.
 
-    python3 pretend_box.py PORT
+    python3 pretend_box.py PORT FOLDER
 
 POST /test/... drives it: end (the song ends), down, up, touch (a new page)."""
 import json, logging, os, random, sys, threading, zlib
@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); TOP = os.path.dirname(HERE)
 sys.path.insert(0, TOP + "/box"); sys.dont_write_bytecode = True
 import route, songs, test_route
 logging.disable(logging.ERROR)
-f = test_route.Fake(); f.names["x"] = ("Radio song", "R"); T = json.load(open(TOP + "/towns.json"))
+f = test_route.Fake(); f.names["x"] = ("Radio song", "R"); T = json.load(open(sys.argv[2] + "/towns.json"))
 for t in T.values():
     for x in t["liked"]: f.names[x["uri"]] = (x["t"], t["a"])
 
@@ -57,6 +57,6 @@ class Handler(route.Handler):
 
 
 if __name__ == "__main__":
-    s = route.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler); s.daemon_threads = True; s.folder = TOP
+    s = route.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler); s.daemon_threads = True; s.folder = sys.argv[2]
     s.route = route.Route(f, songs.Songs(f, T, None, random.Random(3)))
     threading.Thread(target=s.route.run, daemon=True).start(); s.serve_forever()
