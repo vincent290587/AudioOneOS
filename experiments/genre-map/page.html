@@ -108,7 +108,7 @@ G.forEach(g => { const gi = g.i, l = MINE.filter(m => m.g === g.id && !settled.h
 const recent = RECENT.slice(0, 6).map((r, i) => { const g = by[r.g], a = i * 2.1 + 1; return { ...r, g, x: g.x + Math.cos(a) * g.r * .3, y: g.y + 24 + Math.abs(Math.sin(a)) * g.r * .28 }; });
 
 /* --------------------------------------------------------- state -- */
-let band = "between", queue = [], now = recent[0], played = new Set(), hover = null, rivers = [], undo = null, busy = false;
+let band = "between", queue = [], now = recent[0] || { t: "Nothing yet", a: "Click a town or draw a route", g: by["alternative rock"], x: by["alternative rock"].x, y: by["alternative rock"].y + 40 }, played = new Set(), hover = null, rivers = [], undo = null, busy = false;
 let cam = { x: (LEFT + W) / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
 const images = {};
 const pic = src => { let i = images[src]; if (!i) { i = images[src] = new Image(); i.onload = () => needs = true; i.src = src; } return i.complete && i.naturalWidth ? i : null; };
@@ -303,9 +303,10 @@ function follow(line) {
   let len = 0; const at = [0]; for (let i = 1; i < line.length; i++) at.push(len += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
   const n = clamp(Math.round(len / 105) + 1, 2, 16), out = [];
   for (let k = 0; k < n; k++) { const d = len * k / (n - 1), i = Math.max(1, at.findIndex(a => a >= d - 1e-6)), t = (d - at[i - 1]) / (at[i] - at[i - 1] || 1), x = line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, y = line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t, p = where(x, y); if (p.land < 0) continue;
-    const far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0), s = [...p.g.songs[band], ...p.g.mine].filter(s => !out.includes(s) && s !== now && !played.has(s) && !s.missing).sort((a, b) => far(a) - far(b))[0]; if (s) out.push(s); }
-  if (!out.length) return toast("That route stays at sea. Draw it over land."); const names = [...new Set(out.map(s => s.g.name))];
-  change(() => queue = out, `${out.length} songs, from ${names[0]}${names.length > 1 ? " to " + names[names.length - 1] : ""}`);
+    const far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0), s = [...p.g.songs[band], ...p.g.mine].filter(s => !out.includes(s) && !queue.includes(s) && s !== now && !played.has(s) && !s.missing).sort((a, b) => far(a) - far(b))[0]; if (s) out.push(s); }
+  if (!out.length) return toast("Nothing new on that line. Draw it over land.");
+  const more = queue.length > 0, room = 60 - queue.length; if (room < 1) return toast("The route is full: 60 songs"); out.splice(room); const names = [...new Set(out.map(s => s.g.name))];
+  change(() => queue.push(...out), `${more ? "Added " : ""}${out.length} song${out.length > 1 ? "s" : ""}, from ${names[0]}${names.length > 1 ? " to " + names[names.length - 1] : ""}`);
 }
 
 /* ------------------------------------------------------------ pointer -- */
