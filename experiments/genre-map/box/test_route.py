@@ -68,6 +68,19 @@ class RouteTest(unittest.TestCase):
     def test_handed_song_removed_is_skipped_when_it_comes(self):
         self.go(1, 2); self.end(); self.go(2); self.turn(); self.r.step(); self.assertEqual(self.r.state()["playing"]["id"], "s2"); self.assertEqual(self.f.said.count(("next",)), 1)
 
+    def test_removed_song_is_skipped_though_it_starts_slowly(self):
+        self.go(1, 2); self.end(); self.go(2); self.f.start(self.f.q.pop(0)); self.f.st["status"] = "buffering"; self.r.step(); self.f.st["status"] = "playing"
+        self.r.step(); self.r.step(); self.assertEqual(self.r.state()["playing"]["id"], "s2")
+
+    def test_cleared_after_several_were_handed(self):
+        for n in (1, 2, 3): self.go(n); self.end()
+        self.r.replace([]); self.assertEqual(len(self.f.q), 3); self.turn()
+        for _ in range(4): self.r.step()
+        self.assertEqual((self.f.st["uri"], self.f.q, self.r.dropped), ("x", [], []))
+
+    def test_clearing_as_the_song_begins_lets_it_play(self):
+        self.go(1, 2); self.end(); self.f.start(self.f.q.pop(0)); self.r.replace([]); self.r.step(); self.r.step(); self.assertNotIn(("next",), self.f.said); self.assertEqual(self.r.state()["playing"]["id"], "s1")
+
     def test_next_hands_over_and_skips(self):
         self.go(1, 2); self.r.next(); self.r.step(); self.assertEqual(self.r.state()["playing"]["id"], "s1"); self.assertEqual(self.ids(), [("s2", "found")])
 
@@ -82,6 +95,13 @@ class RouteTest(unittest.TestCase):
 
     def test_another_edition(self):
         self.go(1); self.end(); self.f.q.clear(); self.f.st.update(uri="other", title="Title1 - Remastered", artist="Artist1", position=0); self.r.step(); self.assertEqual(self.r.state()["playing"]["id"], "s1")
+
+    def test_restart_goes_on_with_the_route(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.r.file = d + "/route.json"; self.go(1, 2, 3); self.end(); self.r.save(); route.time.time = lambda: 5000
+            self.r = route.Route(self.f, d + "/route.json"); self.assertEqual(self.ids(), [("s1", "handed"), ("s2", "found"), ("s3", "found")])
+            self.turn(); self.assertEqual(self.r.state()["playing"]["id"], "s1"); self.end(); self.assertEqual(self.f.q, [U % 2])
 
     def test_web(self):
         s = route.ThreadingHTTPServer(("127.0.0.1", 0), route.Handler); s.route, s.folder = self.r, "/nowhere"; threading.Thread(target=s.serve_forever, daemon=True).start(); b = "http://127.0.0.1:%d" % s.server_port

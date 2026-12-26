@@ -55,19 +55,38 @@ class Route:
     """The songs to come. Each has a state: new, found, missing, or handed
     (in Spotify's own queue, no longer ours to change)."""
 
-    def __init__(self, client):
-        self.c, self.lock = client, threading.RLock()
+    def __init__(self, client, file=None):
+        self.c, self.lock, self.file, self.saved = client, threading.RLock(), file, 0
         self.songs, self.uris, self.dropped, self.rev, self.note = [], {}, [], 0, ""
-        self.last, self.playing, self.held = None, None, 0.0
+        self.playing, self.held = None, 0.0
         self.wake = threading.Event()
+        if file and os.path.exists(file):
+            with open(file) as f:
+                d = json.load(f)
+            self.songs, self.dropped = d["songs"], d["dropped"]
+            self.done = tuple(d["done"])
+            self.uris = {s["id"]: s["uri"] for s in self.songs if s["state"] != "new"}
+            self.rev = int(time.time())     # so that open pages look again
+
+    def save(self):
+        """A restart of the service goes on with the route."""
+        with self.lock:
+            if not self.file or self.saved == self.rev:
+                return
+            d = {"songs": self.songs, "dropped": self.dropped, "done": getattr(self, "done", (None, None))}
+            self.saved = self.rev
+            with open(self.file + ".new", "w") as f:
+                json.dump(d, f)
+            os.replace(self.file + ".new", self.file)
 
     # -- what the page asks --
 
     def replace(self, songs):
+        now = self.c.now()
         with self.lock:
             handed = next((s for s in self.songs if s["state"] == "handed"), None)
             new = []
-            for s in songs[:60]:
+            for s in songs[:200]:
                 s = {k: str(s.get(k) or "")[:300] for k in ("id", "t", "a", "uri")}
                 if not s["id"] or not s["t"] or any(x["id"] == s["id"] for x in new):
                     continue
@@ -78,7 +97,9 @@ class Route:
                 s["uri"] = s["uri"] or self.uris.get(s["id"]) or ""
                 s["state"] = "found" if s["uri"] else "missing" if s["id"] in self.uris else "new"
                 new.append(s)
-            if handed and any(x.get("id") == handed["id"] for x in songs):
+            if handed and now.get("uri") and self.same(now, handed):
+                self.done = (now["uri"], handed["id"])     # it has just begun: let it play
+            elif handed and any(x.get("id") == handed["id"] for x in songs):
                 new.insert(0, handed)
             elif handed:                # too late to take it back: skip it when it comes
                 self.dropped.append(handed)
@@ -170,8 +191,6 @@ class Route:
         st = self.c.now()
         with self.lock:
             uri = st.get("uri")
-            started = uri != self.last
-            self.last = uri
             self.playing = st
             gone = next((d for d in self.dropped if self.same(st, d)), None) if uri else None
             i = next((i for i, s in enumerate(self.songs) if s["state"] == "handed" and self.same(st, s)), None) if uri else None
@@ -185,7 +204,8 @@ class Route:
             if st.get("status") != "playing" or not st.get("active"):
                 return
             s = self.ready()
-            if gone and started:
+            if gone:            # taken off the route after Spotify had it
+                log.info("skipped: %s - %s", gone["a"], gone["t"])
                 self.dropped.remove(gone)
                 if s and s["state"] == "found":
                     self.hand(s)
@@ -207,6 +227,7 @@ class Route:
         while True:
             try:
                 self.step()
+                self.save()
             except Exception:
                 log.exception("step")
             time.sleep(1)
@@ -281,7 +302,7 @@ def main():
     folder, port = os.path.abspath(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 8099
     srv = ThreadingHTTPServer(("", port), Handler)
     srv.daemon_threads = True
-    srv.folder, srv.route = folder, Route(Client(load_audiolib()))
+    srv.folder, srv.route = folder, Route(Client(load_audiolib()), os.path.join(folder, "route.json"))
     threading.Thread(target=srv.route.run, daemon=True).start()
     log.info("the map is on port %d", port)
     srv.serve_forever()

@@ -217,7 +217,7 @@ function draw(T) {
   if (cam.z < 1.9) for (const b of letters) busyAt.push(b);
   for (const q of [...rivers.map(q => q.s), ...queue]) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7 + (hot.has(q) ? 24 : 0)]);
   for (const q of RADIO) busyAt.push([sx(q.x) - 14, sy(q.y) - 9, sx(q.x) + 14, sy(q.y) + 9]);
-  const off = s => s === hover || hot.has(s) || queue.includes(s) || s === now;
+  const off = s => hot.has(s) || queue.includes(s) || s === now;
   if (near2()) { for (const g of G) for (const s of shownSongs(g)) if (!off(s)) { c.globalAlpha = played.has(s) ? .35 : 1; cover(s, r); if (cam.z > 2.8) caption(s, r); if (s.mine) seal(s, r); c.globalAlpha = 1; busyAt.push(around(s, r)); }
     for (const g of G) if (Math.abs(sx(g.x) - VW / 2) < VW / 2 + g.r * 1.4 * scale() && Math.abs(sy(g.y) - VH / 2) < VH / 2 + g.r * 1.4 * scale()) for (const s of g.mine) { if (off(s)) continue; const b = around(s, r * .84), x = sx(s.x), y = sy(s.y); if (x < -r || y < -r || x > VW + r || y > VH) continue; c.globalAlpha = played.has(s) ? .35 : 1;
       if (free(b)) { cover(s, r * .84); if (cam.z > 2.8) caption(s, r * .84); seal(s, r * .84); busyAt.push(b); towns.push({ s, x, y, box: [x - r * .42, y - r * .42, x + r * .42, y + r * .42] }); }
@@ -241,7 +241,7 @@ function draw(T) {
   // three ways on
   const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#b01e28b0"; curve([sx(end.x), sy(end.y)], [sx(q.s.x), sy(q.s.y)], .16); c.lineDashOffset = -T / 60; c.stroke(); c.setLineDash([]); }
   if (!route) for (const q of rivers) { cover(q.s, r * 1.25, "#b01e28"); const y = sy(q.s.y) + r * .625 + 17; c.font = `600 14px ${SANS}`; const w = c.measureText(q.label).width + 16; c.fillStyle = "#b01e28"; c.fillRect(sx(q.s.x) - w / 2, y - 11, w, 22); text(q.label, sx(q.s.x), y, `600 14px ${SANS}`, 0, null, "#fff"); }
-  queue.forEach((s, i) => { cover(s, r * 1.1, "#b01e28"); const x = sx(s.x) - r * .55, y = sy(s.y) - r * .55; c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
+  const rq = r * (queue.length > 14 && !near2() ? .72 : 1.1); queue.forEach((s, i) => { cover(s, rq, "#b01e28"); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
   if (near2() && hover && hover.g && !hover.radio && hover.t) cover(hover, r * 1.45, "#35251e");
   // you are here
   const m = marker(), x = sx(m.x), y = sy(m.y), p = still ? .4 : T / 1600 % 1; c.strokeStyle = `rgba(176,30,40,${1 - p})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 12 + p * 34, 0, 7); c.stroke();
@@ -299,13 +299,22 @@ function add(s, last) { if (queue.includes(s) || s === now) return toast("Alread
 function go(o) { from = { ...marker() }; now = o; glide = 0; }
 function next() { if (LIVE) { if (!queue.length && rivers[0]) add(rivers[0].s); return setTimeout(() => box("/api/next", {}), queue[0] && queue[0].uri ? 150 : 1200); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
 function surprise(g) { const l = fresh(g); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l)); }
+// Songs along a line: one for every 52 units in a country (a straight way through
+// the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20).
+const EVERY = 52, MOST = 20;
 function follow(line) {
-  let len = 0; const at = [0]; for (let i = 1; i < line.length; i++) at.push(len += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  const n = clamp(Math.round(len / 105) + 1, 2, 16), out = [];
-  for (let k = 0; k < n; k++) { const d = len * k / (n - 1), i = Math.max(1, at.findIndex(a => a >= d - 1e-6)), t = (d - at[i - 1]) / (at[i] - at[i - 1] || 1), x = line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, y = line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t, p = where(x, y); if (p.land < 0) continue;
-    const far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0), s = [...p.g.songs[band], ...p.g.mine].filter(s => !out.includes(s) && !queue.includes(s) && s !== now && !played.has(s) && !s.missing).sort((a, b) => far(a) - far(b))[0]; if (s) out.push(s); }
+  const pts = [line[0]]; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [x, y] = line[i], n = Math.max(1, Math.ceil(Math.hypot(x - a, y - b) / 5)); for (let k = 1; k <= n; k++) pts.push([a + (x - a) * k / n, b + (y - b) * k / n]); }
+  const runs = []; let at = null; // the stretches of the line in one country
+  for (let i = 0; i < pts.length; i++) { const [x, y] = pts[i], p = where(x, y), g = p.land < 0 ? null : p.g, d = i ? Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]) : 0; if (!at || at.g !== g) { at = { g, len: 0, p: [] }; runs.push(at); } at.len += d; at.p.push(pts[i]); }
+  // a border is ragged: a short slip across it doesn't cut a stretch in two
+  for (let i = 1; i < runs.length - 1; i++) if (runs[i].len < 14 && runs[i - 1].g === runs[i + 1].g) { const a = runs[i - 1], b = runs[i + 1]; a.len += runs[i].len + b.len; a.p.push(...runs[i].p, ...b.p); runs.splice(i, 2); i--; }
+  const out = [], per = new Map();
+  for (const r of runs) { if (!r.g || r.len < 18) continue; const n = Math.min(Math.max(1, Math.round(r.len / EVERY)), MOST - (per.get(r.g) || 0));
+    for (let k = 0; k < n; k++) { const [x, y] = r.p[Math.min(r.p.length - 1, Math.floor((k + .5) / n * r.p.length))], open = l => l.filter(s => !out.includes(s) && !queue.includes(s) && s !== now && !played.has(s) && !s.missing), far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0);
+      let l = open([...r.g.songs[band], ...r.g.mine]); if (!l.length) l = open(Object.values(r.g.songs).flat()); // this level is used up: the others
+      const s = l.sort((a, b) => far(a) - far(b))[0]; if (!s) break; out.push(s); per.set(r.g, (per.get(r.g) || 0) + 1); } }
   if (!out.length) return toast("Nothing new on that line. Draw it over land.");
-  const more = queue.length > 0, room = 60 - queue.length; if (room < 1) return toast("The route is full: 60 songs"); out.splice(room); const names = [...new Set(out.map(s => s.g.name))];
+  const more = queue.length > 0, room = 200 - queue.length; if (room < 1) return toast("The route is full: 200 songs"); out.splice(room); const names = [...new Set(out.map(s => s.g.name))];
   change(() => queue.push(...out), `${more ? "Added " : ""}${out.length} song${out.length > 1 ? "s" : ""}, from ${names[0]}${names.length > 1 ? " to " + names[names.length - 1] : ""}`);
 }
 
