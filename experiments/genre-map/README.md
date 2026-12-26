@@ -27,6 +27,11 @@ map on port 8099 and plays the route: it hands Spotify one song at a time,
 30 s before the current one ends. The page is live when it comes from there,
 a mock-up when opened as a file.
 
-    rsync -a index.html box/route.py covers petalinux@BOX:/tmp/genre-map/
+    rsync -a index.html towns.json box/route.py box/songs.py covers petalinux@BOX:/tmp/genre-map/
     ssh petalinux@BOX 'cd /tmp/genre-map; setsid nohup nice python3 route.py . 8099 >route.log 2>&1 </dev/null &'
     cd box; python3 -m unittest test_route      on the PC
+
+A town is an artist. `box/songs.py` draws its song like a card from a shuffled
+pack: none twice until all were heard; at a gold town from the liked songs and,
+one time in four, one by the same artist not liked yet. What was heard is kept
+on the box in `~/genre-map/memory.json`.

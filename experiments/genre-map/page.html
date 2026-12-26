@@ -183,14 +183,14 @@ const near2 = () => cam.z >= 2.2, shownSongs = g => g.songs[band];
 function cover(o, r, ring) {
   const x = sx(o.x), y = sy(o.y); if (x < -r || y < -r || x > VW + r || y > VH) return;
   c.save(); c.shadowColor = "#35251e66"; c.shadowBlur = 7; c.shadowOffsetY = 2; c.fillStyle = "#fff"; c.fillRect(x - r / 2 - 2, y - r / 2 - 2, r + 4, r + 4); c.restore();
-  const i = o.img && pic(o.img); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = o.g.css; c.fillRect(x - r / 2, y - r / 2, r, r); }
+  const src = what(o).img, i = src && pic(src); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = o.g.css; c.fillRect(x - r / 2, y - r / 2, r, r); }
   if (ring) { c.strokeStyle = ring; c.lineWidth = 3; c.strokeRect(x - r / 2 - 3, y - r / 2 - 3, r + 6, r + 6); }
 }
 function curve(a, b, bend) { const mx = (a[0] + b[0]) / 2 + (a[1] - b[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend; c.beginPath(); c.moveTo(...a); c.quadraticCurveTo(mx, my, ...b); return [mx, my]; }
 function text(s, x, y, font, spacing = 0, halo = "#ffffffa0", ink = "#35251e") { c.font = font; c.letterSpacing = spacing + "px"; c.textAlign = "center"; c.textBaseline = "middle"; if (halo) { c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = halo; c.strokeText(s, x + spacing / 2, y); } c.fillStyle = ink; c.fillText(s, x + spacing / 2, y); c.letterSpacing = "0px"; }
 const SANS = '"Minion Pro","Palatino Linotype",Palatino,P052,"URW Palladio L","Book Antiqua",Georgia,serif', INK = "#35251e", GOLD = "#e0a21a", g0 = s => s.g.mine.indexOf(s) > 5;
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
-function caption(o, r) { const x = sx(o.x), y = sy(o.y) + r / 2 + 13; if (x < -99 || x > VW + 99 || y < 0 || y > VH) return; text(cut(o.a, 20), x, y, `600 13px ${SANS}`); text(cut(o.t, 22), x, y + 16, `13px ${SANS}`); }
+function caption(o, r) { const x = sx(o.x), y = sy(o.y) + r / 2 + 13; if (x < -99 || x > VW + 99 || y < 0 || y > VH) return; text(cut(o.a, 20), x, y, `600 13px ${SANS}`); text(cut(what(o).t, 22), x, y + 16, `13px ${SANS}`); }
 const widths = {}; function wide(s, f) { const k = f + s; if (widths[k] === undefined) { c.font = f; widths[k] = c.measureText(s).width; } return widths[k]; }
 let towns = [], letters = [];
 // the continent's name, spaced wide between two rows of countries
@@ -262,23 +262,26 @@ function zoomAt(k, px = VW / 2, py = (VH - 92) / 2) { const o = want || { ...cam
 
 /* ------------------------------------------- the box: only when it serves the page -- */
 const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0, seen = -1, heard = {}, offline = 0;
-SONGS.forEach((s, i) => { s.id = "s" + i; ALL.set(s.id, s); }); G.forEach(g => g.mine.forEach(m => { m.id = "m" + plain(m.a).replace(/ /g, "-"); ALL.set(m.id, m); }));
+SONGS.forEach(s => ALL.set(s.id, s)); G.forEach(g => g.mine.forEach(m => ALL.set(m.id, m)));
+// a town is an artist: `pick` is the song the box drew for it, `lately` that the artist was heard in the last days
+const what = s => s.pick || s;
 async function box(path, body) {
   const mine = body ? ++sent : sent;
   try { const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}); if (!r.ok) throw Error(r.status); const st = await r.json(); if (offline > 2) toast("The box answers again"); offline = 0; if (mine === sent) take(st); }
   catch (e) { if (++offline === 3) toast("The box doesn't answer"); }
 }
-const push = () => LIVE && box("/api/route", { songs: queue.map(s => ({ id: s.id, t: s.t, a: s.a, uri: s.uri || "" })) });
+const push = () => LIVE && box("/api/route", { songs: queue.map(s => ({ id: s.id })) });
 function spot(p) { // the town of what plays: itself, its artist's, or where we last were
-  if (p.id && ALL.has(p.id)) return ALL.get(p.id); const a = plain(p.artist || ""), t = plain(p.title || ""), first = plain((p.artist || "").split(",")[0]);
-  const l = [...ALL.values()].filter(s => plain(s.a) === a || plain(s.a) === first), s = l.find(s => plain(s.t) === t) || l[0];
-  return { ...(s || { g: now.g, x: now.x, y: now.y, lost: true }), id: undefined, t: p.title, a: p.artist, img: p.art || "", uri: p.uri, own: false };
+  const a = plain(p.artist || ""), t = plain(p.title || ""), first = plain((p.artist || "").split(",")[0]);
+  const l = [...ALL.values()].filter(s => plain(s.a) === a || plain(s.a) === first), s = ALL.get(p.id) || l.find(s => plain(s.t) === t) || l[0];
+  return { ...(s || { g: now.g, x: now.x, y: now.y, lost: true }), id: undefined, town: s, pick: null, t: p.title, a: p.artist, img: p.art || "", uri: p.uri, own: false };
 }
 function take(st) {
+  if (st.page && take.page && st.page !== take.page && !route) return location.reload(); take.page = st.page || take.page;
   const p = st.playing || {}; let fresh2 = false;
-  if (p.title && p.uri !== heard.uri) { const o = spot(p); if (heard.uri) played.add(now); go(o); fresh2 = true; }
+  if (p.title && p.uri !== heard.uri) { const o = spot(p); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
   if (p.title && (p.status !== heard.status || p.active !== heard.active)) fresh2 = true; heard = p;
-  if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length) toast(`Not on Spotify: ${lost.map(s => s.a).join(", ")}`); fresh2 = true; }
+  if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length) toast(`Not on Spotify: ${lost.map(s => s.a).join(", ")}`); fresh2 = true; }
   if (st.note && st.note !== take.note) toast(st.note); take.note = st.note; if (fresh2) { chooseRivers(); bar(); }
 }
 if (LIVE) { setInterval(() => { if (!document.hidden) box("/api/state"); }, 1500); addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
@@ -289,19 +292,24 @@ function bar() {
   $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.lost ? "Not on the map" : esc(now.g.name)}</span></div>`;
   if (LIVE) { const on = heard.active && heard.status === "playing"; $("hold").hidden = !heard.title; $("hold").textContent = on ? "❚❚" : "▶"; $("hold").setAttribute("aria-label", on ? "Pause" : "Play"); }
   $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click a cover, click a genre for a surprise, or drag across the map to draw a route.</div>`;
-  queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); b.title = s.missing ? `Not on Spotify: ${s.t}, ${s.a}. Click to remove` : s.sent ? `Up next: ${s.t}, ${s.a}. Click to skip it` : `Remove ${s.t}, ${s.a}`; b.setAttribute("aria-label", b.title); b.innerHTML = `<img alt="" src="${esc(s.img)}">`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${s.t}`); $("queue").append(b); });
+  queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); b.innerHTML = `<img alt="" src="${esc(what(s).img || s.img)}">`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${what(s).t}`); $("queue").append(b); });
   $("clear").hidden = !queue.length; needs = true;
 }
 let toastT = 0;
 function toast(s, can) { $("toast").children[0].textContent = s; $("toast").children[1].hidden = !can; $("toast").classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.remove("on"), 5000); }
 function change(f, say) { const old = [now, [...queue], new Set(played)]; f(); undo = () => { if (LIVE) [queue, played] = old.slice(1); else [now, queue, played] = old; glide = 1; chooseRivers(); bar(); push(); }; chooseRivers(); bar(); toast(say, true); push(); }
-function add(s, last) { if (queue.includes(s) || s === now) return toast("Already on your route"); change(() => last ? queue.push(s) : queue.unshift(s), `${last && queue.length ? "At the end of the route" : "Next"}: ${s.t}, ${s.a}`); }
+function add(s, last) { if (queue.includes(s) || s === now) return toast("Already on your route"); change(() => last ? queue.push(s) : queue.unshift(s), `${last && queue.length ? "At the end of the route" : "Next"}: ${LIVE && !s.pick ? s.a : `${what(s).t}, ${s.a}`}`); }
 function go(o) { from = { ...marker() }; now = o; glide = 0; }
 function next() { if (LIVE) { if (!queue.length && rivers[0]) add(rivers[0].s); return setTimeout(() => box("/api/next", {}), queue[0] && queue[0].uri ? 150 : 1200); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
 function surprise(g) { const l = fresh(g); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l)); }
 // Songs along a line: one for every 52 units in a country (a straight way through
 // the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20).
 const EVERY = 52, MOST = 20;
+// one of the four towns nearest to a point, the nearer the likelier: the same line twice isn't the same route
+function chance(l, far) {
+  const near = l.map(s => [far(s), s]).sort((a, b) => a[0] - b[0]).slice(0, 4), w = near.map(([d]) => Math.exp((near[0][0] - d) / 22)); let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < near.length; i++) if ((r -= w[i]) <= 0) return near[i][1]; return near.length ? near[0][1] : null;
+}
 function follow(line) {
   const pts = [line[0]]; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [x, y] = line[i], n = Math.max(1, Math.ceil(Math.hypot(x - a, y - b) / 5)); for (let k = 1; k <= n; k++) pts.push([a + (x - a) * k / n, b + (y - b) * k / n]); }
   const runs = []; let at = null; // the stretches of the line in one country
@@ -310,9 +318,9 @@ function follow(line) {
   for (let i = 1; i < runs.length - 1; i++) if (runs[i].len < 14 && runs[i - 1].g === runs[i + 1].g) { const a = runs[i - 1], b = runs[i + 1]; a.len += runs[i].len + b.len; a.p.push(...runs[i].p, ...b.p); runs.splice(i, 2); i--; }
   const out = [], per = new Map();
   for (const r of runs) { if (!r.g || r.len < 18) continue; const n = Math.min(Math.max(1, Math.round(r.len / EVERY)), MOST - (per.get(r.g) || 0));
-    for (let k = 0; k < n; k++) { const [x, y] = r.p[Math.min(r.p.length - 1, Math.floor((k + .5) / n * r.p.length))], open = l => l.filter(s => !out.includes(s) && !queue.includes(s) && s !== now && !played.has(s) && !s.missing), far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0);
+    for (let k = 0; k < n; k++) { const [x, y] = r.p[Math.min(r.p.length - 1, Math.floor((k + .5) / n * r.p.length))], open = l => l.filter(s => !out.includes(s) && !queue.includes(s) && s !== now && s !== now.town && !s.missing), far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0) + (s.lately || played.has(s) ? 70 : 0);
       let l = open([...r.g.songs[band], ...r.g.mine]); if (!l.length) l = open(Object.values(r.g.songs).flat()); // this level is used up: the others
-      const s = l.sort((a, b) => far(a) - far(b))[0]; if (!s) break; out.push(s); per.set(r.g, (per.get(r.g) || 0) + 1); } }
+      const s = chance(l, far); if (!s) break; out.push(s); per.set(r.g, (per.get(r.g) || 0) + 1); } }
   if (!out.length) return toast("Nothing new on that line. Draw it over land.");
   const more = queue.length > 0, room = 200 - queue.length; if (room < 1) return toast("The route is full: 200 songs"); out.splice(room); const names = [...new Set(out.map(s => s.g.name))];
   change(() => queue.push(...out), `${more ? "Added " : ""}${out.length} song${out.length > 1 ? "s" : ""}, from ${names[0]}${names.length > 1 ? " to " + names[names.length - 1] : ""}`);
@@ -334,8 +342,17 @@ cv.onpointermove = e => {
   if (down) { if (Math.hypot(x - down.x, y - down.y) > 7) down.moved = true; if (!down.moved) return; hover = null;
     if (down.pan) { want = null; Object.assign(cam, bound({ z: cam.z, x: down.cx - (x - down.x) / scale(), y: down.cy - (y - down.y) / scale() })); } else { route = route || [[wx(down.x), wy(down.y)]]; route.push([wx(x), wy(y)]); } needs = true; return; }
   const h = hit(x, y), t = $("tip"); if ((hover && hover.place ? hover.place : hover) !== (h && h.place ? h.place : h)) needs = true; hover = h; cv.classList.toggle("over", !!h && !(h && recent.includes(h)));
-  if (!h) return t.style.display = "none";
-  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `${h.img ? `<img alt="" src="${esc(h.img)}">` : ""}<b>${esc(h.t)}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.own ? "In your liked songs" : "You like this artist"}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+  if (!h) return t.style.display = "none"; hint(h); clearTimeout(peekT); if (LIVE && h.id && ALL.has(h.id) && !queue.includes(h) && h !== asked) peekT = setTimeout(() => peek(h), 140);
+  place(h, x, y);
+};
+let peekT = 0, asked = null;
+// what the town would play: the box has already drawn it
+async function peek(h, again) { asked = h; try { const r = await (await fetch("/api/peek?id=" + encodeURIComponent(h.id))).json(); if (r.t) { h.pick = { t: r.t, img: r.img, liked: r.liked }; h.vague = false; needs = true; } else if (!again) { h.vague = true; h.pick = null; setTimeout(() => peek(h, true), 2500); } if (hover === h) hint(h); } catch (e) {} setTimeout(() => { if (asked === h) asked = null; }, 4000); }
+function hint(h) {
+  const t = $("tip"), w = what(h);
+  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `${w.img ? `<img alt="" src="${esc(w.img)}">` : ""}<b>${h.vague ? "Another song" : esc(w.t)}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+}
+function place(h, x, y) { const t = $("tip");
   t.style.display = "block"; const b = t.getBoundingClientRect(), o = h.place || h.radio || !near2() ? 18 : 18 + size() * .5; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
 };
 cv.onpointerup = e => { const d = down; down = null; cv.classList.remove("pan"); if (!d) return; if (route) { const l = route; route = null; needs = true; return follow(l); } if (d.moved || d.pan) return;

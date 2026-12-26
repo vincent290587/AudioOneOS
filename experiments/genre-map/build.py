@@ -18,11 +18,20 @@ for x in json.loads(u.urlopen(BOX + "/api/recent", timeout=10).read()):
         except OSError: p = ""
     rec.append({"t": x["title"], "a": x["artist"], "g": g, "img": p})
 js = lambda v: json.dumps(v, ensure_ascii=False).replace("</", "<\\/")
-songs = [{k: s[k] for k in ("g", "b", "t", "a", "al", "y", "c")} for s in json.load(open("songs.json"))]
+songs = [{"id": "s%d" % i, **{k: s[k] for k in ("g", "b", "t", "a", "al", "y", "c")}} for i, s in enumerate(json.load(open("songs.json")))]
 h = open("page.html").read().replace("/*SONGS*/[]", js(songs)).replace("/*RECENT*/[]", js(rec))
 S = json.load(open("similar.json")); L = json.load(open("layout.json"))
 kin = {t: [k for k, v in sorted(S[t].items(), key=lambda z: -z[1])[:4] if v > .03] for t in S}
+mid = lambda a: "m-" + (re.sub(r"[\W_]+", "-", a.lower()).strip("-") or a.encode().hex())
 mine = json.load(open("mine.json"))["placed"] if os.path.exists("mine.json") else []
-h = h.replace("MINE = /*MINE*/[]", "MINE = " + js([{k: m[k] for k in ("a", "n", "g", "sure", "t", "uri", "img")} for m in mine]))
+h = h.replace("MINE = /*MINE*/[]", "MINE = " + js([{"id": mid(m["a"]), **{k: m[k] for k in ("a", "n", "g", "sure", "t", "uri", "img")}} for m in mine]))
 h = h.replace('/*LAYOUT*/{"alt":[],"g":{}}', js(L)).replace("/*KIN*/{}", js(kin))
-open("index.html", "w").write(h); print(len(songs), "songs,", len(mine), "artists of yours,", len(rec), "recent")
+open("index.html", "w").write(h); # the towns for the box: which songs each can play (towns.json, out of git)
+key = lambda s: re.sub(r"[\W_]+", "", s.split(",")[0].lower())
+liked = {}
+for x in json.load(open("liked.json")) if os.path.exists("liked.json") else []:
+    liked.setdefault(key(x["a"][0]), []).append({"t": x["t"], "uri": x["uri"], "img": x["img"]})
+towns = {s["id"]: {"k": key(s["a"]), "a": s["a"], "t": s["t"], "uri": "", "img": f"covers/{s['c']}.jpg", "liked": liked.get(key(s["a"]), [])} for s in songs}
+towns.update({mid(m["a"]): {"k": key(m["a"]), "own": True, "a": m["a"], "t": m["t"], "uri": m["uri"], "img": m["img"], "liked": liked[key(m["a"])]} for m in mine})
+json.dump(towns, open("towns.json", "w"), ensure_ascii=False)
+print(len(songs), "songs,", len(mine), "artists of yours,", len(rec), "recent")
