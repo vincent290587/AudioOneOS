@@ -88,6 +88,19 @@ h2.rgroup { color: var(--text); font-size: 20px; font-weight: 600; text-transfor
 .radio .art.none span { color: var(--accent); }
 .radio .q { font-size: 11px; color: var(--dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pic { position: relative; display: block; }
+/* Spotify playlists */
+.lists .rgroup { display: flex; justify-content: space-between; align-items: center; }
+.lists .rgroup .btn { font-size: 13px; font-weight: 400; padding: 5px 12px; }
+.lists .go { display: block; width: 100%; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; }
+.lists .go > span { display: block; }
+.card.list { position: relative; } .card.radio.list > .corner { position: absolute; top: 0; left: 0; width: 100%; aspect-ratio: 1; pointer-events: none; }
+.corner button { position: absolute; right: 6px; bottom: 6px; pointer-events: auto; min-width: 38px; height: 38px; border: 0; border-radius: 19px; padding: 0 9px; background: rgba(18,20,23,.82); color: var(--text); display: grid; place-items: center; }
+.corner svg { width: 20px; height: 20px; fill: currentColor; }
+.corner button:hover { background: var(--accent); color: #17130c; } .corner .sure { background: var(--warn); color: #17130c; }
+.addlist { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.addlist input { flex: 1 1 220px; min-width: 0; max-width: 520px; font: inherit; font-size: 16px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.addlist .here { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.addlist .hint { width: 100%; color: var(--dim); font-size: 13px; }
 .pic .live { position: absolute; left: 8px; top: 8px; box-shadow: 0 1px 6px rgba(0,0,0,.5); }
 .adders { display: inline-flex; gap: 2px; flex: none; }
 .adders button { width: 32px; height: 32px; border: 0; border-radius: 50%; background: none; color: var(--dim); display: grid; place-items: center; padding: 0; }

@@ -15,7 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let box;
 const cd = (more = {}) => ({state: "disc", id: "D", title: "The Album", artist: "The Band", year: "2004", names: "found", sure: true,
   items: [287, 240, 154].map((s, i) => ({id: "cd/D/" + (i + 1), cd: i + 1, title: "Song " + (i + 1), artist: "The Band", album: "The Album", art: "", seconds: s})), ...more});
-const reset = () => box = {recent: [], queue: {pos: -1, length: 0, items: []}, delay: {}, posts: [], gets: [], fail: {}, status: song("Nothing yet", "STOPPED"),
+const reset = () => box = {recent: [], lists: [], queue: {pos: -1, length: 0, items: []}, delay: {}, posts: [], gets: [], fail: {}, status: song("Nothing yet", "STOPPED"),
   radios: ["fip", "nts1", "rp"].map(id => ({id, group: id === "rp" ? "Paradise" : "Live", name: id.toUpperCase(), codec: "AAC",
     kbps: 192, rate: 48000, now: {title: "Song on " + id, artist: "Someone"}, pending: false}))};
 const song = (title, state = "PLAYING", more = {}) => ({state, time: "0:00:20", duration: "0:03:00", server: "Testlib",
@@ -38,6 +38,7 @@ function answer(u) {
     case "/api/radios": return box.radios;
     case "/api/queue": return box.queue;
     case "/api/recent": return box.recent;
+    case "/api/playlists": return box.lists;
     case "/api/cd": return box.cd;
     case "/api/starred": return [{id: "s1", title: "Starred song", artist: "Someone", source: "Library", at: 1798000000}];
     case "/api/browse": return browse(q.get("id"), +q.get("start") || 0);
@@ -306,6 +307,27 @@ const tests = {
     box.status = {...song("Radio", "PLAYING"), duration: "0:00:00", radio: {id: "fip", name: "FIP", now: {title: "On air"}}};
     await until("no line for a radio", "!document.querySelector('.np .bar')");
   },
+  async "Spotify playlists: play, shuffle, add, remove"() {
+    const P = "spotify:playlist:" + "a".repeat(22), Q = "spotify:playlist:" + "b".repeat(22), sect = "document.querySelector('.lists')";
+    const plays = (uri, more) => ({...song("x", "STOPPED"), output: {source: "spotify", tx: {rate: 44100}}, spotify: {installed: true, active: true, status: "playing", title: "S", context_uri: uri, context: "sunny morning", position: 1, duration: 100, ...more}});
+    await open(); await page("radio"); equal(await js("!!" + sect), false, "shown without Spotify");
+    box.status = song("x", "STOPPED", {spotify: {installed: true}}); await until("the section", "!!" + sect);
+    equal(await js("document.querySelector('main').lastElementChild.className"), "lists", "the last section");
+    await js(sect + ".querySelector('.rgroup .btn').click()"); await until("the form", "!!document.querySelector('.addlist input')");
+    box.reply = {entry: {name: "daylist"}}; box.lists = [{id: P, name: "daylist", art: ""}];
+    await js("(document.querySelector('.addlist input').value = ' https://open.spotify.com/playlist/x ', document.querySelector('.addlist .btn').click())");
+    await until("the card", sect + ".querySelectorAll('.card').length === 1"); equal(box.posts.at(-1), ["/api/playlists", {add: "https://open.spotify.com/playlist/x"}], "added");
+    equal(await js("document.querySelector('.addlist input').value"), "", "the field after it");
+    box.status = plays(Q); await until("the one that plays", "!!document.querySelector('.addlist .here')"); await js("document.querySelector('.addlist .here').click()"); await sleep(150);
+    equal(box.posts.at(-1), ["/api/playlists", {add: "playing"}], "added while playing");
+    await js(sect + ".querySelector('.rgroup .btn').click()"); await sleep(50);
+    await js(sect + ".querySelector('.go').click()"); await sleep(100); equal(box.posts.at(-1), ["/api/play", {spotify: P, shuffle: false}], "played");
+    box.status = plays(P); await until("the mark", sect + ".querySelector('.live')?.textContent === 'PLAYING'"); equal(await js(sect + ".querySelector('.card .s').textContent"), "sunny morning", "today's name");
+    await sleep(1600); await js(sect + ".querySelector('.corner button').click()"); await sleep(100); equal(box.posts.at(-1), ["/api/play", {spotify: P, shuffle: true}], "shuffled");
+    await js(sect + ".querySelector('.rgroup .btn').click()"); await sleep(50); const n = box.posts.length;
+    await js(sect + ".querySelector('.corner button').click()"); await sleep(50); equal(box.posts.length, n, "asks once more"); box.lists = [];
+    await js(sect + ".querySelector('.corner button').click()"); await until("gone", "!document.querySelector('.lists .card')"); equal(box.posts.at(-1), ["/api/playlists", {remove: P}], "removed");
+  },
   async "AirPlay: its song, and its buttons if the sender can be reached"() {
     box.status = song("old", "STOPPED", {output: {source: "airplay", tx: {rate: 44100}}, airplay: {title: "From the phone", artist: "X", album: "Y", art: ""}});
     await open(); await until("the song", "document.querySelector('.np .t').textContent === 'From the phone'");
@@ -337,6 +359,7 @@ const tests = {
   async "nothing hangs over the edge, from phone to desktop"() {
     box.cd = cd({title: "A very long album title that goes on and on"});
     box.radios[0].name = "A station with quite a long name"; box.status = song("A very long title that goes on and on and on and doesn't seem to end anywhere");
+    box.lists = [{id: "spotify:playlist:" + "a".repeat(22), name: "A playlist with quite a long name to it", art: ""}];
     box.recent = [{id: "r1", title: "Another long title that goes on and on and on and doesn't seem to end anywhere", artist: "An artist", album: "Album", source: "Library", art: "", at: 1798000000}];
     for (const w of [360, 390, 700, 701, 900, 1120, 1121, 1440, 1920]) {
       await cdp("Emulation.setDeviceMetricsOverride", {width: w, height: 800, deviceScaleFactor: 1, mobile: w < 500});

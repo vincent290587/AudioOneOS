@@ -324,6 +324,36 @@ function Search() {
 
 // ------------------------------------------------------------------- pages ---
 
+// Spotify playlists and albums: the box plays them by itself, no phone needed
+const getLists = () => api("/api/playlists");
+function Playlists({p}) {
+  const {data: list} = useData("playlists", getLists, 60000), sp = status.use()?.spotify || {};
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), box = useRef();
+  if (!list || (!list.length && !sp.installed)) return null;
+  const change = async body => { setBusy(true);
+    try { const r = await api("/api/playlists", body); await ask("playlists", getLists);
+      if (body.add) { say(r.added ? `“${r.entry.name}” added` : "Already there"); if (box.current) box.current.value = ""; } }
+    catch (e) { say((body.add ? "Not added: " : "Not removed: ") + e.message); }
+    setBusy(false); };
+  const here = /^spotify:(playlist|album):/.test(sp.context_uri) && sp.context && !list.some(x => x.id === sp.context_uri);
+  return html`<section class="lists"><h2 class="rgroup"><span>Spotify</span>
+      <button class="btn" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? "Done" : list.length ? "Edit" : "Add a playlist"}</button></h2>
+    ${open ? html`<form class="addlist" onSubmit=${e => { e.preventDefault(); const link = box.current.value.trim(); if (link && !busy) change({add: link}); }}>
+        <input ref=${box} type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link of a Spotify playlist or album" placeholder="Paste a playlist or album link"/>
+        <button class="btn" disabled=${busy}>${busy ? "Adding…" : "Add"}</button>
+        ${here ? html`<button type="button" class="btn here" disabled=${busy} onClick=${() => change({add: "playing"})}>Add “${sp.context}”</button>` : ""}
+        <div class="hint">In Spotify: Share, then Copy link.</div></form>` : ""}
+    ${list.length ? html`<div class="grid">${list.map(x => {
+      const on = !!p.spotify && sp.context_uri === x.id, soon = wanted.get() === x.id, kind = x.id.includes(":album:") ? "Album" : "Playlist";
+      const start = shuffle => play(x.id, {spotify: x.id, shuffle});
+      return html`<div key=${x.id} class="card radio list ${on || soon ? "on" : ""}">
+        <button class="go" title=${x.name} onClick=${() => start(false)}>
+          <span class="pic"><${Cover} art=${x.art} name=${x.name}/>${soon ? html`<span class="live soon">STARTING</span>` : on ? html`<span class="live">${p.state === "PLAYING" ? "PLAYING" : "PAUSED"}</span>` : ""}</span>
+          <span class="t">${x.name}</span><span class="s">${on && sp.context && sp.context !== x.name ? sp.context : kind}</span></button>
+        <span class="corner">${open ? html`<${Sure} title=${"Remove " + x.name} onYes=${() => change({remove: x.id})}>✕</${Sure}>`
+          : html`<button title="Play shuffled" aria-label=${"Play shuffled: " + x.name} onClick=${() => start(true)}><${Icon} d=${I.shuffle}/></button>`}</span></div>`; })}</div>` : ""}</section>`;
+}
+
 function Radio() {
   changed.use(); wanted.use();
   const p = playing(status.use()), c = cache.get("radio") || {}, list = c.data;
@@ -335,13 +365,13 @@ function Radio() {
   useScroll(!!list);
   if (!list) return c.error ? html`<${Failed} what="Radio" error=${c.error} retry=${() => ask("radio", () => api("/api/radios"))}/>` : html`<${Loading}/>`;
   const groups = [...new Set(list.map(r => r.group))];
-  return groups.map((g, i) => html`<section key=${g}><h2 class="rgroup">${g}</h2>
+  return html`${groups.map((g, i) => html`<section key=${g}><h2 class="rgroup">${g}</h2>
     <div class="grid">${list.filter(r => r.group === g).map(r => {
       const n = r.now || {}, on = p.radio?.id === r.id, soon = wanted.get() === r.id, what = join(" – ", n.artist, n.title);
       return html`<button key=${r.id} class="card radio ${on || soon ? "on" : ""}" title=${what || r.name} onClick=${() => play(r.id, {radio: r.id})}>
         <span class="pic"><${Cover} art=${n.art} name=${r.name}/>${on ? html`<span class="live">ON AIR</span>` : soon ? html`<span class="live soon">STARTING</span>` : ""}</span>
         <span class="t">${r.name}</span><span class="s w">${what || "\u00a0"}</span>
-        <span class="q">${quality(r)} · ${khz(r.rate)}</span></button>`; })}</div></section>`);
+        <span class="q">${quality(r)} · ${khz(r.rate)}</span></button>`; })}</div></section>`)}<${Playlists} key="lists" p=${p}/>`;
 }
 
 function Starred() {

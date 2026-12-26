@@ -1363,6 +1363,10 @@ def soloist_conf():
     return v
 
 
+class SpotifyError(Exception):
+    pass
+
+
 class Spotify(threading.Thread):
     """Spotify Connect through Spotify Soloist: follows its WebSocket events
     (soloist-ctl trace) and sends it controls. Also judges each lossless
@@ -1375,6 +1379,7 @@ class Spotify(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.lock = threading.Lock()
+        self.starting = threading.Lock()    # one start() at a time
         self.connected = False
         self.auth = {}
         self.pb = {}
@@ -1418,7 +1423,7 @@ class Spotify(threading.Thread):
                 self.pb = d
             else:
                 for k in ("status", "item", "position", "audio_quality",
-                          "is_active", "volume", "context"):
+                          "is_active", "volume", "context", "options"):
                     if k in d:
                         self.pb[k] = d[k]
             if "is_active" in d:
@@ -1439,6 +1444,50 @@ class Spotify(threading.Thread):
             return False
         log.info("spotify %s: %s", a, "ok" if r.returncode == 0 else r.stderr.strip())
         return r.returncode == 0
+
+    def _ctl(self, *args):
+        r = subprocess.run([SOLOIST_CTL, *args], capture_output=True, text=True, timeout=10)
+        if r.returncode:
+            raise SpotifyError(r.stderr.strip() or "Spotify doesn't answer")
+
+    def _plays(self, uri):
+        with self.lock:
+            return (self.pb.get("context") or {}).get("uri") == uri and \
+                self.pb.get("status") == "playing"
+
+    def start(self, uri, shuffle=False, wait=8.0):
+        """Play a playlist or album on this box, from its first song, the
+        rest in order or shuffled. Soloist says "ok" to anything, also to a
+        link that doesn't exist: only its events tell whether it plays. It
+        goes silent then but says for ever that the old song plays, even
+        paused; giving up the device and forgetting that song is the way
+        out, and the next list starts as usual. Starting another list turns its shuffle off and begins with the first song;
+        starting the same one again keeps it. So: off before, on after."""
+        with self.starting:
+            with self.lock:
+                ready = self.connected and self.auth.get("logged_in")
+                shuffled = self.auth.get("is_active") and \
+                    (self.pb.get("options") or {}).get("shuffle")
+            if not ready:
+                raise SpotifyError("Spotify isn't running on the box")
+            try:
+                if shuffled and not shuffle:
+                    self._ctl("shuffle", "off")
+                self._ctl("play", uri)
+                end = time.monotonic() + wait
+                while not self._plays(uri):
+                    if time.monotonic() > end:
+                        self._ctl("deactivate")
+                        time.sleep(0.5)         # its last events
+                        with self.lock:
+                            self.pb = {}
+                        raise SpotifyError("Spotify didn't start it: is it still there?")
+                    time.sleep(0.1)
+                if shuffle:
+                    self._ctl("shuffle", "on")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise SpotifyError(f"Spotify doesn't answer: {e}")
+        log.info("spotify: started %s%s", uri, ", shuffled" if shuffle else "")
 
     def soloist_version(self):
         """The installed build's version line (cached by the binary's mtime)."""
@@ -1538,6 +1587,7 @@ class Spotify(threading.Thread):
                 "duration": round(dur / 1000, 1) if dur else None,
                 "context": ((pb.get("context") or {}).get("decorations") or {})
                            .get("identity", {}).get("name", ""),
+                "context_uri": (pb.get("context") or {}).get("uri") or "",
                 "quality": {"tier": q.get("tier"), "bits": q.get("source_bit_depth"),
                             "rate": (shim or {}).get("rate")},
                 "check": {"verdict": v, "samples": n, "changed": off},
@@ -1556,7 +1606,137 @@ class Spotify(threading.Thread):
                 "spotify_uri": st["uri"], "spotify_url": st["url"]}
 
 
-# ------------------------------------------------- Spotify playlist ---
+# ------------------------------------------------ Spotify playlists ---
+
+def spotify_uri(link):
+    """The spotify:playlist:... or spotify:album:... of a shared link or URI."""
+    m = re.fullmatch(r"(?:https?://)?open\.spotify\.com/(?:intl-[\w-]+/)?"
+                     r"(playlist|album)/([0-9A-Za-z]{22})/?(?:[?#]\S*)?"
+                     r"|spotify:(playlist|album):([0-9A-Za-z]{22})", str(link or "").strip())
+    if not m:
+        raise SpotifyError("that isn't the link of a Spotify playlist or album")
+    return "spotify:%s:%s" % (m.group(1) or m.group(3), m.group(2) or m.group(4))
+
+
+class Playlists:
+    """The Spotify playlists and albums on the page, in the order they were
+    added, in STARS_DIR/playlists.json. Names and covers come from Spotify's
+    public lookup, those of a private playlist through the linked account
+    (SpotifyLink), and are asked again after a while: the daylist's cover
+    goes with the time of day."""
+
+    MOST, FRESH = 60, 3 * 3600
+
+    def __init__(self, folder, link=None):
+        self.path = os.path.join(folder, "playlists.json")
+        self.link = link
+        self.lock = threading.Lock()
+        self.busy = False
+        try:
+            with open(self.path) as f:
+                self.items = json.load(f)
+        except (OSError, ValueError):
+            self.items = []
+
+    def _save(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.items, f, indent=1, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.path)
+
+    def lookup(self, uri):
+        """(name, cover URL) of uri, or SpotifyError."""
+        _, kind, ident = uri.split(":")
+        try:
+            d = fetch_json("https://open.spotify.com/oembed?" + urllib.parse.urlencode(
+                {"url": f"https://open.spotify.com/{kind}/{ident}"}))
+            if d.get("title"):
+                return d["title"], d.get("thumbnail_url") or ""
+        except urllib.error.HTTPError as e:
+            log.debug("spotify lookup %s: %s", uri, e)
+        except (OSError, ValueError) as e:
+            raise SpotifyError(f"Spotify can't be reached: {e}")
+        if self.link:
+            try:
+                d = self.link.api("GET", f"/{kind}s/{ident}")
+                art = [i.get("url") for i in d.get("images") or [] if i.get("url")]
+                if d.get("name"):
+                    return d["name"], art[0] if art else ""
+            except (LinkError, OSError, ValueError) as e:
+                log.info("spotify lookup %s: %s", uri, e)
+        raise SpotifyError("Spotify doesn't know it, or it is private")
+
+    def add(self, link, name=""):
+        """Returns (entry, added). name: what the player calls it, for one
+        that plays already and can't be looked up."""
+        uri = spotify_uri(link)
+        old = self.get(uri)
+        if old:
+            return old, False
+        try:
+            name, art = self.lookup(uri)
+        except SpotifyError:
+            if not name:
+                raise
+            art = ""
+        e = {"id": uri, "name": name, "art": art, "at": int(time.time())}
+        with self.lock:
+            if any(i["id"] == uri for i in self.items):
+                return e, False
+            if len(self.items) >= self.MOST:
+                raise SpotifyError("the list is full")
+            self.items.append(e)
+            self._save()
+        log.info("spotify: %s (%s) on the page", name, uri)
+        return e, True
+
+    def get(self, uri):
+        with self.lock:
+            return next((dict(i) for i in self.items if i["id"] == uri), None)
+
+    def remove(self, uri):
+        with self.lock:
+            left = [i for i in self.items if i["id"] != uri]
+            if len(left) == len(self.items):
+                return False
+            self.items = left
+            self._save()
+        return True
+
+    def listing(self):
+        with self.lock:
+            got = [dict(i) for i in self.items]
+            old = [i["id"] for i in got if time.time() - i.get("at", 0) > self.FRESH]
+            if old and not self.busy:
+                self.busy = True
+                threading.Thread(target=self._refresh, args=(old,), daemon=True).start()
+        return got
+
+    def _refresh(self, uris):
+        try:
+            new = {}
+            for uri in uris:
+                try:
+                    new[uri] = self.lookup(uri)
+                except SpotifyError as e:
+                    log.info("spotify: %s: %s", uri, e)
+            with self.lock:
+                for i in self.items:
+                    if i["id"] in uris:         # asked: later again, whatever the answer
+                        i["at"] = int(time.time())
+                        if i["id"] in new:
+                            i["name"], i["art"] = new[i["id"]]
+                self._save()
+        except OSError as e:
+            log.warning("spotify playlists: %s", e)
+        finally:
+            self.busy = False
+
+
+# ----------------------------------------- starred songs to Spotify ---
 
 SPOTIFY_API = "https://api.spotify.com/v1"
 SPOTIFY_TOKEN = "https://accounts.spotify.com/api/token"
@@ -2221,6 +2401,8 @@ API_DOC = {
         },
         "GET /api/starred.txt": "the list as text, one song a line",
         "GET /api/starred/art/<id>": "a starred AirPlay cover (JPEG/PNG)",
+        "GET /api/playlists": "the Spotify playlists and albums on the page: id "
+                              "(spotify:playlist:...), name, art",
         "GET /api/status": "what plays now (UPnP/radio; Spotify in \"spotify\"), "
                            "output and S/PDIF monitor",
         "GET /api/cover?album=<id>|item=<id>": "the cover inside the music file, "
@@ -2592,6 +2774,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, player.disc.status())
             if u.path == "/api/cd/art":
                 return self.send(200, player.disc.art(), "image/jpeg", "max-age=86400")
+            if u.path == "/api/playlists":
+                return self.send(200, self.server.playlists.listing())
             if u.path == "/api/recent":
                 return self.send(200, self.server.recent.listing(self.server.stars))
             if u.path.startswith("/api/recent/art/"):
@@ -2658,6 +2842,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(404, {"error": "unknown station"})
                     player.play_radio(body["radio"])
                     return self.send(200, undoable({"ok": True}))
+                if "spotify" in body:
+                    pl = self.server.playlists.get(body["spotify"])
+                    if not pl:
+                        return self.send(404, {"error": "not in the list of playlists"})
+                    player.ticket()     # an older, slower request must not win
+                    player.spotify.start(pl["id"], bool(body.get("shuffle")))
+                    return self.send(200, {"ok": True})
                 if "queue" in body:
                     player.ticket()     # an older, slower request must not win
                     ok = player.jump(int(body["queue"]))
@@ -2736,6 +2927,18 @@ class Handler(BaseHTTPRequestHandler):
                                  bool(body.get("clear")))
                 return self.send(200 if ok else 409, undoable({"ok": True}) if ok else
                                  {"error": "the queue has changed"})
+            if u.path == "/api/playlists":
+                # {"add": a shared link}, {"add": "playing"}: the one Spotify
+                # plays now, or {"remove": id}
+                if "remove" in body:
+                    ok = self.server.playlists.remove(body["remove"])
+                    return self.send(200 if ok else 404, {"ok": ok})
+                link, called = body["add"], ""
+                if link == "playing":
+                    sp = player.spotify.status()
+                    link, called = sp.get("context_uri"), sp.get("context") or ""
+                entry, added = self.server.playlists.add(link, called)
+                return self.send(200, {"ok": True, "added": added, "entry": entry})
             if u.path == "/api/cd/eject":
                 player.disc.eject()     # its tracks leave the queue at the next look
                 player.disc.look()
@@ -2827,6 +3030,9 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ET.ParseError) as e:
             log.warning("%s: %s", u.path, e)
             return self.send(502, {"error": str(e)})
+        except SpotifyError as e:
+            log.info("%s: %s", u.path, e)
+            return self.send(409, {"error": str(e)})
         except (KeyError, TypeError, ValueError) as e:
             return self.send(400, {"error": f"bad request: {e}"})
         self.send(404, {"error": "not found"})
@@ -2873,6 +3079,7 @@ def main():
     srv.covers = Covers(srv.lib, COVERS_DIR)
     srv.link = SpotifyLink(srv.stars)
     srv.link.start()
+    srv.playlists = Playlists(STARS_DIR, srv.link)
     global LINK
     LINK = srv.link
     srv.page = PAGE

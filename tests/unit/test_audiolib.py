@@ -473,6 +473,24 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(r.status, 404)
         self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
 
+    def test_spotify_playlists(self):
+        p, asked, uri = self.srv.player, [], "spotify:playlist:" + "a1" * 11
+        with tempfile.TemporaryDirectory() as d:
+            pl = self.srv.playlists = A.Playlists(d)
+            pl.lookup = lambda u: ("daylist", "")
+            p.spotify = A.Spotify()
+            p.spotify.start = lambda u, s: asked.append((u, s))
+            p.spotify.status = lambda: {"context_uri": uri, "context": "sunny morning"}
+            self.assertEqual(self.req("POST", "/api/play", {"spotify": uri})[0].status, 404)
+            self.assertEqual(self.req("POST", "/api/playlists", {"add": "nonsense"})[0].status, 409)
+            self.assertEqual(self.req("POST", "/api/playlists", {})[0].status, 400)
+            self.assertEqual(self.req("POST", "/api/playlists", {"add": "playing"})[0].status, 200)
+            self.assertEqual(json.loads(self.req("GET", "/api/playlists")[1])[0]["id"], uri)
+            self.assertEqual(self.req("POST", "/api/play", {"spotify": uri, "shuffle": True})[0].status, 200)
+            self.assertEqual(asked, [(uri, True)])
+            self.assertEqual(self.req("POST", "/api/playlists", {"remove": uri})[0].status, 200)
+            self.assertEqual(json.loads(self.req("GET", "/api/playlists")[1]), [])
+
     def test_bad_json(self):
         c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=5)
         c.request("POST", "/api/play", "{")
@@ -805,6 +823,102 @@ class RadioTest(unittest.TestCase):
         self.assertFalse(any(x["pending"] for x in got.values()))
         self.assertEqual(len(asked), sum(1 for x in A.RADIOS if x[7]))      # each once
 
+
+
+class PlaylistsTest(unittest.TestCase):
+    P, Q = "spotify:playlist:" + "a1" * 11, "spotify:album:" + "b2" * 11
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = d.name
+
+    def lists(self):
+        pl = A.Playlists(self.dir)
+
+        def lookup(uri):
+            if uri not in self.known:
+                raise A.SpotifyError("unknown")
+            return self.known[uri], "http://art"
+        pl.lookup = lookup
+        return pl
+    known = {P: "daylist", Q: "An album"}
+
+    def test_links(self):
+        i = "a1" * 11
+        for x in ("https://open.spotify.com/playlist/" + i, " open.spotify.com/playlist/%s?si=abc&pt=1 " % i,
+                  "https://open.spotify.com/intl-fr/playlist/" + i, self.P):
+            self.assertEqual(A.spotify_uri(x), self.P)
+        for x in ("", None, 5, "https://open.spotify.com/track/" + i, "https://evil.example/playlist/" + i,
+                  self.P + "x", "--help", "https://open.spotify.com/playlist/short"):
+            with self.assertRaises(A.SpotifyError):
+                A.spotify_uri(x)
+
+    def test_kept_in_order_once_and_removed(self):
+        pl = self.lists()
+        self.assertTrue(pl.add(self.P)[1])
+        self.assertTrue(pl.add(self.Q)[1])
+        self.assertFalse(pl.add(self.P)[1])
+        self.assertEqual([i["name"] for i in self.lists().listing()], ["daylist", "An album"])
+        self.assertTrue(pl.remove(self.P))
+        self.assertFalse(pl.remove(self.P))
+        self.assertEqual([i["id"] for i in self.lists().listing()], [self.Q])
+
+    def test_an_unknown_one_only_with_the_player_s_name(self):
+        pl, x = self.lists(), "spotify:playlist:" + "c3" * 11
+        with self.assertRaises(A.SpotifyError):
+            pl.add(x)
+        self.assertEqual(pl.add(x, "Mine")[0]["name"], "Mine")
+
+    def test_names_are_asked_again_after_a_while(self):
+        pl = self.lists()
+        pl.add(self.P)
+        pl.add(self.Q)
+        for i in pl.items:
+            i["at"] -= 90000
+        self.known = {self.P: "new name"}       # the album is gone: its name stays
+        pl.listing()
+        end = time.monotonic() + 3
+        while pl.busy and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual([i["name"] for i in pl.listing()], ["new name", "An album"])
+        self.assertFalse(pl.busy)
+
+    def spotify(self, exists=True):
+        """A Spotify whose player answers like Soloist."""
+        sp, said = A.Spotify(), []
+        sp.connected, sp.auth = True, {"logged_in": True, "is_active": True}
+
+        def ctl(*a):
+            said.append(" ".join(a))
+            if a[0] == "play" and exists:
+                sp.event("x " + json.dumps({"type": "playback_state", "status": "playing",
+                                            "context": {"uri": a[1]}, "options": {"shuffle": False}}))
+        sp._ctl = ctl
+        return sp, said
+
+    def test_start_in_order_and_shuffled(self):
+        sp, said = self.spotify()
+        sp.start(self.P)
+        self.assertEqual(said, ["play " + self.P])
+        said.clear()
+        sp.start(self.P, shuffle=True)
+        self.assertEqual(said, ["play " + self.P, "shuffle on"])
+        said.clear()
+        sp.event('x {"type": "options_changed", "options": {"shuffle": true}}')
+        sp.start(self.P)
+        self.assertEqual(said, ["shuffle off", "play " + self.P])
+
+    def test_a_list_that_does_not_start_is_an_error(self):
+        sp, said = self.spotify(exists=False)
+        sp.pb = {"status": "playing", "item": {"uri": "spotify:track:x"}, "context": {"uri": self.Q}}
+        with self.assertRaises(A.SpotifyError):
+            sp.start(self.P, shuffle=True, wait=0.3)
+        self.assertEqual(said, ["play " + self.P, "deactivate"])
+        self.assertNotIn("title", sp.status())      # not "playing" for ever
+        sp.connected = False
+        with self.assertRaises(A.SpotifyError):
+            sp.start(self.P)
 
 
 class SpotifyVerdictTest(unittest.TestCase):
