@@ -101,7 +101,7 @@ class RouteTest(unittest.TestCase):
         self.f.st.update(active=False, status="paused"); self.go(1, 2); self.r.next(); self.r.step(); self.assertEqual(self.r.state()["playing"]["id"], "s1"); self.assertEqual(self.ids(), [("s2", "found")])
 
     def test_song_spotify_doesnt_take(self):
-        self.f.bad.add(U % 1); self.go(1, 2); self.end(); self.assertEqual(self.ids()[0], ("s1", "missing")); self.end(); self.turn(); self.assertEqual(self.r.state()["playing"]["id"], "s2")
+        self.f.bad.add(U % 1); self.go(1, 2); self.end(); self.r.look(); self.assertEqual(self.ids()[0], ("s1", "found")); self.end(); self.turn(); self.assertEqual((self.r.state()["playing"]["id"], "other" in self.f.st["title"]), ("s1", True))
 
     def test_paused_hands_nothing_over(self):
         self.go(1); self.f.st.update(status="paused"); self.end(); self.assertEqual(self.f.q, [])
@@ -175,7 +175,8 @@ class PackTest(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             f = d + "/x/memory.json"; p = self.pack(file=f); a = self.play(p, "m1", 3); p.save(); q = self.pack(5, f); b = self.play(q, "m1", 4); self.assertEqual(len({packs.title(x) for x in a + b}), 7); self.assertIn("m1", q.lately())
-            open(f, "w").write("{broken"); self.assertTrue(self.pack(file=f).draw("m1", True))
+            with open(f, "w") as x: x.write("{broken")
+            self.assertTrue(self.pack(file=f).draw("m1", True))
 
     def test_sift(self):
         x = lambda n, a="A", u="u": {"name": n, "uri": u + n, "artists": [{"id": a}], "album": {"images": []}}

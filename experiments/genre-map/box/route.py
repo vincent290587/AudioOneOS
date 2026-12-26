@@ -17,6 +17,17 @@ MEMORY = os.path.expanduser("~/genre-map/memory.json")    # what was heard; stay
 log = logging.getLogger("route")
 
 
+_said = {}
+
+
+def say(text, *a):
+    """A warning, the same one once a minute at most: the log is in memory."""
+    now = time.monotonic()
+    if now - _said.get(text, -99) > 60:
+        _said[text] = now
+        log.warning(text, *a)
+
+
 def load_audiolib(path="/usr/bin/audiolib"):
     sys.dont_write_bytecode = True
     loader = importlib.machinery.SourceFileLoader("audiolib_installed", path)
@@ -26,8 +37,8 @@ def load_audiolib(path="/usr/bin/audiolib"):
 
 
 def who(artists):
-    """The first artist, as build.py writes a town's key."""
-    return re.sub(r"[\W_]+", "", (artists or "").split(",")[0].lower())
+    """The first artist's key, as build.py writes it for the towns."""
+    return songs.key((artists or "").split(",")[0])
 
 
 def plain(s):
@@ -45,14 +56,20 @@ class Client:
         return self.spotify.status()
 
     def ctl(self, *a):
-        r = subprocess.run([CTL, *a], capture_output=True, text=True, timeout=10)
+        try:
+            r = subprocess.run([CTL, *a], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            say("%s: %s", a[0], e)
+            return None
         if r.returncode:
-            log.warning("%s: %s", " ".join(a), r.stderr.strip())
+            say("%s: %s", a[0], r.stderr.strip())
         return r.stdout if r.returncode == 0 else None
 
     def queued(self):
-        """The titles waiting in Spotify's queue, as "Title - Artist"."""
-        return re.findall(r"^\s*\d+\.\s*\[queue\]\s*(.+?)\s*$", self.ctl("queue", "20") or "", re.M)
+        """The titles waiting in Spotify's queue, as "Title - Artist"; None
+        if its client doesn't answer."""
+        out = self.ctl("queue", "20")
+        return None if out is None else re.findall(r"^\s*\d+\.\s*\[queue\]\s*(.+?)\s*$", out, re.M)
 
     def find(self, song, artist):
         return self.link.match({"title": song["t"], "artist": artist})[0]
@@ -83,13 +100,17 @@ class Route:
     def __init__(self, client, pick, file=None):
         self.c, self.pick, self.lock, self.file, self.saved = client, pick, threading.RLock(), file, 0
         self.songs, self.dropped, self.rev, self.note, self.wanted = [], [], 0, "", []
-        self.playing, self.held, self.told = None, 0.0, None
+        self.playing, self.told, self.done = None, None, (None, None)
+        self.begun, self.later, self.fails, self.seen = [], 0.0, 0, None
         self.wake = threading.Event()
         if file and os.path.exists(file):
-            with open(file) as f:
-                d = json.load(f)
-            self.songs, self.dropped = d["songs"], d["dropped"]
-            self.done = tuple(d["done"])
+            try:
+                with open(file) as f:
+                    d = json.load(f)
+                self.songs = [{k: s[k] for k in ("id", "a", "t", "uri", "img", "state")} for s in d["songs"] if s["id"] in pick.towns]
+                self.dropped, self.done = list(d["dropped"]), tuple(d["done"])
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                log.warning("%s can't be read (%s): an empty route", file, e)
             self.rev = int(time.time())     # so that open pages look again
 
     def save(self):
@@ -97,31 +118,36 @@ class Route:
         with self.lock:
             if not self.file or self.saved == self.rev:
                 return
-            d = {"songs": self.songs, "dropped": self.dropped, "done": getattr(self, "done", (None, None))}
+            d = {"songs": self.songs, "dropped": self.dropped, "done": self.done}
+            songs.write(self.file, json.dumps(d))
             self.saved = self.rev
-            with open(self.file + ".new", "w") as f:
-                json.dump(d, f)
-            os.replace(self.file + ".new", self.file)
 
     # -- what the page asks --
 
-    def replace(self, songs):
+    def replace(self, wish, rev=None):
+        """The route as the page wants it. rev: what the page had seen; a
+        song that began since isn't wanted again."""
         now = self.c.now()
         with self.lock:
             handed = next((s for s in self.songs if s["state"] == "handed"), None)
-            new = []
-            for s in songs[:200]:
+            new, begun = [], {i for i, r in self.begun if rev is not None and r > rev}
+            for s in wish[:200]:
                 i = str(s.get("id"))
-                if i not in self.pick.towns or any(x["id"] == i for x in new) or handed and handed["id"] == i:
+                if i in begun or i not in self.pick.towns or any(x["id"] == i for x in new) or handed and handed["id"] == i:
                     continue
                 new.append(next((x for x in self.songs if x["id"] == i), None) or
                            {"id": i, "a": self.pick.towns[i]["a"], "t": "", "uri": "", "img": "", "state": "new"})
             if handed and now.get("uri") and self.same(now, handed):
                 self.done = (now["uri"], handed["id"])     # it has just begun: let it play
-            elif handed and any(x.get("id") == handed["id"] for x in songs):
+            elif handed and any(x.get("id") == handed["id"] for x in wish):
                 new.insert(0, handed)
             elif handed:                # too late to take it back: skip it when it comes
                 self.dropped.append(handed)
+            back = next((d for d in self.dropped if any(x["id"] == d["id"] for x in new)), None)
+            if back and not any(x["state"] == "handed" for x in new):
+                # wanted again while still in Spotify's queue: not a second time
+                self.dropped.remove(back)
+                new = [back] + [x for x in new if x["id"] != back["id"]]
             self.songs, self.note = new, ""
             self.rev += 1
         self.wake.set()
@@ -142,7 +168,7 @@ class Route:
                     return self.c.ctl("play") is not None and self.c.ctl("next") is not None
                 if self.c.ctl("play", s["uri"]) is None:
                     return False
-                s["state"], self.held = "handed", time.monotonic()
+                s["state"], s["over"] = "handed", st.get("uri")
                 self.rev += 1
                 return True
             if s and s["state"] != "handed" and not self.hand(s):
@@ -160,22 +186,35 @@ class Route:
                 return None
         return None
 
+    @staticmethod
+    def among(s, queue):
+        """Is the song in Spotify's queue?"""
+        t, a = plain(s["t"])[:12], plain(s["a"])[:12]
+        return any(t and t in plain(x) or a and a in plain(x) for x in queue)
+
     def hand(self, s):
         """Give Spotify a song and see that it took it: it answers "ok" to
-        anything."""
-        n = len(self.c.queued())
-        self.c.ctl("add-to-queue", s["uri"])
+        anything. If its client doesn't answer, try again later."""
+        if time.monotonic() < self.later:
+            return False
+        before = self.c.queued()
+        if before is None or self.c.ctl("add-to-queue", s["uri"]) is None:
+            self.later = time.monotonic() + 5
+            return False
+        q = before
         for _ in range(10):
-            q = self.c.queued()
-            if len(q) > n or any(plain(s["t"])[:12] in plain(x) or plain(s["a"])[:12] in plain(x) for x in q):
-                s["state"], self.held = "handed", time.monotonic()
+            q = self.c.queued() or []
+            if len(q) > len(before) or self.among(s, q) and not self.among(s, before):
+                s["state"], s["over"] = "handed", (self.playing or {}).get("uri")
                 self.rev += 1
                 log.info("handed over: %s - %s", s["a"], s["t"])
                 return True
             time.sleep(.3)
-        s["state"] = "missing"
-        self.rev += 1
         log.warning("not taken: %s - %s (queue: %s)", s["a"], s["t"], q)
+        self.pick.lost(s["id"], s)
+        s.update(state="new", t="", uri="", img="")     # another by the same artist
+        self.rev += 1
+        self.wake.set()
         return False
 
     def same(self, st, s):
@@ -193,20 +232,33 @@ class Route:
             i = s["id"] if s else self.wanted.pop() if self.wanted else None
         if not i:
             return False
+        p, town = None, self.pick.towns[i]
         try:
-            for _ in range(4):          # the first may not be there: another
+            for _ in range(6):          # the first may not be there: another
                 p = self.pick.draw(i, True)
                 if not p or p.get("uri") or not s:
                     break
-                p["uri"] = self.c.find(p, self.pick.towns[i]["a"]) or ""
+                p["uri"] = self.c.find(p, town["a"]) or ""
                 if p["uri"]:
                     break
                 self.pick.lost(i, p)
                 p = None
-        except Exception as e:      # the network, or Spotify: try again later
-            log.warning("search for %s: %s", self.pick.towns[i]["a"], e)
-            self.note = "Spotify's search doesn't answer" if s else ""
-            time.sleep(5)
+            self.fails = 0
+        except Exception as e:
+            if re.search(r"HTTP 40[04]\b", str(e)):     # it's this question it doesn't like
+                say("search for %s: %s", town["a"], e)
+                if p:
+                    self.pick.lost(i, p)
+                else:                                   # no list of the artist's songs
+                    self.pick.of(town["k"])["more"] = []
+                return True
+            # the network, or Spotify: again later, less and less often
+            say("search: %s (%s)", e, town["a"])
+            self.fails = min(self.fails + 1, 5)
+            ended = re.search(r"not linked|expired or revoked", str(e))
+            if s:
+                self.note = "The box's link to Spotify has ended: renew it on the status page" if ended else "Spotify's search doesn't answer"
+            time.sleep(2.5 * 2 ** self.fails)
             return True
         if s:
             with self.lock:
@@ -240,13 +292,27 @@ class Route:
                 self.rev += 1
             gone = next((d for d in self.dropped if self.same(st, d)), None) if uri else None
             i = next((i for i, s in enumerate(self.songs) if s["state"] == "handed" and self.same(st, s)), None) if uri else None
+            waiting = next((n for n, s in enumerate(self.songs) if s["state"] == "handed"), None)
+            if uri and i is None and (waiting is not None and self.songs[waiting].get("over") != uri or self.dropped and self.seen != uri):
+                # another song: is what we gave still to come? Spotify may play
+                # it under another name, or its queue was emptied
+                q = self.c.queued()
+                if q is not None:
+                    self.dropped = [d for d in self.dropped if d is gone or self.among(d, q)]
+                    if waiting is not None:
+                        if self.among(self.songs[waiting], q):
+                            self.songs[waiting]["over"] = uri
+                        else:
+                            i = waiting
+                    self.seen = uri
             if i is not None:           # ours has begun: it and those before it are behind us
                 self.playing = {**st, "id": self.songs[i]["id"]}
                 self.done = (uri, self.songs[i]["id"])
                 self.pick.heard(self.pick.towns[self.songs[i]["id"]]["k"], self.songs[i]["t"])
-                self.songs = self.songs[i + 1:]
                 self.rev += 1
-            elif uri and getattr(self, "done", (None,))[0] == uri:
+                self.begun = self.begun[-20:] + [(self.songs[i]["id"], self.rev)]
+                self.songs = self.songs[i + 1:]
+            elif uri and self.done[0] == uri:
                 self.playing = {**st, "id": self.done[1]}
             if st.get("status") != "playing" or not st.get("active"):
                 return
@@ -273,13 +339,16 @@ class Route:
     def run(self):
         threading.Thread(target=self.finder, daemon=True).start()
         while True:
-            try:
-                self.step()
-                self.save()
-                self.pick.save()
-            except Exception:
-                log.exception("step")
+            self.once()
             time.sleep(1)
+
+    def once(self):
+        """A failure of one doesn't keep the others from running."""
+        for f in (self.step, self.save, self.pick.save):
+            try:
+                f()
+            except Exception as e:
+                say(f.__name__ + ": %r", e)
 
     def finder(self):
         while True:
@@ -338,7 +407,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 200000)) or b"{}")
             r = self.server.route
             if self.path == "/api/route" and isinstance(body.get("songs"), list):
-                r.replace([s for s in body["songs"] if isinstance(s, dict)])
+                rev = body.get("rev")
+                r.replace([s for s in body["songs"] if isinstance(s, dict)], rev if isinstance(rev, int) else None)
             elif self.path == "/api/next":
                 r.next()
             elif self.path == "/api/pause":

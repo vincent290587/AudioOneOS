@@ -4,19 +4,33 @@ Songs come like cards from a shuffled pack: at random, none twice until all
 were heard. A gold town draws from the songs the listener likes, and now and
 then (NEW) one by the same artist they haven't liked yet. A discovery opens
 with the song on the map, then draws from the artist's others on Spotify."""
-import json, logging, os, random, re, threading, time
+import json, logging, os, random, re, threading, time, unicodedata
 
 NEW = 0.25          # chance of a song not liked yet, once a liked one was heard
 RECENT = 3 * 86400  # an artist heard this lately gives way to others (s)
 KEEP = 15           # songs kept per artist
-ODD = re.compile(r"\b(remix|mix|live|demo|instrumental|karaoke|session|interlude|intro|edit|version|reprise|rehearsal|commentary|acoustic|remaster(ed)?|mono|stereo|sped up|slowed)\b", re.I)
+_ODD = r"remix|mix|live|demo|instrumental|karaoke|session|interlude|intro|edit|version|reprise|rehearsal|commentary|acoustic|remaster(?:ed)?|mono|stereo|sped up|slowed"
+ODD = re.compile(r"\b(?:%s)\b" % _ODD, re.I)
+EDITION = re.compile(r"\b(?:%s|feat|ft|featuring|with|from|single|album|deluxe|explicit|bonus|original|(?:19|20)\d\d)\b" % _ODD, re.I)
 log = logging.getLogger("route")
 
 
+def key(name):
+    """An artist, however written: "Nick Cave & The Bad Seeds". The same rule
+    is in page.html (plain)."""
+    s = unicodedata.normalize("NFKD", (name or "").lower().replace("&", " and "))
+    s = re.sub(r"[\W_]+", " ", "".join(c for c in s if not unicodedata.combining(c))).strip()
+    s = s[4:] if s.startswith("the ") else s
+    return s.replace(" ", "") or (name or "").strip().lower()
+
+
 def title(t):
-    """The song, whatever the edition: "Out - 2026 Remaster" is "Out"."""
-    t = re.sub(r"\s+-\s+.*$|\s*[\(\[].*?[\)\]]", "", t or "") or t or ""
-    return re.sub(r"[\W_]+", "", t.lower()) or t.lower()
+    """The song, whatever the edition: "Out - 2026 Remaster" is "Out", but
+    "Part Two" isn't "Part One"."""
+    t = t or ""
+    s = re.sub(r"\s+-\s+(.*)$", lambda m: "" if EDITION.search(m[1]) else m[0], t)
+    s = re.sub(r"\s*[\(\[](.*?)[\)\]]", lambda m: "" if EDITION.search(m[1]) else m[0], s) or t
+    return re.sub(r"[\W_]+", "", s.lower()) or t.lower()
 
 
 class Songs:
@@ -29,70 +43,81 @@ class Songs:
         if file and os.path.exists(file):
             try:
                 with open(file) as f:
-                    self.mem = json.load(f)
-            except ValueError:
+                    self.mem = {k: {**self.blank(), **m} for k, m in json.load(f).items()}
+            except (OSError, ValueError, AttributeError, TypeError):
                 log.warning("%s can't be read: starting anew", file)
 
+    @staticmethod
+    def blank():
+        """heard, gone (not on Spotify): titles. next: town -> its drawn song.
+        more: other songs, None until looked for. at: when last heard."""
+        return {"heard": [], "gone": [], "next": {}, "more": None, "at": 0}
+
     def of(self, k):
-        return self.mem.setdefault(k, {"heard": [], "next": {}, "more": None, "at": 0})
+        return self.mem.setdefault(k, self.blank())
 
     def pack(self, i, m):
-        """(liked, others) of this town that weren't heard yet."""
-        t = self.towns[i]; heard = set(m["heard"]); seen, liked, others = set(heard), [], []
-        for s in t.get("liked") or []:
-            if title(s["t"]) not in seen:
-                seen.add(title(s["t"])); liked.append(s)
+        """(liked, others): what is left for this town. Without the songs
+        drawn for the artist's other towns, if they have any."""
+        t = self.towns[i]
+        used = set(m["heard"]) | set(m["gone"]) | {title(s["t"]) for x, s in m["next"].items() if x != i}
         own = {title(s["t"]) for s in t.get("liked") or []}
-        for s in ([t] if not t.get("own") else []) + (m["more"] or []):
-            if title(s["t"]) not in seen | own:
-                seen.add(title(s["t"])); others.append({x: s.get(x, "") for x in ("t", "uri", "img")})
-        return liked, others
+        liked, others = {}, {}
+        for s in t.get("liked") or []:
+            liked.setdefault(title(s["t"]), s)
+        for s in ([] if t.get("own") else [t]) + (m["more"] or []):
+            if title(s["t"]) not in own:
+                others.setdefault(title(s["t"]), s)
+        left = lambda d: [{x: s.get(x, "") for x in ("t", "uri", "img")} for n, s in d.items() if n not in used]
+        return left(liked), left(others)
 
     def draw(self, i, ask):
         """The town's next song, the same until it was heard. ask: may look
-        on Spotify; without, None if that would be needed."""
+        on Spotify; without, None if that would be needed. Also None if
+        Spotify has nothing by the artist."""
+        t = self.towns[i]
         with self.lock:
-            t, m = self.towns[i], self.of(self.towns[i]["k"])
+            m = self.of(t["k"])
             if m["next"].get(i):
                 return m["next"][i]
             liked, others = self.pack(i, m)
-            first = not m["heard"]
-            if t.get("liked"):
-                new = not liked or (not first and self.rng.random() < NEW)
-                s = None if new else self.rng.choice(liked)
-            else:
-                new, s = not first, others[0] if first and others else None
-        if s is None:
-            if m["more"] is None:
-                if not ask:
-                    return None
-                more = self.c.songs_of(t)
-                with self.lock:
-                    m["more"] = more; self.changed = True
+            opening = not t.get("liked") and others and title(others[0]["t"]) == title(t["t"])
+            if opening:                                 # a discovery: the map's song first
+                return self.keep(i, m, others[0])
+            if liked and (not m["heard"] or self.rng.random() >= NEW):
+                return self.keep(i, m, self.rng.choice(liked))
+            if m["more"] is None and not ask:
+                return None
+        if m["more"] is None:
+            more = self.c.songs_of(t)                   # slow: not under the lock
             with self.lock:
-                liked, others = self.pack(i, m)
-                s = self.rng.choice(others) if others else self.rng.choice(liked) if liked else None
-                if s is None and m["heard"]:    # the pack is through: shuffle again, but for the last one
-                    m["heard"] = m["heard"][-1:]; liked, others = self.pack(i, m)
-                    l = liked or others; s = self.rng.choice(l) if l else self.again(t)
+                m["more"], self.changed = more, True
         with self.lock:
-            if s:
-                m["next"][i] = dict(s); self.changed = True
-                return m["next"][i]
-        return None
+            liked, others = self.pack(i, m)
+            if not liked and not others and m["heard"]:
+                # the pack is through: shuffle, but the last third rests
+                m["heard"] = m["heard"][-max(1, len(m["heard"]) // 3):]
+                liked, others = self.pack(i, m)
+                if not liked and not others:            # an artist with a song or two
+                    m["heard"] = []
+                    liked, others = self.pack(i, m)
+                if liked and self.rng.random() >= NEW:
+                    others = []
+            l = others or liked
+            return self.keep(i, m, self.rng.choice(l)) if l else None
 
-    @staticmethod
-    def again(t):
-        """An artist with a single song."""
-        s = (t.get("liked") or [t])[0]
-        return {x: s.get(x, "") for x in ("t", "uri", "img")}
+    def keep(self, i, m, s):
+        m["next"][i], self.changed = s, True
+        return s
 
     def lost(self, i, s):
-        """Not on Spotify: as good as heard, so that another one comes."""
+        """Not on Spotify, or not taken: never again."""
         with self.lock:
-            m = self.of(self.towns[i]["k"]); m["next"].pop(i, None); self.changed = True
-            if title(s["t"]) not in m["heard"]:
-                m["heard"].append(title(s["t"]))
+            m = self.of(self.towns[i]["k"])
+            m["next"].pop(i, None)
+            self.changed = True
+            if title(s["t"]) not in m["gone"]:
+                m["gone"].append(title(s["t"]))
 
     def heard(self, k, name):
         """Some song began, from the map or not."""
@@ -115,11 +140,23 @@ class Songs:
         with self.lock:
             if not self.file or not self.changed:
                 return
-            self.changed = False; d = json.dumps(self.mem, ensure_ascii=False)
-        os.makedirs(os.path.dirname(self.file), exist_ok=True)
-        with open(self.file + ".new", "w") as f:
-            f.write(d)
-        os.replace(self.file + ".new", self.file)
+            d = json.dumps(self.mem, ensure_ascii=False)
+            self.changed = False
+        try:
+            write(self.file, d)
+        except OSError:
+            self.changed = True
+            raise
+
+
+def write(file, text):
+    """Whole or not at all, also when the power goes."""
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    with open(file + ".new", "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(file + ".new", file)
 
 
 def sift(tracks, artist):
