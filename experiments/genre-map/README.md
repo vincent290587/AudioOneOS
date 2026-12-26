@@ -5,7 +5,7 @@ adds a song and a line drawn across it becomes the queue. It runs from a
 local file on a PC and isn't part of the image.
 
     python3 pool.py              songs and tags per genre, from ListenBrainz (pool.json)
-    python3 layout.py 60         places the genres so that those sharing artists touch
+    python3 layout.py 60 --anew  places the genres so that those sharing artists touch
     python3 choose.py --covers   nine clean songs per genre and band, and their covers
     python3 build.py             index.html, with the box's last songs
 
@@ -15,6 +15,7 @@ To add the artists of your own liked songs (gold towns):
     python3 mine.py look, like, place     then build.py
 
 `layout.json` is the map as it is known: running `layout.py` again moves the
-genres. Genre names and song ids are
+genres. To add one, give it a free cell there (x, y, next number, colour), then
+`pool.py GENRE`, `choose.py --keep --covers`. Genre names and song ids are
 sent out, and for `mine.py` the names of your artists, without an account. To show the last
 songs, write `places.json` ({"title": "genre"}).

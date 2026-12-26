@@ -4,8 +4,8 @@ LB = "https://api.listenbrainz.org/1"
 BANDS = [("known", 0, 15), ("between", 15, 45), ("deep", 45, 90)]  # 0 is the most listened to
 TAGS = ["classical","soundtrack","ambient","downtempo","folk","chanson","bossa nova","jazz","trip hop","dub","reggae","blues","soul","funk",
  "afrobeat","disco","hip hop","classic rock","progressive rock","punk","metal","pop","synth-pop","city pop","house","electro","techno","drum and bass",
- "alternative rock","indie rock","indie pop","indie folk","indietronica","dream pop","shoegaze","post-rock","math rock","art rock","britpop","madchester",
- "grunge","noise rock","stoner rock","emo","post-punk","new wave","gothic rock","industrial"]
+ "alternative rock","indie rock","indie pop","indie folk","indietronica","dream pop","shoegaze","post-rock","art rock","britpop","madchester",
+ "grunge","noise rock","stoner rock","emo","post-punk","new wave","gothic rock","industrial","psychedelic rock","garage rock"]
 def get(url, body=None, tries=6):
     for i in range(tries):
         try:

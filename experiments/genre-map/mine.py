@@ -59,7 +59,7 @@ def learn():
     base = Counter(); [base.update({x: n for x, n in c.items()}) for c in co.values()]; tot = sum(base.values())
     say = {k: {x: (n / seen[k]) * min(3, (n / sum(c.values())) / (base[x] / tot)) for x, n in c.items() if n / seen[k] > .08} for k, c in co.items() if seen[k] >= 4}
     return say, {n: t for n, t in art.values()}
-ALIAS = {"electronica": {"downtempo": .4, "indietronica": .4}, "electronic": {"indietronica": .25, "downtempo": .2}, "indie": {"indie rock": .6, "indie pop": .3}, "alternative": {"alternative rock": .8}, "rock": {"alternative rock": .15}, "hip-hop": {"hip hop": 1}, "synthpop": {"synth-pop": 1}, "rnb": {"soul": .7}, "r&b": {"soul": .7}, "contemporary r&b": {"soul": .7}, "chanson française": {"chanson": 1}, "psychedelic rock": {"indie rock": .3, "progressive rock": .2, "shoegaze": .2}, "electropop": {"synth-pop": .6, "indietronica": .4}}
+ALIAS = {"electronica": {"downtempo": .4, "indietronica": .4}, "electronic": {"indietronica": .25, "downtempo": .2}, "indie": {"indie rock": .6, "indie pop": .3}, "alternative": {"alternative rock": .8}, "rock": {"alternative rock": .15}, "hip-hop": {"hip hop": 1}, "synthpop": {"synth-pop": 1}, "rnb": {"soul": .7}, "r&b": {"soul": .7}, "contemporary r&b": {"soul": .7}, "chanson française": {"chanson": 1}, "neo-psychedelia": {"psychedelic rock": 1.3}, "psychedelic": {"psychedelic rock": .8}, "psychedelic pop": {"psychedelic rock": .7}, "garage rock revival": {"garage rock": 1.2}, "math rock": {"indie rock": .5, "post-rock": .4}, "electropop": {"synth-pop": .6, "indietronica": .4}}
 def scores(tags, say):
     s = Counter(); m = max(tags.values(), default=1)
     for t, n in tags.items():
@@ -99,7 +99,7 @@ def place():
     out, lost = [], []
     for a, songs in by.items():
         tags = Counter(known.get(norm(a), {})); tags.update((T.get(a) or {}).get("tags") or {}); s = scores(tags, say); top = s.most_common(3); how = "tags"
-        if not top or top[0][1] < .3: top = [(g, v) for g, v in K.get((T.get(a) or {}).get("mbid"), {}).items()]; how = "kin"
+        if not top or top[0][1] < .3: top = [(g, v) for g, v in K.get((T.get(a) or {}).get("mbid"), {}).items() if g in TAGS]; how = "kin"
         if not top or top[0][1] < (.3 if how == "tags" else .2): lost.append(a); continue
         x = songs[0]; out.append({"a": a, "how": how, "n": len(songs), "g": top[0][0], "sure": round(top[0][1], 2), "alt": [t for t, v in top[1:] if v > .5 * top[0][1]], "t": x["t"], "al": x["al"], "y": x["y"], "uri": x["uri"], "img": x["img"]})
     json.dump({"placed": out, "lost": lost}, open("mine.json", "w"), ensure_ascii=False, indent=0)

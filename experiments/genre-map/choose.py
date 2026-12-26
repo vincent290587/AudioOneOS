@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Step 3: nine clean songs per genre and band. songs.json, then covers/."""
+"""Step 3: nine clean songs per genre and band. songs.json, then covers/.
+
+    python3 choose.py --covers           all anew
+    python3 choose.py --keep --covers    keeps songs.json: fills the genres it
+                                         lacks, moves the songs of dropped ones"""
 import json, os, re, sys
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -25,9 +29,19 @@ for p in P:
     if not p["c"] or not p["aid"] or p["a"] == "Various Artists" or (p["g"], p["id"]) in seen: continue
     seen.add((p["g"], p["id"])); f = fit(p)
     if f: C[p["g"], p["b"]].append((f - (2.5 if ODD.search(p["t"]) else 0), p))
-out, uses = [], Counter(); names = {}
+out, uses = [], Counter(); names = {}; todo = TAGS
+if "--keep" in sys.argv:
+    out = json.load(open("songs.json")); have = {x["g"] for x in out}; todo = [g for g in TAGS if g not in have]
+    pool = {(p["aid"], p["t"]): p for p in P}
+    for x in list(out):
+        if x["g"] not in G:     # to the genre that fits it next best
+            t = pool[x["aid"], x["t"]]["tags"]; v = Counter()
+            for k, l in t.items():
+                if k in G: v[k] = sum({"recording": 3, "release_group": 2, "artist": 1}[a] * n for a, i, n in l)
+            old = x["g"]; x["g"] = v.most_common(1)[0][0] if v else "indie rock"; print(old, "->", x["g"], ":", x["a"])
+    for x in out: names[x["aid"], x["t"].lower()] = 1
 for b in ("known", "between", "deep"):
-    for g in sorted(TAGS, key=lambda g: len(C[g, b])):
+    for g in sorted(todo, key=lambda g: len(C[g, b])):
         mine = {x["aid"] for x in out if x["g"] == g}; n = 0
         for again in (False, True):     # an artist once per genre, if there are enough
             for f, p in sorted(C[g, b], key=lambda z: -z[0]):
@@ -36,7 +50,7 @@ for b in ("known", "between", "deep"):
                 if key in names or uses[p["aid"]] > 3 or (p["aid"] in mine and not again): continue
                 names[key] = 1; mine.add(p["aid"]); uses[p["aid"]] += 1; n += 1; out.append({**{k: p[k] for k in ("g", "b", "t", "a", "aid", "al", "y", "c", "r")}, "fit": round(f, 2)})
 print(len(P), "in the pool,", sum(map(len, C.values())), "clean,", len(out), "chosen"); n = Counter((x["g"], x["b"]) for x in out); print("short:", [(g, b[0], n[g, b[0]]) for g in TAGS for b in BANDS if n[g, b[0]] < 7])
-for g in ("jazz", "blues", "alternative rock", "shoegaze", "dream pop", "post-rock", "grunge", "techno"): print(g, "|", "; ".join(f"{x['a']} – {x['t']}" for x in out if x["g"] == g and x["b"] != "deep")[:620])
+for g in todo[:8]: print(g, "|", "; ".join(f"{x['a']} – {x['t']}" for x in out if x["g"] == g and x["b"] != "deep")[:620])
 json.dump(out, open("songs.json", "w"), ensure_ascii=False, indent=0)
 if "--covers" in sys.argv:
     def cover(s):

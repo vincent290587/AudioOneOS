@@ -63,15 +63,16 @@ const KIN = /*KIN*/{}, SONGS = /*SONGS*/[], RECENT = /*RECENT*/[], MINE = /*MINE
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 /* The places come from layout.py: genres that share artists touch. */
-const LAYOUT = /*LAYOUT*/{"alt":[],"g":{}}, CELL = 200, XS = Object.values(LAYOUT.g).map(p => p[0]), X0 = Math.min(...XS), W = (Math.max(...XS) - X0) * CELL + 290, H = 1240;
+const LAYOUT = /*LAYOUT*/{"alt":[],"g":{}}, CELL = 200, XS = Object.values(LAYOUT.g).map(p => p[0]), X0 = .5, LEFT = (Math.min(...XS) - X0) * CELL, W = (Math.max(...XS) - X0) * CELL + 290, H = 1240;
 const NAMES = { "progressive rock": "Progressive rock", "drum and bass": "Drum & bass", "alternative rock": "Alternative rock" };
 // grey, lilac, straw, apricot, olive, rose, sea green: as on a political wall map
 const LANDS = [[205, 206, 204], [214, 203, 222], [240, 229, 176], [240, 206, 170], [196, 201, 164], [232, 199, 206], [190, 212, 206]];
-const LIST = Object.keys(LAYOUT.g), G = LIST.map((id, i) => {
-  const [cx, cy] = LAYOUT.g[id], a = i * 2.4, k = id === "alternative rock" ? 1.16 : 1, alt = LAYOUT.alt.includes(id);
-  return { id, name: NAMES[id] || id[0].toUpperCase() + id.slice(1), x: 145 + (cx - X0) * CELL + Math.cos(a) * 16, y: 150 + cy * CELL * 1.08 + Math.sin(a) * 16, r: 122 * k, alt, songs: { known: [], between: [], deep: [] } };
+// each genre keeps its place, number and colour when others come or go
+const LIST = Object.keys(LAYOUT.g), G = LIST.map(id => {
+  const [cx, cy, i, tint] = LAYOUT.g[id], a = i * 2.4, k = id === "alternative rock" ? 1.16 : 1, alt = LAYOUT.alt.includes(id);
+  return { id, i, tint, name: NAMES[id] || id[0].toUpperCase() + id.slice(1), x: 145 + (cx - X0) * CELL + Math.cos(a) * 16, y: 150 + cy * CELL * 1.08 + Math.sin(a) * 16, r: 122 * k, alt, songs: { known: [], between: [], deep: [] } };
 });
-G.forEach((g, i) => { const near = G.filter(q => q !== g && q.tint !== undefined && Math.hypot(q.x - g.x, q.y - g.y) < 300), used = near.map(q => q.tint), n = [0, 1, 2, 3, 4, 5, 6].map(t => [used.filter(u => u === t).length * 10 + G.filter(q => q.tint === t).length + (t * 3 + i) % 7 / 10, t]); g.tint = n.sort((a, b) => a[0] - b[0])[0][1]; g.css = `rgb(${LANDS[g.tint].map(v => Math.round(v * .72))})`; });
+G.forEach(g => { g.css = `rgb(${LANDS[g.tint].map(v => Math.round(v * .72))})`; });
 const by = Object.fromEntries(G.map(g => [g.id, g]));
 const RADIO = [["fipjazz", "FIP Jazz", "jazz"], ["fipgroove", "FIP Groove", "funk"], ["fipworld", "FIP Monde", "afrobeat"], ["fipreggae", "FIP Reggae", "reggae"], ["fipelectro", "FIP Electro", "electro"], ["fipmetal", "FIP Metal", "metal"], ["fippop", "FIP Pop", "pop"], ["fiphiphop", "FIP Hip-Hop", "hip hop"], ["fiprock", "FIP Rock", "alternative rock"], ["rprock", "RP Rock", "classic rock"], ["rpmellow", "RP Mellow", "downtempo"], ["francemusique", "France Musique", "classical"]]
   .map(([id, name, g]) => ({ id, name, g: by[g], radio: true, x: by[g].x + by[g].r * .62, y: by[g].y - by[g].r * .5 }));
@@ -90,14 +91,14 @@ function where(x, y) { // the genre at a point, and how far inland it is (< 0: s
 // pull a spot towards its genre's name until it is on that genre's land
 function settle(o) { const { x, y } = o, g = o.g; for (let k = 1; k > .1; k -= .06) { o.x = g.x + (x - g.x) * k; o.y = g.y + (y - g.y) * k; const p = where(o.x, o.y); if (p.g === g && p.land > .05 && p.border > 16) break; } return o; }
 SONGS.forEach(s => { if (by[s.g]) by[s.g].songs[s.b].push(s); s.g = by[s.g]; s.img = `covers/${s.c}.jpg`; });
-G.forEach((g, gi) => { for (const b in g.songs) g.songs[b].forEach((s, i) => { // a loose spiral around the name
+G.forEach(g => { const gi = g.i; for (const b in g.songs) g.songs[b].forEach((s, i) => { // a loose spiral around the name
   const a = i * 2.39996 + gi, r = g.r * (.36 + .56 * Math.sqrt((i + .5) / 9)); s.x = g.x + Math.cos(a) * r * 1.06; s.y = g.y + Math.sin(a) * r * .86; settle(s); if (Math.abs(s.y - g.y) < 27) s.y = g.y + (s.y < g.y ? -30 : 30); }); });
 settleRadios();
 // the listener's own artists: those already on the map are marked, the others get towns of their own
 const plain = s => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), owned = new Map(MINE.map(m => [plain(m.a), m]));
 SONGS.forEach(s => { if (owned.has(plain(s.a))) s.mine = true; });
 const settled = new Set(SONGS.map(s => plain(s.a)));
-G.forEach((g, gi) => { const l = MINE.filter(m => m.g === g.id && !settled.has(plain(m.a))).sort((a, b) => b.n - a.n || b.sure - a.sure), all = Object.values(g.songs).flat(); g.mine = [];
+G.forEach(g => { const gi = g.i, l = MINE.filter(m => m.g === g.id && !settled.has(plain(m.a))).sort((a, b) => b.n - a.n || b.sure - a.sure), all = Object.values(g.songs).flat(); g.mine = [];
   for (const m of l) { let best = null; // the roomiest of some tries, nearer the middle for those liked most
     for (let k = 0; k < 26; k++) { const a = hash(gi * 97 + k, g.mine.length) * 6.283, d = g.r * (.3 + .78 * Math.sqrt(hash(k + 311, g.mine.length + gi * 53))), o = settle({ g, x: g.x + Math.cos(a) * d * 1.05, y: g.y + Math.sin(a) * d * .95 }); if (Math.abs(o.y - g.y) < 22 && Math.abs(o.x - g.x) < 70) continue;
       let room = 1e9; for (const q of g.mine) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); for (const q of all) room = Math.min(room, 1.2 * Math.hypot(q.x - o.x, q.y - o.y)); if (!best || room > best[0]) best = [room, o]; }
@@ -106,7 +107,7 @@ const recent = RECENT.slice(0, 6).map((r, i) => { const g = by[r.g], a = i * 2.1
 
 /* --------------------------------------------------------- state -- */
 let band = "between", queue = [], now = recent[0], played = new Set(), hover = null, rivers = [], undo = null, busy = false;
-let cam = { x: W / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
+let cam = { x: (LEFT + W) / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
 const images = {};
 const pic = src => { let i = images[src]; if (!i) { i = images[src] = new Image(); i.onload = () => needs = true; i.src = src; } return i.complete && i.naturalWidth ? i : null; };
 const fresh = g => { const l = g.songs[band].filter(s => !played.has(s) && !queue.includes(s) && s !== now); return l; };
@@ -163,16 +164,16 @@ function drawGround() {
   gl.viewport(0, 0, gv.width, gv.height); gl.uniform2f(ground.cam, cam.x, cam.y); gl.uniform2f(ground.mid, gv.width / 2, gv.height - (VH - 92) / 2 * gdpr); gl.uniform1f(ground.scale, scale() * gdpr); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 // rivers run from the hills down to the nearest coast
-const RIVERS = G.map((g, i) => { if (i % 2) return null; let x = g.x + 34 * Math.cos(i), y = g.y + 40 * Math.sin(i * 1.7), vx = 0, vy = 0; const l = [[x, y]];
+const RIVERS = G.map(g => { const i = g.i; if (i % 2) return null; let x = g.x + 34 * Math.cos(i), y = g.y + 40 * Math.sin(i * 1.7), vx = 0, vy = 0; const l = [[x, y]];
   for (let k = 0; k < 90; k++) { const f = (a, b) => where(a, b).land, h = 7, dx = f(x + h, y) - f(x - h, y), dy = f(x, y + h) - f(x, y - h), m = Math.hypot(dx, dy) || 1; vx = vx * .72 - dx / m * .28 + (noise(x / 13, y / 13) - .5) * .34; vy = vy * .72 - dy / m * .28 + (noise(x / 13 + 50, y / 13) - .5) * .34; const n = Math.hypot(vx, vy) || 1; x += vx / n * 4; y += vy / n * 4; l.push([x, y]); if (f(x, y) < 0) return l; } return null; }).filter(Boolean);
 // the open waters, named where they are widest
-const WATERS = (() => { const c = []; for (let y = 150; y < H - 50; y += 22) for (let x = 150; x < W - 150; x += 22) { let m = 9; for (const [a, b] of [[0, 0], [95, 0], [-95, 0], [50, 0], [-50, 0], [0, 26], [0, -26]]) m = Math.min(m, -where(x + a, y + b).land); if (m > .03) c.push([m, x, y]); }
+const WATERS = (() => { const c = []; for (let y = 150; y < H - 50; y += 22) for (let x = LEFT + 150; x < W - 150; x += 22) { let m = 9; for (const [a, b] of [[0, 0], [95, 0], [-95, 0], [50, 0], [-50, 0], [0, 26], [0, -26]]) m = Math.min(m, -where(x + a, y + b).land); if (m > .03) c.push([m, x, y]); }
   const out = []; for (const [, x, y] of c.sort((a, b) => b[0] - a[0])) if (out.every(o => Math.hypot(o.x - x, o.y - y) > 330)) { out.push({ x, y }); if (out.length === 6) break; }
   ["OCEAN OF NOISE", "SILENT SEA", "SEA OF ECHOES", "BAY OF REVERB", "GULF OF STATIC", "FEEDBACK STRAIT"].forEach((n, i) => { if (out[i]) out[i].name = n; }); return out; })();
 
 /* ------------------------------------------------------------ drawing -- */
 const cv = $("map"), c = cv.getContext("2d"); let VW, VH, dpr, gdpr = 1;
-const base = () => Math.min(VW / W, (VH - 92) / H) * 1.02, scale = () => base() * cam.z;
+const base = () => Math.min(VW / (W - LEFT), (VH - 92) / H) * 1.02, scale = () => base() * cam.z;
 const sx = x => (x - cam.x) * scale() + VW / 2, sy = y => (y - cam.y) * scale() + (VH - 92) / 2;
 const wx = x => (x - VW / 2) / scale() + cam.x, wy = y => (y - (VH - 92) / 2) / scale() + cam.y;
 const size = () => clamp(32 * Math.pow(cam.z, .85) * Math.sqrt(base() / .72) * .86, 20, 96);
@@ -254,7 +255,7 @@ function tick(T) {
   requestAnimationFrame(tick);
 }
 function resize() { dpr = Math.min(2, devicePixelRatio || 1); VW = innerWidth; VH = innerHeight; cv.width = VW * dpr; cv.height = VH * dpr; gdpr = Math.min(dpr, 1.5); gv.width = VW * gdpr; gv.height = VH * gdpr; shown = ""; needs = true; }
-const bound = o => { o.z = clamp(o.z, 1, 8); const hx = Math.min(W / 2, VW / 2 / (base() * o.z)), hy = Math.min(H / 2, (VH - 92) / 2 / (base() * o.z)); o.x = clamp(o.x, hx, W - hx); o.y = clamp(o.y, hy, H - hy); return o; };
+const bound = o => { o.z = clamp(o.z, 1, 8); const hx = Math.min((W - LEFT) / 2, VW / 2 / (base() * o.z)), hy = Math.min(H / 2, (VH - 92) / 2 / (base() * o.z)); o.x = clamp(o.x, LEFT + hx, W - hx); o.y = clamp(o.y, hy, H - hy); return o; };
 function zoomAt(k, px = VW / 2, py = (VH - 92) / 2) { const o = want || { ...cam }, ax = wx(px), ay = wy(py), z = clamp(o.z * k, 1, 8), q = base() * z; want = bound({ z, x: ax - (px - VW / 2) / q, y: ay - (py - (VH - 92) / 2) / q }); }
 
 /* ------------------------------------------------------------ playing -- */

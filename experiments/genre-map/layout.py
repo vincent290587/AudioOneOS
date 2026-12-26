@@ -2,6 +2,8 @@
 """Step 2: places the genres on a honeycomb so that those sharing artists
 touch (simulated annealing on swaps). layout.json"""
 import json, math, random, sys
+if len(sys.argv) != 3 or sys.argv[2] != "--anew":
+    sys.exit("This moves every genre. layout.json was completed by hand (place, number, colour): python3 layout.py 60 --anew")
 from multiprocessing import Pool
 S = json.load(open("similar.json")); T = sorted(S); N = len(T); COL, ROW = 11, 6
 ALT = {"alternative rock","indie rock","indie pop","indie folk","indietronica","dream pop","shoegaze","post-rock","math rock","britpop","madchester","grunge","noise rock","stoner rock","emo","post-punk","gothic rock"}
