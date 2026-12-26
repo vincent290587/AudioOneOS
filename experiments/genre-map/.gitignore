@@ -1,7 +1,8 @@
-# downloaded or built; places.json and index.html hold listening history
+# downloaded or built; places.json, liked.json and index.html hold listening history
 covers/
 pool.json
 index.html
 places.json
+liked.json
 choose.log
 __pycache__/
