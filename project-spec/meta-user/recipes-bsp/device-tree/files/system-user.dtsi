@@ -8,12 +8,6 @@
     #size-cells = <1>;
     ranges;
     
-    /* 16 MB reserved for tests on the DMA */
-    dma_src_reserved: buffer@30000000 {
-        no-map;
-        reg = <0x30000000 0x01000000>;
-    };
-    
     /* The kernel's last messages, kept over a restart (not a power cut);
        the caretaker saves them at the next boot. U-Boot loads nothing here. */
     ramoops@2ff00000 {
@@ -25,7 +19,8 @@
         ecc-size = <16>;
     };
 
-    /* New CMA reservation (e.g., 128MB at 0x31000000) */
+    /* 128 MB for DMA buffers (the sound cards take 6.4 MB). Not lost: the
+       kernel lends it to programs and files, and it lies in high memory */
     linux,cma {
       compatible = "shared-dma-pool";
       reusable;   /* Essential for CMA: allows kernel to use it when idle */
@@ -33,12 +28,6 @@
       alignment = <0x00001000>;
       alloc-ranges = <0x31000000 0x08000000>;
       linux,cma-default; /* Makes this the default pool for the system */
-    };
-    
-    /* LCD screen memory reservation */
-    display_reserved: buffer@3fc00000 {
-        no-map;
-        reg = <0x3fc00000 0x400000>;
     };
  
   }; 
