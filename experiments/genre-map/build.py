@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """index.html from page.html, songs.json and the box's last songs."""
-import json, os, re, urllib.request as u
+import json, os, re, sys, urllib.request as u
 BOX = "http://192.168.1.33"
 # where the recent songs lie, by hand: {"title": "genre"}. Listening history,
 # so places.json stays out of git
@@ -27,7 +27,9 @@ mine = json.load(open("mine.json"))["placed"] if os.path.exists("mine.json") els
 h = h.replace("MINE = /*MINE*/[]", "MINE = " + js([{"id": mid(m["a"]), **{k: m[k] for k in ("a", "n", "g", "sure", "t", "uri", "img")}} for m in mine]))
 h = h.replace('/*LAYOUT*/{"alt":[],"g":{}}', js(L)).replace("/*KIN*/{}", js(kin))
 open("index.html", "w").write(h); # the towns for the box: which songs each can play (towns.json, out of git)
-key = lambda s: re.sub(r"[\W_]+", "", s.split(",")[0].lower())
+sys.path.insert(0, "box"); sys.dont_write_bytecode = True
+from songs import key as artist
+key = lambda s: artist(s.split(",")[0])
 liked = {}
 for x in json.load(open("liked.json")) if os.path.exists("liked.json") else []:
     liked.setdefault(key(x["a"][0]), []).append({"t": x["t"], "uri": x["uri"], "img": x["img"]})

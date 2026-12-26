@@ -97,7 +97,8 @@ G.forEach(g => { const gi = g.i; for (const b in g.songs) g.songs[b].forEach((s,
   const a = i * 2.39996 + gi, r = g.r * (.36 + .56 * Math.sqrt((i + .5) / 9)); s.x = g.x + Math.cos(a) * r * 1.06; s.y = g.y + Math.sin(a) * r * .86; settle(s); if (Math.abs(s.y - g.y) < 27) s.y = g.y + (s.y < g.y ? -30 : 30); }); });
 settleRadios();
 // the listener's own artists: those already on the map are marked, the others get towns of their own
-const plain = s => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), owned = new Map(MINE.map(m => [plain(m.a), m]));
+// however a name is written; the same rule as key() in box/songs.py
+const plain = s => { const t = s.toLowerCase().replaceAll("&", " and ").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^the (?=.)/, "").replaceAll(" ", ""); return t || s.trim().toLowerCase(); }, owned = new Map(MINE.map(m => [plain(m.a), m]));
 SONGS.forEach(s => { if (owned.has(plain(s.a))) s.mine = true; });
 const settled = new Set(SONGS.map(s => plain(s.a)));
 G.forEach(g => { const gi = g.i, l = MINE.filter(m => m.g === g.id && !settled.has(plain(m.a))).sort((a, b) => b.n - a.n || b.sure - a.sure), all = Object.values(g.songs).flat(); g.mine = [];
@@ -261,16 +262,16 @@ const bound = o => { o.z = clamp(o.z, 1, 8); const hx = Math.min((W - LEFT) / 2,
 function zoomAt(k, px = VW / 2, py = (VH - 92) / 2) { const o = want || { ...cam }, ax = wx(px), ay = wy(py), z = clamp(o.z * k, 1, 8), q = base() * z; want = bound({ z, x: ax - (px - VW / 2) / q, y: ay - (py - (VH - 92) / 2) / q }); }
 
 /* ------------------------------------------- the box: only when it serves the page -- */
-const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0, seen = -1, heard = {}, offline = 0;
+const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0, seen = -1, begun = new Set(), heard = {}, offline = 0;
 SONGS.forEach(s => ALL.set(s.id, s)); G.forEach(g => g.mine.forEach(m => ALL.set(m.id, m)));
 // a town is an artist: `pick` is the song the box drew for it, `lately` that the artist was heard in the last days
 const what = s => s.pick || s;
 async function box(path, body) {
   const mine = body ? ++sent : sent;
-  try { const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}); if (!r.ok) throw Error(r.status); const st = await r.json(); if (offline > 2) toast("The box answers again"); offline = 0; if (mine === sent) take(st); }
-  catch (e) { if (++offline === 3) toast("The box doesn't answer"); }
+  try { const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) } : { signal: AbortSignal.timeout(5000) }); if (!r.ok) throw Error(r.status); const st = await r.json(); if (offline > 2) toast("The box answers again"); offline = 0; if (mine === sent) take(st); }
+  catch (e) { if (body) seen = -1; if (++offline === 3) toast("The box doesn't answer"); }
 }
-const push = () => LIVE && box("/api/route", { songs: queue.map(s => ({ id: s.id })) });
+const push = () => LIVE && box("/api/route", { rev: seen, songs: queue.map(s => ({ id: s.id })) });
 function spot(p) { // the town of what plays: itself, its artist's, or where we last were
   const a = plain(p.artist || ""), t = plain(p.title || ""), first = plain((p.artist || "").split(",")[0]);
   const l = [...ALL.values()].filter(s => plain(s.a) === a || plain(s.a) === first), s = ALL.get(p.id) || l.find(s => plain(s.t) === t) || l[0];
@@ -279,7 +280,7 @@ function spot(p) { // the town of what plays: itself, its artist's, or where we 
 function take(st) {
   if (st.page && take.page && st.page !== take.page && !route) return location.reload(); take.page = st.page || take.page;
   const p = st.playing || {}; let fresh2 = false;
-  if (p.title && p.uri !== heard.uri) { const o = spot(p); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
+  if (p.title && p.uri !== heard.uri) { const o = spot(p); if (o.town) begun.add(o.town); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
   if (p.title && (p.status !== heard.status || p.active !== heard.active)) fresh2 = true; heard = p;
   if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length) toast(`Not on Spotify: ${lost.map(s => s.a).join(", ")}`); fresh2 = true; }
   if (st.note && st.note !== take.note) toast(st.note); take.note = st.note; if (fresh2) { chooseRivers(); bar(); }
@@ -297,10 +298,11 @@ function bar() {
 }
 let toastT = 0;
 function toast(s, can) { $("toast").children[0].textContent = s; $("toast").children[1].hidden = !can; $("toast").classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.remove("on"), 5000); }
-function change(f, say) { const old = [now, [...queue], new Set(played)]; f(); undo = () => { if (LIVE) [queue, played] = old.slice(1); else [now, queue, played] = old; glide = 1; chooseRivers(); bar(); push(); }; chooseRivers(); bar(); toast(say, true); push(); }
+function change(f, say) { const old = [now, [...queue], new Set(played)]; begun = new Set(); f(); undo = () => { if (LIVE) queue = old[1].filter(s => !begun.has(s)); // not what has played since
+    else [now, queue, played] = old; glide = 1; chooseRivers(); bar(); push(); }; chooseRivers(); bar(); toast(say, true); return push(); }
 function add(s, last) { if (queue.includes(s) || s === now) return toast("Already on your route"); change(() => last ? queue.push(s) : queue.unshift(s), `${last && queue.length ? "At the end of the route" : "Next"}: ${LIVE && !s.pick ? s.a : `${what(s).t}, ${s.a}`}`); }
 function go(o) { from = { ...marker() }; now = o; glide = 0; }
-function next() { if (LIVE) { if (!queue.length && rivers[0]) add(rivers[0].s); return setTimeout(() => box("/api/next", {}), queue[0] && queue[0].uri ? 150 : 1200); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
+function next() { if (LIVE) { if (!queue.length && rivers[0]) add(rivers[0].s); return box("/api/next", {}); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
 function surprise(g) { const l = fresh(g); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l)); }
 // Songs along a line: one for every 52 units in a country (a straight way through
 // the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20).

@@ -101,7 +101,7 @@ class Route:
         self.c, self.pick, self.lock, self.file, self.saved = client, pick, threading.RLock(), file, 0
         self.songs, self.dropped, self.rev, self.note, self.wanted = [], [], 0, "", []
         self.playing, self.told, self.done = None, None, (None, None)
-        self.begun, self.later, self.fails, self.seen = [], 0.0, 0, None
+        self.eager, self.begun, self.later, self.fails, self.seen = False, [], 0.0, 0, None
         self.wake = threading.Event()
         if file and os.path.exists(file):
             try:
@@ -149,6 +149,7 @@ class Route:
                 self.dropped.remove(back)
                 new = [back] + [x for x in new if x["id"] != back["id"]]
             self.songs, self.note = new, ""
+            self.eager = self.eager and bool(new)
             self.rev += 1
         self.wake.set()
 
@@ -159,8 +160,9 @@ class Route:
         with self.lock:
             s = self.ready()
             if not s and any(x["state"] == "new" for x in self.songs):
-                self.note = "Still looking for the next song on Spotify"
+                self.eager = True       # go on as soon as it is found
                 return False
+            self.eager = False
             if not going:
                 if not s:
                     return self.c.ctl("play") is not None
@@ -344,11 +346,16 @@ class Route:
 
     def once(self):
         """A failure of one doesn't keep the others from running."""
-        for f in (self.step, self.save, self.pick.save):
+        for f in (self.step, self.jump, self.save, self.pick.save):
             try:
                 f()
             except Exception as e:
                 say(f.__name__ + ": %r", e)
+
+    def jump(self):
+        """Next was asked for before the song was found."""
+        if self.eager and (self.ready() or not self.songs):
+            self.next()
 
     def finder(self):
         while True:
