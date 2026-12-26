@@ -12,7 +12,9 @@ import json, math, os, re, sys, time, unicodedata, urllib.error, urllib.parse, u
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from collect_lib import get, LB, TAGS, UA
-def norm(s): return re.sub(r"[^\w]+", " ", unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower().strip() or s.lower()).strip()
+def norm(s):
+    s = re.sub("[\u2010-\u2015]", "-", s.replace("&", " and "))
+    return re.sub(r"[^\w]+", " ", unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower().strip() or s.lower()).strip()
 MB = "https://musicbrainz.org/ws/2/artist?"
 def look():
     """Many artists per question, one question at a time: MusicBrainz is a
