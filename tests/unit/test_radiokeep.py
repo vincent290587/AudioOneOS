@@ -117,12 +117,40 @@ class SongsTest(unittest.TestCase):
     def test_fip_corrects_itself(self):
         now = int(time.time())
         s = K.Songs(["fip", 7])
-        s.fip(self.fip(("One", now - 100, now + 50), ("Two", now + 48, now + 200)))
-        s.fip(self.fip(("One", now - 88, now + 52), ("Two", now + 60, now + 210)))
-        self.assertEqual(len(s.list), 2)
+        s.fip(self.fip(("One", now - 160, now - 10), ("Two", now - 12, now + 140)))
+        s.fip(self.fip(("One", now - 148, now - 8), ("Two", now - 2, now + 150), ("Three", now + 148, now + 300)))
+        self.assertEqual(len(s.list), 3)
         a, b, extra = s.span(s.find("one", "a"))
-        self.assertEqual((a, b), (now - 88 + 3 - 5, now + 60 + 3 + 5))   # to the true start of the next
-        self.assertIsNone(s.find("Two", "A"))                           # not on yet
+        self.assertEqual((a, b), (now - 148 + 3 - 5, now - 2 + 3 + 5))   # to the true start of the next
+        self.assertIsNone(s.find("Three", "A"))                          # not on yet
+
+    def test_a_song_broken_off_for_the_next(self):
+        """2026-12-27, 19:58 on FIP: 15 s of a song, its end still announced
+        for minutes later, and at 20:00 a show with no songs at all."""
+        now = int(time.time())
+        s = K.Songs(["fip", 7])
+        s.fip(self.fip(("One", now - 300, now - 80), ("Cut", now - 80, now + 400), ("Next", now - 65, now + 100), ("Never", now + 100, now + 300)))
+        a, b, extra = s.span(s.find("Cut", "A"))
+        self.assertEqual(b - a - 2 * extra, 15)
+        s.fip({"steps": {"x": {"embedType": "expression", "title": "Show", "start": now, "end": now + 3600}}})
+        self.assertEqual([x["title"] for x in s.list], ["One", "Cut", "Next"])
+        self.assertEqual(s.span(s.find("Next", "A"))[1], now + 100 + 3 + 5)
+
+    def test_what_was_broken_off_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            on = {"id": "x", "name": "X", "url": "http://127.0.0.1:9/", "codec": "AAC", "rate": 48000, "meta": None}
+            st = K.Station(on, K.Shelf(d))
+            self.addCleanup(st.over.set)
+            st.songs, now = K.Songs(["fip", 7]), int(time.time())
+            st.songs.fip(self.fip(("Cut", now - 80, now + 400), ("Next", now - 65, now + 100)))
+            st.tape.since = lambda: now - 600
+            self.assertEqual([x["title"] for x in st.listing()], ["Next"])
+            st._work({"song": st.songs.find("Cut", "A"), "from": now - 82})
+            end = time.time() + 5
+            while not st.shelf.troubles and time.time() < end:
+                time.sleep(0.02)
+            self.assertEqual([x["why"] for x in st.shelf.troubles], ["the station broke it off"])
+            self.assertEqual(st.jobs, [])
 
     def test_paradise_counts_down(self):
         t = time.time()

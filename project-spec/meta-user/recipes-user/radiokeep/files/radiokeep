@@ -38,6 +38,7 @@ MOST_BYTES = 200 << 20          # per station, whatever its bit rate
 SHORT_KB = 200 << 10            # less memory available than this: give it all back
 ENOUGH_KB = 330 << 10           # and start again only from here
 SETTLE = 10                     # s a station plays before we connect: its start is left alone
+SHORTEST = 30                   # s: a song the station broke off sooner is none
 GRACE = 60                      # s after the station stopped until it's forgotten
 FULL = 10 * 10 ** 9             # bytes of kept songs
 FREE = 2 * 10 ** 9              # bytes that stay free on /data
@@ -257,7 +258,12 @@ class Songs:
             self.paradise(json.loads(fetch(f"https://api.radioparadise.com/api/now_playing?chan={n}")), t)
 
     def fip(self, d):
-        for s in d.get("steps", {}).values():
+        steps, now = d.get("steps", {}).values(), time.time()
+        # before a show the plan is withdrawn: what hadn't begun won't
+        told = {s.get("title") for s in steps}
+        with self.lock:
+            self.list = [x for x in self.list if x["title"] in told or x["start"] <= now]
+        for s in steps:
             if s.get("embedType") == "song" and s.get("title") and s.get("start") and s.get("end"):
                 self.put({"title": s["title"], "artist": s.get("authors") or s.get("performers") or "",
                           "album": s.get("titreAlbum") or "", "year": s.get("anneeEditionMusique") or "",
@@ -300,9 +306,10 @@ class Songs:
         late, extra = TIMING[self.meta[0]]
         end = s["end"]
         with self.lock:
-            after = next((x for x in self.list if x["start"] > s["start"]), None)
-        # an end is corrected minutes later, the next song's start at once
-        if after and 0 < after["start"] - end < 15:
+            after = next((x for x in self.list if s["start"] < x["start"] <= time.time()), None)
+        # an end is corrected minutes later, the next song's start at once; and
+        # a song broken off for the next one keeps its planned end for good
+        if after and after["start"] - end < 15:
             end = after["start"]
         return s["start"] + late - extra, end + late + extra, extra
 
@@ -374,7 +381,7 @@ class Station:
                 songs = list(self.songs.list)
             for s in reversed(songs):
                 a, b, extra = self.songs.span(s)
-                if s["start"] > time.time() + 5 or b - extra <= since + 30:
+                if s["start"] > time.time() + 5 or b - extra <= since + 30 or b - a - 2 * extra < SHORTEST:
                     continue
                 e = {"title": s["title"], "artist": s["artist"], "state": self.shelf.state(self, s)}
                 if a + extra < since - 1 or s.get("joined"):
@@ -400,7 +407,8 @@ class Station:
         if until is None:
             raise Refused("nothing in memory yet")
         a = max(until - 60 * n, since)
-        name = f"{self.st['name']}, {time.strftime('%-d %B %Y, %H:%M', time.localtime(a))}"
+        # no time in the name: the box lives in UTC, the page shows it right
+        name = f"{self.st['name']}, {round((until - a) / 60) or 1} minutes"
         self._work({"song": {"title": name, "artist": self.st["name"], "album": "", "year": "", "art": ""},
                     "from": a, "to": until})
 
@@ -423,6 +431,8 @@ class Station:
                     if time.time() > b + 8 or b - a > LONGEST or self.over.is_set():
                         break
                     self.over.wait(1)
+                if b - a - 2 * extra < SHORTEST:
+                    raise Refused("the station broke it off")
                 if s.get("joined"):
                     missing.append("beginning")
             else:

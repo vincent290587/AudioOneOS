@@ -11,6 +11,8 @@ down a name, Keep stores the sound.
   8 s (Radio Paradise) more at both ends. Measured:
   `experiments/radio-keep/README.md`. The file is written about 15 s after the
   end of the song, once the next one's beginning is certain.
+- A song the station breaks off within 30 s for the next one is not kept; when a
+  show replaces the plan, the last announced end counts.
 - FIP Pop, FIP Hip-Hop and NTS don't say when songs begin: there it keeps the
   last 5, 10 or 15 minutes.
 - Files: `/data/radiokeep`, listed in `index.json`. FLAC is packed anew with

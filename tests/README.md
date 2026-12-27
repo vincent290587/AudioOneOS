@@ -7,6 +7,7 @@
   (about 15 min). Bit-perfect playback, journeys, stress, health; `--help` lists the
   groups. It plays quiet noise and library tracks, and refuses to start while the
   box is in use.
+- `tests/board/keep-soak.py`: the radio with and without Keep, in turn.
 - `tests/board/check.py --soak HOURS`: overnight, before merging to
   `bitperfect`. Failures keep the board's logs and wire captures in
   `tests/board/results/`.
