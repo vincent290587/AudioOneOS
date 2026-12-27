@@ -19,7 +19,7 @@ class World:
     def __init__(self, g):
         self.g, self.t, self.q, self.meta, self.down, self.log = g, 0.0, [], {}, 0.0, []
         self.cur, self.pos, self.on, self.lag, self.n = None, 0.0, True, 0.0, 0
-        self.last = {}
+        self.last, self.quiet = {}, 0.0     # quiet: no searches until then
         self.begin(self.context())
 
     def context(self):
@@ -61,11 +61,17 @@ class World:
         elif a[0] == "play": self.begin(a[1]); self.on = True
         return ""
 
+    def search(self):
+        if self.t < self.quiet: raise AssertionError("searched though told to wait")
+        if self.g.random() < .004: self.quiet = self.t + self.g.choice([60, 3600, 9000]); raise route.Busy("quota")
+
     def find(self, s, artist):
+        self.search()
         if self.g.random() < .05: raise OSError("away")
         return None if zlib.crc32(s["t"].encode()) % 9 == 0 else self.track(s["t"], artist)
 
     def songs_of(self, t):
+        self.search()
         if self.g.random() < .05: raise OSError("away")
         return [{"t": "%s extra %d" % (t["a"], n), "uri": self.track("%s extra %d" % (t["a"], n), t["a"]), "img": ""} for n in range(4)]
 
@@ -74,8 +80,8 @@ def evening(seed, hours=6):
     g = random.Random(seed); w = World(g); T = {}
     for n in range(ARTISTS):
         a = "Artist %c" % (65 + n); like = [{"t": "Liked %d of %s" % (k, a), "uri": w.track("Liked %d of %s" % (k, a), a), "img": ""} for k in range(n % 4)]
-        T["t%d" % n] = {"k": packs.key(a), "a": a, "t": "Map song of " + a, "uri": "", "img": "", "liked": like}
-    route.time = type("Tm", (), {"sleep": staticmethod(lambda s: None), "monotonic": lambda *_: w.t, "time": lambda *_: w.t}); packs.time = route.time
+        T["t%d" % n] = {"k": packs.key(a), "a": a, "t": "Map song of " + a, "uri": w.track("Map song of " + a, a) if n % 3 else "", "img": "", "liked": like}
+    route.time = type("Tm", (), {"strftime": staticmethod(lambda *a: ""), "gmtime": staticmethod(lambda *a: 0), "sleep": staticmethod(lambda s: None), "monotonic": lambda *_: w.t, "time": lambda *_: w.t}); packs.time = route.time
     p = packs.Songs(w, T, rng=random.Random(seed + 1)); r = route.Route(w, p); wrong, removed, plays, ready = [], {}, {}, 0.0
     page = lambda: [{"id": s["id"]} for s in r.state()["route"]]
     count = 0; expect = None; skipped = set()

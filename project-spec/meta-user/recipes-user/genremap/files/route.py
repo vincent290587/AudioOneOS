@@ -7,7 +7,7 @@ It keeps the route and hands Spotify one song at a time, shortly before the
 current one ends: Spotify's client can add to its queue but not take away,
 so everything not handed over yet can still be changed. It uses the
 installed audiolib's code to search Spotify and to follow its client."""
-import importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.request
+import importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import living, songs
 
@@ -50,12 +50,43 @@ def plain(s):
     return re.sub(r"[\W_]+", "", (s or "").lower())
 
 
+class Busy(RuntimeError):
+    """Spotify allows no more searches for now."""
+
+
 class Client:
     """Spotify's client on the box."""
 
     def __init__(self, lib):
         self.spotify, self.link = lib.Spotify(), lib.SpotifyLink(type("Stars", (), {"items": []})())
         self.spotify.start()
+        # Spotify allows an account a number of searches a day and then says
+        # when to come back, hours later: until then don't ask
+        self.quiet, self._api, self.link.api = 0.0, self.link.api, self.api
+
+    def api(self, method, path, *a, **k):
+        if path == "/search" and time.time() < self.quiet:
+            raise Busy("no searches until %s" % time.strftime("%H:%M UTC", time.gmtime(self.quiet)))
+        try:
+            return self._api(method, path, *a, **k)
+        except Exception as e:
+            if path != "/search" or "HTTP 429" not in str(e):
+                raise
+            self.quiet = time.time() + (self.wait() if "QUOTA" in str(e) else 60)
+            log.warning("Spotify: %s; no searches until %s", str(e)[:90], time.strftime("%H:%M UTC", time.gmtime(self.quiet)))
+            raise Busy(str(e))
+
+    def wait(self):
+        """How long, in seconds: it's in the answer's header, which
+        audiolib's code doesn't pass on."""
+        try:
+            urllib.request.urlopen(urllib.request.Request("https://api.spotify.com/v1/search?q=a&type=track&limit=1", headers={"Authorization": "Bearer " + self.link.token()}), timeout=15).close()
+            return 60
+        except urllib.error.HTTPError as e:
+            t = e.headers.get("Retry-After") or ""
+            return min(int(t), 86400) + 30 if t.isdigit() else 3600
+        except Exception:
+            return 3600
 
     def now(self):
         return self.spotify.status()
@@ -88,7 +119,7 @@ class Client:
             l = api("GET", "/tracks/" + uri.rsplit(":", 1)[-1]).get("artists") or []
             who = next((a["id"] for a in l if plain(a["name"]) == plain(town["a"])), l[0]["id"] if l else None)
         got = []
-        for off in (0, 10, 20):
+        for off in (0, 10):
             r = (api("GET", "/search", query={"q": 'artist:"%s"' % town["a"].replace('"', ""), "type": "track", "limit": 10, "offset": off}).get("tracks") or {}).get("items") or []
             got += r
             if not r:
@@ -174,9 +205,10 @@ class Route:
 
     def __init__(self, client, pick, file=None):
         self.c, self.pick, self.lock, self.file, self.saved = client, pick, threading.RLock(), file, 0
-        self.songs, self.dropped, self.rev, self.note, self.wanted = [], [], 0, "", []
+        self.songs, self.dropped, self.rev, self.note = [], [], 0, ""
         self.playing, self.told, self.done = None, None, (None, None)
         self.eager, self.begun, self.later, self.fails, self.seen = False, [], 0.0, 0, None
+        self.stuck = set()      # songs that wait until Spotify allows a search again
         self.training = None
         self.settlers, self.last = None, None   # last: the town that plays, how far, how long
         self.air, self.air_at = None, 0.0       # the station that plays, when to look again
@@ -242,7 +274,7 @@ class Route:
         going = st.get("active") and st.get("status") == "playing"
         with self.lock:
             s = self.ready()
-            if not s and any(x["state"] == "new" for x in self.songs):
+            if not s and any(x["state"] == "new" and x["id"] not in self.stuck for x in self.songs):
                 self.eager = True       # go on as soon as it is found
                 return False
             self.eager = False
@@ -267,7 +299,7 @@ class Route:
         for s in self.songs:
             if s["state"] in ("handed", "found"):
                 return s
-            if s["state"] == "new":
+            if s["state"] == "new" and s["id"] not in self.stuck:
                 return None
         return None
 
@@ -312,9 +344,12 @@ class Route:
     def look(self):
         """Choose one song and find it on Spotify; False if there was
         nothing to do."""
+        if time.time() < getattr(self.c, "quiet", 0):
+            return self.look_known()
         with self.lock:
+            self.stuck = set()
             s = next((x for x in self.songs if x["state"] == "new"), None)
-            i = s["id"] if s else self.wanted.pop() if self.wanted else None
+            i = s["id"] if s else None
         if not i:
             return False
         p, town = None, self.pick.towns[i]
@@ -331,6 +366,8 @@ class Route:
                 self.pick.lost(i, p)
                 p = None
             self.fails = 0
+        except Busy:
+            return True             # with what is known, next time round
         except Exception as e:
             if re.search(r"HTTP 40[04]\b", str(e)):     # it's this question it doesn't like
                 say("search for %s: %s", town["a"], e)
@@ -354,17 +391,32 @@ class Route:
                 self.rev += 1
         return True
 
+    def look_known(self):
+        """While Spotify allows no searches: songs whose address is known.
+        The others wait, and those behind them go first."""
+        with self.lock:
+            for s in self.songs:
+                if s["state"] == "new" and s["id"] not in self.stuck:
+                    p = self.pick.known(s["id"])
+                    if not p:
+                        self.stuck.add(s["id"])
+                        self.rev += 1
+                        continue
+                    s.update({k: p.get(k, "") for k in ("t", "uri", "img")}, state="found", night=p.get("night") or False)
+                    self.note = ""
+                    self.rev += 1
+                    return True
+        return False
+
     def peek(self, i):
-        """What a town would play, for the page's hint."""
+        """What a town would play, for the page's hint. Without a search:
+        there are only so many a day."""
         if i not in self.pick.towns:
             return {}
         with self.lock:
             p = next((s for s in self.songs if s["id"] == i and s["t"]), None) or self.pick.draw(i, False)
             if not p:
-                if i not in self.wanted:
-                    self.wanted = self.wanted[-5:] + [i]
-                self.wake.set()
-                return {"id": i, "later": True}
+                return {"id": i}
         return {"id": i, "t": p["t"], "img": p.get("img", ""), "night": p.get("night") or False, "liked": any(songs.title(x["t"]) == songs.title(p["t"]) for x in self.pick.towns[i].get("liked") or [])}
 
     def step(self):
@@ -399,7 +451,8 @@ class Route:
                 self.rev += 1
                 self.begun = self.begun[-20:] + [(self.songs[i]["id"], self.rev)]
                 self.trail = (self.trail + [self.songs[i]["id"]])[-200:]
-                self.songs = self.songs[i + 1:]
+                # those that wait for a search stay
+                self.songs = [s for s in self.songs[:i] if s["state"] == "new" and s["id"] in self.stuck] + self.songs[i + 1:]
             elif uri and self.done[0] == uri:
                 self.playing = {**st, "id": self.done[1], "night": len(self.done) > 2 and self.done[2]}
             now = self.playing.get("id") if st.get("active") else None
@@ -468,7 +521,8 @@ class Route:
     def state(self):
         with self.lock:
             p = self.air or self.playing or {}
-            return {"world": self.pick.age(), "trips": [e["at"] for e in self.trips.l], "starred": bool(self.box and p.get("title") and self.box.entry(p["title"], p.get("artist"))),
+            n = sum(s["state"] == "new" and s["id"] in self.stuck for s in self.songs)
+            return {"wait": {"until": int(self.c.quiet), "songs": n} if n else None, "world": self.pick.age(), "trips": [e["at"] for e in self.trips.l], "starred": bool(self.box and p.get("title") and self.box.entry(p["title"], p.get("artist"))),
                     "rev": self.rev, "note": self.note,
                     "lately": self.pick.lately(),
                     "route": [{k: s[k] for k in ("id", "state", "t", "img", "night")} for s in self.songs],

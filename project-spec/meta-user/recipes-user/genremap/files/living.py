@@ -52,6 +52,11 @@ class Web:
         r = self.ask(LB + "/metadata/artist/?" + urllib.parse.urlencode({"artist_mbids": ",".join(mbids), "inc": "tag"}))
         return {x.get("artist_mbid"): {t["tag"].lower(): t.get("count") or 0 for t in ((x.get("tag") or {}).get("artist") or []) if t.get("tag")} for x in r or []}
 
+    def text(self, url):
+        r = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; genre-map-experiment/0.3)", "Accept-Language": "nl,en"})
+        with urllib.request.urlopen(r, timeout=30) as f:
+            return f.read(3000000).decode("utf-8", "replace")
+
     def page(self, lang, title):
         """A Wikipedia page's text, or None if there is none."""
         r = self.ask("https://%s.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&format=json&formatversion=2&titles=%s" % (lang, urllib.parse.quote(title)))
@@ -281,18 +286,33 @@ class Training:
 
     def look(self, festival, year):
         """Read the line-up again. Returns (come, gone)."""
-        pages = {t: w for lang, t in lineups.titles(festival, year) for w in [self.web.page(lang, t)] if w}
-        return self.update(festival, year, lineups.lineup(festival, year, pages))
+        own, pages, sure = [], {}, True
+        try:
+            if festival in lineups.SITES:
+                own = lineups.site(festival, year, self.web.text(lineups.SITES[festival][0]))
+        except (OSError, ValueError) as e:
+            log.warning("the site of %s: %s", festival, e)
+            sure = False
+        for lang, t in lineups.titles(festival, year):
+            try:
+                w = self.web.page(lang, t)
+                if w:
+                    pages[t] = w
+            except (OSError, ValueError, KeyError) as e:
+                log.warning("Wikipedia, %s: %s", t, e)
+                sure = False
+        return self.update(festival, year, lineups.lineup(festival, year, pages, own), sure)
 
-    def update(self, festival, year, names):
-        """names: {key: name}, all of the line-up as it is now."""
+    def update(self, festival, year, names, sure=True):
+        """names: {key: name}, all of the line-up as it is now. sure: every
+        source answered, so who is missing may be cancelled."""
         isle, pre = self.isle(festival, year), "f-" + songs.key(festival) + year + "-"
         come, gone = [], []
         with self.lock:
             ours = {t["k"]: (i, t) for i, t in self.d.items() if t["isle"] == isle}
             here = [k for k, (i, t) in ours.items() if not t.get("gone")]
             # a page that lost most of its names is being edited, or read badly
-            whole = len(names) >= len(here) * .7
+            whole = sure and len(names) >= len(here) * .7
             for k, a in names.items():
                 if k in ours:
                     i, t = ours[k]

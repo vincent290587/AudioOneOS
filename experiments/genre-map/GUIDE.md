@@ -116,6 +116,12 @@ doesn't know yet, and the first time takes an hour or more:
     python3 taste.py
     ./send.sh
 
+## Spotify's addresses
+
+After adding a country, a festival or your likes, `python3 uris.py` before
+`build.py` gets the new songs' addresses on Spotify from ListenBrainz. Without it
+the box has to search for them, and Spotify allows only so many searches a day.
+
 ## Something else
 
 - **Newly liked artists** (gold towns): star a song on the box, or read the

@@ -45,6 +45,7 @@ else:
     try:
         run("choose.py", "--keep", "--covers")
         if os.path.exists("mine_tags.json"): run("mine.py", "place")
+        run("uris.py")
         run("build.py")
     except BaseException:
         open("layout.json", "w").write(old); print("layout.json is as it was; songs.json: git checkout songs.json"); raise

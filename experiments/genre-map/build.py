@@ -48,7 +48,18 @@ for x in json.load(open("liked.json")) if os.path.exists("liked.json") else []:
     liked.setdefault(key(x["a"][0]), []).append({"t": x["t"], "uri": x["uri"], "img": x["img"]})
 aid = {"s%d" % i: s["aid"] for i, s in enumerate(json.load(open("songs.json")))}
 mb = json.load(open("mine_tags.json")) if os.path.exists("mine_tags.json") else {}
-towns = {s["id"]: {"k": key(s["a"]), "a": s["a"], "t": s["t"], "uri": "", "img": f"covers/{s['c']}.jpg", "g": s["g"], "mb": aid[s["id"]], "liked": liked.get(key(s["a"]), [])} for s in songs}
+# Spotify's addresses, so that the box needn't search (uris.py)
+URI = {k: "spotify:track:" + v for k, v in (json.load(open("uris.json")) if os.path.exists("uris.json") else {}).items() if v}
+from songs import title
+uri = lambda a, t: URI.get(artist(a) + "/" + title(t), "")
+pool = {}
+for p in json.load(open("pool.json")) if URI else []:
+    if x := uri(p["a"], p["t"]): pool.setdefault(key(p["a"]), {}).setdefault(title(p["t"]), {"t": p["t"], "uri": x, "img": ""})
+def known_song(s):
+    """The map's song, or if it has no address another of the artist that has."""
+    x = uri(s["a"], s["t"]); o = next(iter(pool.get(key(s["a"]), {}).values()), None)
+    return (s["t"], x) if x or not o else (o["t"], o["uri"])
+towns = {s["id"]: {"k": key(s["a"]), "a": s["a"], "t": known_song(s)[0], "uri": known_song(s)[1], "img": f"covers/{s['c']}.jpg", "g": s["g"], "mb": aid[s["id"]], "liked": liked.get(key(s["a"]), [])} for s in songs}
 towns.update({mid(m["a"]): {"k": key(m["a"]), "own": True, "a": m["a"], "t": m["t"], "uri": m["uri"], "img": m["img"], "g": m["g"], "mb": (mb.get(m["a"]) or {}).get("mbid"), "liked": liked[key(m["a"])]} for m in mine})
 # festivals: see festivals.py for how the list is written
 fests, known = [], {}
@@ -72,6 +83,9 @@ for name, y, l, _ in wanted(FEST):
 h = h.replace("/*SONGS*/[]", js([{**s, "f": like(key(s["a"]))} for s in songs])).replace("/*FESTIVALS*/[]", js(fests))
 open(OUT + "index.html", "w").write(h)
 json.dump([{"festival": f["name"], "year": y["y"]} for f in fests for y in f["years"] if y.get("coming")], open(OUT + "coming.json", "w"))
+for t in towns.values():         # others by the artist, and the concert's songs with their addresses
+    if l := [x for x in pool.get(t["k"], {}).values() if x["t"] != t["t"]][:12]: t["more"] = l
+    if t.get("night"): t["uris"] = {n: u for n in t["night"] if (u := uri(t["a"], n))}
 json.dump(towns, open(OUT + "towns.json", "w"), ensure_ascii=False)
 for f in fests:
     for y in f["years"]: print(f["name"], y["y"] + ":", len(y["towns"]), "artists,", sum(t["mine"] for t in y["towns"]), "of yours,", sum(not t["home"] for t in y["towns"]), "new to the map")

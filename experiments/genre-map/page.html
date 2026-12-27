@@ -269,7 +269,7 @@ const shownSongs = g => g.songs[band];
 function cover(o, r, ring) {
   const x = sx(o.x), y = sy(o.y); if (x < -r || y < -r || x > VW + r || y > VH) return;
   c.save(); c.shadowColor = "#35251e66"; c.shadowBlur = 7; c.shadowOffsetY = 2; c.fillStyle = "#fff"; c.fillRect(x - r / 2 - 2, y - r / 2 - 2, r + 4, r + 4); c.restore();
-  const src = what(o).img, i = src && pic(src); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = o.g.css; c.fillRect(x - r / 2, y - r / 2, r, r); text((o.a || "?")[0].toUpperCase(), x, y + 1, `700 ${r * .5}px ${SANS}`, 0, null, "#fffaf0"); }
+  const src = what(o).img || o.img, i = src && pic(src); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = o.g.css; c.fillRect(x - r / 2, y - r / 2, r, r); text((o.a || "?")[0].toUpperCase(), x, y + 1, `700 ${r * .5}px ${SANS}`, 0, null, "#fffaf0"); }
   if (ring) { c.strokeStyle = ring; c.lineWidth = 3; c.strokeRect(x - r / 2 - 3, y - r / 2 - 3, r + 6, r + 6); }
 }
 function curve(a, b, bend) { const mx = (a[0] + b[0]) / 2 + (a[1] - b[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend; c.beginPath(); c.moveTo(...a); c.quadraticCurveTo(mx, my, ...b); return [mx, my]; }
@@ -402,6 +402,7 @@ function take(st) {
     fresh2 = true; }
   if (String(st.trips) !== take.trips) { take.trips = String(st.trips); listTrips(); }
   if (st.starred !== take.starred || fresh2) { take.starred = st.starred; $("star").hidden = !p.title; $("star").textContent = st.starred ? "★" : "☆"; $("star").setAttribute("aria-pressed", !!st.starred); $("star").title = st.starred ? "Take the star away" : "Star this song: its artist's town turns gold"; }
+  const w = st.wait ? st.wait.songs + "/" + st.wait.until : ""; if (w && w !== take.wait) toast(`Spotify allows no more searches until ${new Date(st.wait.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ${st.wait.songs} song${st.wait.songs > 1 ? "s wait" : " waits"} for that, the others play`); take.wait = w;
   if (st.note && st.note !== take.note) toast(st.note); take.note = st.note; if (fresh2) { chooseRivers(); bar(); }
 }
 // the land heard so far, and the towns gone gold
@@ -426,7 +427,7 @@ function named(n) {
   const g = by[n.isle], old = ALL.get(n.id); if (!g || !g.spots) return; g.came = g.came || new Map();
   if (old) { const l = g.songs.known, i = l.indexOf(old); if (n.gone && i >= 0) { l.splice(i, 1); if (hover === old) hover = null; } else if (!n.gone && i < 0) l.push(old); old.gone = n.gone; return; }
   let k = Math.abs(code(n.id)) % g.spots.length, tries = 0; while (g.came.has(k) && tries++ < g.spots.length) k = (k + 1) % g.spots.length; if (g.came.has(k)) return;
-  const s = { ...n, g, x: g.spots[k][0], y: g.spots[k][1], n: 0, mine: false }; g.came.set(k, s); ALL.set(s.id, s); if (s.gone) return; g.songs.known.push(s); if (explore.done) explore.names = (explore.names || new Map()).set(g, ((explore.names || new Map()).get(g) || 0) + 1);
+  const s = { ...n, g, x: g.spots[k][0], y: g.spots[k][1], n: 0, mine: !!n.mine }; g.came.set(k, s); ALL.set(s.id, s); if (s.gone) return; g.songs.known.push(s); if (explore.done) explore.names = (explore.names || new Map()).set(g, ((explore.names || new Map()).get(g) || 0) + 1);
 }
 // Training: a few artists of an island you haven't heard, chosen by the box.
 async function train(g) {

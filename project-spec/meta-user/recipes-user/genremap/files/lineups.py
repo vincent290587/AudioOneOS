@@ -1,6 +1,7 @@
-"""Reads festival line-ups on Wikipedia. Used on the PC by festivals.py, and
-on the box for the festivals to come, whose line-ups grow bit by bit."""
-import re
+"""Reads festival line-ups: on Wikipedia, and for a festival to come first on its
+own site, which has the names months earlier. Used on the PC by festivals.py,
+and on the box, where line-ups grow bit by bit."""
+import html, re
 from songs import key
 PAGES = {"Down The Rabbit Hole": ("nl", "Lijst van optredens op Down The Rabbit Hole", "dtrh"),
          "Lowlands": ("nl", "Lijst van Lowlands-optredens", "low"),
@@ -73,15 +74,30 @@ def programme(w, year):
     return out
 
 
+# the festivals' own programme pages, and what stands before each name there
+SITES = {"Down The Rabbit Hole": ("https://downtherabbithole.nl/programma", r'<a href="[^"]*/programma/[^"/]+"[^>]*?\stitle="([^"]+)"'),
+         "Lowlands": ("https://lowlands.nl/acts/", r'<a href="/acts/[^"/]+/"(?:(?!</a>).)*?class="visually-hidden"[^>]*>([^<]+)<')}
+
+
+def site(festival, year, page):
+    """The names on the festival's own page, or [] if it is about another year:
+    it must mention the year, and none after it."""
+    years = set(re.findall(r"(?<!\d)20[2-9]\d(?!\d)", page or ""))
+    if year not in years or any(int(year) < int(y) <= int(year) + 2 for y in years):
+        return []
+    # "FJAAK HYBRID LIVE" is on Spotify as FJAAK
+    return [re.sub(r"\s+(?:hybrid live|live band|live set|live|dj[- ]set)$", "", html.unescape(x).strip(), flags=re.I) for x in re.findall(SITES[festival][1], page, re.S)]
+
+
 def titles(festival, year):
     """The pages (language, title) that may tell a line-up."""
     lang, page, _ = PAGES[festival]
     return [(lang, page), *([(lang, "Lowlands " + year)] if festival == "Lowlands" else []), *([(lang, festival)] if festival == "Down The Rabbit Hole" else [])]
 
 
-def lineup(festival, year, pages):
-    """{key: name} from the pages {title: text}."""
-    l = []
+def lineup(festival, year, pages, first=()):
+    """{key: name} from the pages {title: text}, after the names of `first`."""
+    l = list(first)
     for t, w in pages.items():
         if t.endswith(" " + year): l += yearly({t: w}).get(year, [])
         elif t == festival: l += programme(w, year)
@@ -90,5 +106,5 @@ def lineup(festival, year, pages):
     for a in filter(None, map(name, l)):
         k = key(a)
         # "Arp Frique" and "Arp Frique & The Perpetual Singers" are one; the first stays
-        if not re.match(r"Rabbit Radio\b", a) and not any(min(len(k), len(x)) > 5 and (k.startswith(x) or x.startswith(k)) for x in out): out[k] = a
+        if k not in out and not re.match(r"Rabbit Radio\b", a) and not any(min(len(k), len(x)) > 5 and (k.startswith(x) or x.startswith(k)) for x in out): out[k] = a
     return out

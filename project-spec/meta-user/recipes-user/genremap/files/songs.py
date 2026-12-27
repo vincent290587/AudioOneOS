@@ -83,7 +83,7 @@ class Songs:
         with self.lock:
             ids = lambda ks: [i for k in ks for i in self.by.get(k, [])]
             return {"heard": ids(k for k, m in self.mem.items() if m["at"]), "starred": ids(self.stars),
-                    "new": [{"id": i, **{x: t[x] for x in ("a", "g", "isle", "t", "img", "why", "at", "gone") if x in t}} for i, t in self.new.items()]}
+                    "new": [{"id": i, "mine": bool(t.get("liked")), **{x: t[x] for x in ("a", "g", "isle", "t", "img", "why", "at", "gone") if x in t}} for i, t in self.new.items()]}
 
     def age(self):
         """Changes when world() does."""
@@ -122,7 +122,7 @@ class Songs:
             return []
         used = set(m["heard"]) | set(m["gone"]) | {title(s["t"]) for x, s in m["next"].items() if x != i}
         known = {title(s["t"]): s for s in (m["more"] or []) + self.liked(t)}
-        return [{"t": n, "uri": known.get(title(n), {}).get("uri", ""), "img": known.get(title(n), {}).get("img", ""), "night": True if t.get("night") else "live"} for n in first if title(n) not in used]
+        return [{"t": n, "uri": known.get(title(n), {}).get("uri") or (t.get("uris") or {}).get(n, ""), "img": known.get(title(n), {}).get("img", ""), "night": True if t.get("night") else "live"} for n in first if title(n) not in used]
 
     def draw(self, i, ask, concert=True):
         """The town's next song, the same until it was heard. ask: may look
@@ -132,6 +132,8 @@ class Songs:
         t = self.towns[i]
         with self.lock:
             m = self.of(t["k"])
+            if m["more"] is None and t.get("more"):     # known from the PC: no search
+                m["more"], self.changed = [dict(x) for x in t["more"]], True
             night, n = self.night(i, m) if concert else [], m["next"].get(i)
             if n and (n.get("night") or not night):     # else drawn before the concert was known
                 return n
@@ -162,6 +164,20 @@ class Songs:
                     others = []
             l = others or liked
             return self.keep(i, m, self.rng.choice(l)) if l else None
+
+    def known(self, i):
+        """A song that needs no search, or None. Like draw, but only among
+        those whose address is known."""
+        with self.lock:
+            p = self.draw(i, False)
+            if p and p.get("uri"):
+                return p
+            m = self.of(self.towns[i]["k"])
+            for l in (self.night(i, m), *self.pack(i, m)):
+                l = [s for s in l if s.get("uri")]
+                if l:
+                    return self.keep(i, m, self.rng.choice(l))
+            return None
 
     def keep(self, i, m, s):
         m["next"][i], self.changed = s, True

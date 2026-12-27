@@ -1,6 +1,6 @@
 """Settlers: who comes, when, where, and who leaves."""
 import json, os, random, tempfile, unittest
-import living, route, songs as packs
+import lineups, living, route, songs as packs
 from test_route import Fake, U
 
 DAY, T0 = 86400, 1.8e9
@@ -108,12 +108,30 @@ class Training(unittest.TestCase):
     def test_your_artists_come_with_what_is_known_of_them(self):
         t = self.make(); t.update("Lowlands", "2027", self.N); x = self.p.towns["f-lowlands2027-foals"]; self.assertEqual((x["liked"][0]["t"], x["mb"], x["isle"]), ("My Number", "id-foals", "f:Lowlands2027")); self.assertTrue(self.p.draw("f-lowlands2027-wetleg", True))
 
+    def test_artists_you_like_are_gold_there(self):
+        t = self.make(); t.update("Lowlands", "2027", self.N); self.assertEqual([x["a"] for x in self.p.world()["new"] if x["mine"]], ["Foals"])
+
     def test_kept_and_given_up_to_a_new_map(self):
         with tempfile.TemporaryDirectory() as d:
             f = d + "/f.json"; self.make(f).update("Lowlands", "2027", self.N); self.make(f); self.assertEqual(len(self.p.world()["new"]), 6); self.make(f, plan=False); self.assertEqual(self.p.world()["new"], [])
 
+    DTRH = '<title>x</title><link href="/favicon_2027/a.png"><a href="https://downtherabbithole.nl/programma/foals" title="Foals" class="g">x</a><a href="https://downtherabbithole.nl/programma/x" title="Barry Can&#039;t Swim" class="g"><h2>x</h2></a><a href="https://downtherabbithole.nl/programma" title="Programma">p</a>'
+    LOW = '<title>Lowlands 2027</title><a href="/acts/bicep/" class="c"><h2 class="h"><span class="visually-hidden" data-v-1>BICEP</span><span class="layer">BICEP</span></h2></a><li><a href="/acts/chase-ll27/" class="c"><img alt=""><h2><span class="visually-hidden">Chase &amp; Status</span></h2></a><a href="/acts/">all</a>'
+
+    def test_the_festivals_own_pages(self):
+        s = lineups.site; self.assertEqual(s("Down The Rabbit Hole", "2027", self.DTRH), ["Foals", "Barry Can't Swim"]); self.assertEqual(s("Lowlands", "2027", self.LOW), ["BICEP", "Chase & Status"]); self.assertEqual(s("Lowlands", "2027", self.LOW.replace("BICEP<", "FJAAK HYBRID LIVE<")), ["FJAAK", "Chase & Status"])
+        for f, p in (("Down The Rabbit Hole", self.DTRH), ("Lowlands", self.LOW)): self.assertEqual(s(f, "2028", p), []); self.assertEqual(s(f, "2026", p), []); self.assertEqual(s(f, "2027", p.replace("2027", "2028")), []); self.assertEqual(s(f, "2027", None), [])
+
+    def test_the_site_first_then_wikipedia(self):
+        t = self.make(); self.web.text = lambda u: self.LOW; self.web.page = lambda lang, title: "== Artiesten ==\n* [[Bicep]]\n* [[Wet Leg]]" if title == "Lowlands 2027" else None; self.assertEqual(sorted(t.look("Lowlands", "2027")[0]), ["BICEP", "Chase & Status", "Wet Leg"])
+
+    def test_a_source_that_doesnt_answer_cancels_nobody(self):
+        t = self.make(); self.web.text = lambda u: self.LOW; self.web.page = lambda *a: "== Artiesten ==\n* [[Wet Leg]]"; t.look("Lowlands", "2027"); away = lambda *a: (_ for _ in ()).throw(OSError("away"))
+        self.web.page = away; [self.assertEqual(t.look("Lowlands", "2027"), ([], [])) for _ in range(4)]; self.web.text = away; [self.assertEqual(t.look("Lowlands", "2027"), ([], [])) for _ in range(4)]
+        self.web.page = lambda *a: "== Artiesten ==\n* [[Wet Leg]]"; self.web.text = lambda u: self.LOW.replace("BICEP</span><span", "Robyn</span><span"); self.assertEqual(t.look("Lowlands", "2027"), (["Robyn"], [])); self.assertEqual(t.look("Lowlands", "2027"), ([], ["BICEP"]))
+
     def test_the_pages_are_read(self):
-        t = self.make(); self.web.page = lambda lang, title: {"Lowlands 2027": "== Artiesten ==\n=== Muziek ===\n{{Kolommen lijst| breedte=8| aantal=3|style=min-width:12em;| inhoud=\n* [[Foals]]\n* [[Chalk (band)|Chalk]]\n* <s>[[Blur]]</s>\n* [[Wet Leg]] (geannuleerd)\n}}\n== Externe link =="}.get(title); self.assertEqual(sorted(t.look("Lowlands", "2027")[0]), ["Chalk", "Foals"]); self.web.page = lambda *a: None; self.assertEqual(t.look("Lowlands", "2027"), ([], []))
+        t = self.make(); self.web.text = lambda u: ""; self.web.page = lambda lang, title: {"Lowlands 2027": "== Artiesten ==\n=== Muziek ===\n{{Kolommen lijst| breedte=8| aantal=3|style=min-width:12em;| inhoud=\n* [[Foals]]\n* [[Chalk (band)|Chalk]]\n* <s>[[Blur]]</s>\n* [[Wet Leg]] (geannuleerd)\n}}\n== Externe link =="}.get(title); self.assertEqual(sorted(t.look("Lowlands", "2027")[0]), ["Chalk", "Foals"]); self.web.page = lambda *a: None; self.assertEqual(t.look("Lowlands", "2027"), ([], []))
 
     def test_training_takes_the_unheard_nearest_first(self):
         t = self.make(); names = {"a%d" % n: "A%d" % n for n in range(30)}; t.update("Lowlands", "2027", {**names, "foals": "Foals"}); t.taste.near = {"a%d" % n: [n + 1, 0] for n in range(30)}; t.taste.most = 30; ids = list(t.d); self.p.heard("a29", "x"); seen = []

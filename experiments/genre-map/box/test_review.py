@@ -7,7 +7,7 @@ from test_route import Fake, TOWNS, U, liked, songs
 class Review(unittest.TestCase):
     def setUp(self):
         self.t = [0.0]
-        route.time = type("T", (), {"sleep": staticmethod(lambda s: None), "monotonic": lambda *_: self.t[0], "time": staticmethod(lambda: 5000)})
+        route.time = type("T", (), {"strftime": staticmethod(lambda *a: ""), "gmtime": staticmethod(lambda *a: 0), "sleep": staticmethod(lambda s: None), "monotonic": lambda *_: self.t[0], "time": staticmethod(lambda: 5000)})
         self.f = Fake(); self.p = packs.Songs(self.f, TOWNS, rng=random.Random(1)); self.r = route.Route(self.f, self.p)
 
     def go(self, *n):
@@ -122,6 +122,40 @@ class Review(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with open(d + "/e.json", "w") as f: f.write("[{broken")
             e = route.Expeditions(d + "/e.json"); e.change("New", ["s1"]); self.assertEqual(sorted(os.listdir(d)), ["e.json", "e.json.broken"])
+
+    # -- Spotify allows no more searches --
+
+    def quota(self, until=9000):
+        def full(*a): self.searches += 1; self.f.quiet = until; raise route.Busy("no")
+        self.searches = 0; self.f.find = self.f.songs_of = full
+
+    def towns(self, **k):
+        T = {"s%d" % i: {"k": "artist%d" % i, "a": "Artist%d" % i, "t": "Title%d" % i, "uri": U % i if i in k["known"] else "", "img": "", "liked": []} for i in range(1, 6)}
+        for i in k.get("more", ()): T["s%d" % i]["more"] = [{"t": "More%d" % i, "uri": U % (70 + i), "img": ""}]
+        for i in range(1, 6): self.f.names[U % i] = ("Title%d" % i, "Artist%d" % i); self.f.names[U % (70 + i)] = ("More%d" % i, "Artist%d" % i)
+        self.p = packs.Songs(self.f, T, rng=random.Random(4)); self.r = route.Route(self.f, self.p)
+
+    def test_songs_with_a_known_address_need_no_search(self):
+        self.towns(known=(1, 2, 3)); self.quota(); self.go(1, 2, 3); self.assertEqual([s for _, s in self.ids()], ["found"] * 3); self.assertEqual(self.searches, 0)
+
+    def test_no_more_searches_the_others_go_first_and_the_rest_waits(self):
+        self.towns(known=(2, 4), more=(3,)); self.quota(); self.go(1, 2, 3, 4, 5); self.assertEqual(self.ids(), [("s1", "new"), ("s2", "found"), ("s3", "found"), ("s4", "found"), ("s5", "new")]); self.assertEqual(self.searches, 1); self.assertEqual(self.r.state()["wait"], {"until": 9000, "songs": 2})
+        self.end(); self.assertEqual(self.f.q, [U % 2]); self.turn(); self.assertEqual([i for i, _ in self.ids()], ["s1", "s3", "s4", "s5"]); [self.r.look() for _ in range(20)]; self.assertEqual(self.searches, 1)
+        self.end(); self.turn(); self.end(); self.turn(); self.assertEqual([i for i, _ in self.ids()], ["s1", "s5"]); self.r.next(); self.assertEqual(self.f.said[-1], ("next",))
+        self.f.quiet = 4000; self.f.find = lambda s, a: U % 1; [self.r.look() for _ in range(4)]; self.assertEqual([s for _, s in self.ids()], ["found"] * 2); self.assertIsNone(self.r.state()["wait"])
+
+    def test_pointing_at_a_town_searches_nothing(self):
+        self.towns(known=(1,)); self.quota(); [self.p.heard("artist%d" % i, "Title%d" % i) for i in range(1, 6)]
+        for i in range(1, 6): self.assertEqual(self.r.peek("s%d" % i), {"id": "s%d" % i})
+        while self.r.look(): pass
+        self.assertEqual(self.searches, 0)
+
+    def test_the_client_heeds_the_waiting_time(self):
+        c = route.Client.__new__(route.Client); n = []
+        def api(m, p, **k): n.append(p); raise RuntimeError('GET %s: HTTP 429 {"reason":"QUOTA_EXCEEDED"}' % p)
+        c.quiet, c._api, c.wait = 0.0, api, lambda: 28000
+        for _ in range(5): self.assertRaises(route.Busy, c.api, "GET", "/search")
+        self.assertEqual((len(n), c.quiet), (1, 33000)); self.assertRaises(RuntimeError, c.api, "GET", "/tracks/x"); self.assertEqual(len(n), 2)
 
     # -- concert nights --
 

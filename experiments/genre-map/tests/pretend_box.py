@@ -10,6 +10,9 @@ import living, route, songs, test_route
 logging.disable(logging.ERROR)
 f = test_route.Fake(); f.names["x"] = ("Radio song", "R"); T = json.load(open(sys.argv[2] + "/towns.json"))
 for t in T.values():
+    if t["a"] == "Magic Wands": t["uri"] = ""     # the one Spotify lacks
+    t.pop("more", None); t.pop("uris", None)     # this Spotify is searched
+    if t["uri"]: f.names[t["uri"]] = (t["t"], t["a"])
     for x in t["liked"]: f.names[x["uri"]] = (x["t"], t["a"])
 
 

@@ -44,7 +44,7 @@ TOWNS["m1"] = {"k": "gold", "own": True, "a": "Gold1", "t": "L1", "uri": "", "im
 
 class RouteTest(unittest.TestCase):
     def setUp(self):
-        route.time = type("T", (), {"sleep": staticmethod(lambda s: None), "monotonic": staticmethod(lambda: 0)})
+        route.time = type("T", (), {"time": staticmethod(lambda: 5000), "strftime": staticmethod(lambda *a: ""), "gmtime": staticmethod(lambda *a: 0), "sleep": staticmethod(lambda s: None), "monotonic": staticmethod(lambda: 0)})
         self.f = Fake(); self.p = packs.Songs(self.f, TOWNS, rng=random.Random(1)); self.r = route.Route(self.f, self.p)
 
     def go(self, *n):
@@ -119,8 +119,8 @@ class RouteTest(unittest.TestCase):
     def test_the_hint_is_what_plays(self):
         for i in ("s1", "m1"): h = self.r.peek(i); self.r.replace([{"id": i}]); self.r.look(); self.assertEqual(self.r.state()["route"][0]["t"], h["t"])
 
-    def test_hint_that_needs_a_search_comes_later(self):
-        self.p.heard("artist1", "Title1"); self.assertTrue(self.r.peek("s1").get("later")); self.r.look(); self.assertIn("other", self.r.peek("s1")["t"])
+    def test_a_hint_never_searches(self):
+        self.p.heard("artist1", "Title1"); self.assertEqual(self.r.peek("s1"), {"id": "s1"}); self.r.look(); self.assertEqual(self.r.peek("s1"), {"id": "s1"}); self.r.replace([{"id": "s1"}]); self.r.look(); self.assertIn("other", self.r.peek("s1")["t"])
 
     def test_unknown_town(self):
         self.assertEqual(self.r.peek("zz"), {}); self.r.replace([{"id": "zz"}, {"id": ["x"]}, {}]); self.assertEqual(self.ids(), [])

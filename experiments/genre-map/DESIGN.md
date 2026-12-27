@@ -133,6 +133,12 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - **A mast starts its station** (user), through the box's own library page. The
   box pauses Spotify for it, the marker goes to the mast, and the route waits;
   Next goes on with it and ends the station. Radio songs don't colour the land.
+- **As few searches as possible.** Spotify allows an account a number of searches a
+  day (it doesn't say how many) and then none for hours: on 27 December 2026 the
+  route stood still for it. So `uris.py` gets the songs' addresses from
+  ListenBrainz beforehand, for nine in ten artists of the mainland; pointing at a
+  town never searches; and when Spotify says to wait, the box does, plays the
+  songs it has addresses for, and keeps the others on the route.
 - **Failures**: no answer from Spotify leaves the route as it is and tries
   again, less and less often. A question it refuses is put aside and the next
   song is looked for.
@@ -225,7 +231,10 @@ we know.
 - **"2027?" in `festivals.txt` is a festival to come.** Its island is there from the
   start, sized for 150 artists, and fills as the line-up is announced.
 - **The box looks itself**, twice a day, because line-ups change several times
-  (user): `lineups.py` reads the same Wikipedia pages as `festivals.py`. A name
+  (user): `lineups.py` reads the festival's own programme page first (Wikipedia had
+  no name for 2027 when the festivals had published 81), then the same Wikipedia
+  pages as `festivals.py`. A page about another year isn't used. If one of them
+  doesn't answer, names may come but none goes. A name
   that is missing twice in a row is cancelled; a page that suddenly lost a third
   of its names is taken for a page being edited.
 - **A name gets a spot by itself**, not by its rank, so nobody moves when others
