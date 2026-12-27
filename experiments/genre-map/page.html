@@ -11,7 +11,7 @@
     font: 16px/1.35 "Minion Pro", "Palatino Linotype", Palatino, P052, "URW Palladio L", "Book Antiqua", Georgia, serif; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
   canvas { transition: opacity .24s; } #ground { pointer-events: none; }
-  #ferry { left: 16px; top: 16px; } #ferry button { padding: 10px 16px; } #fame[hidden], #ferry[hidden] { display: none; }
+  #ferry { left: 16px; top: 16px; } #ferry button { padding: 10px 16px; display: block; } #ferry a { display: block; padding: 0 16px 9px; font-size: 13px; color: var(--soft); } #fame[hidden], #ferry[hidden] { display: none; }
   #star { flex: none; width: 40px; height: 40px; font-size: 24px; line-height: 1; color: #a87408; }
   #trips { right: 16px; top: 66px; width: 320px; max-width: calc(100vw - 32px); max-height: calc(100vh - 190px); overflow: auto; padding: 14px; } #trips[hidden] { display: none; }
   #save { display: flex; gap: 8px; } #name { flex: 1; min-width: 0; font: inherit; color: inherit; background: #fffdf8; border: 1px solid var(--edge); border-radius: 2px; padding: 8px 10px; } #name:focus-visible { outline: 3px solid var(--route); } #save button { background: var(--ink); color: #fff; padding: 0 14px; border-radius: 2px; }
@@ -63,7 +63,7 @@
   <div id="queue"></div><button id="clear" hidden>Clear</button>
 </div>
 <div id="legend" class="panel"><i></i>Your artists<i class="d"></i>Discoveries</div>
-<div id="ferry" class="panel" hidden><button>← Ferry to the mainland</button></div>
+<div id="ferry" class="panel" hidden><button>← Ferry to the mainland</button><a href="https://www.setlist.fm/" target="_blank" rel="noopener">Concert songs from setlist.fm</a></div>
 <div id="trips" class="panel" hidden><form id="save"><input id="name" maxlength="60" placeholder="Name this route" aria-label="Name this route"><button>Save</button></form><p id="none">Draw a route, give it a name, and travel it again another day with other songs.</p><div id="list"></div></div>
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
 <script>
@@ -327,14 +327,14 @@ const push = () => LIVE && box("/api/route", { rev: seen, songs: queue.map(s => 
 function spot(p) { // the town of what plays: itself, its artist's, or where we last were
   const a = plain(p.artist || ""), t = plain(p.title || ""), first = plain((p.artist || "").split(",")[0]);
   const l = [...ALL.values()].filter(s => plain(s.a) === a || plain(s.a) === first), s = ALL.get(p.id) || l.find(s => plain(s.t) === t) || l[0];
-  return { ...(s || { g: now.g, x: now.x, y: now.y, lost: true }), id: undefined, town: s, pick: null, t: p.title, a: p.artist, img: p.art || "", uri: p.uri, own: false };
+  return { ...(s || { g: now.g, x: now.x, y: now.y, lost: true }), id: undefined, town: s, pick: null, night: p.night, t: p.title, a: p.artist, img: p.art || "", uri: p.uri, own: false };
 }
 function take(st) {
   if (st.page && take.page && st.page !== take.page && !route) return location.reload(); take.page = st.page || take.page;
   const p = st.playing || {}; let fresh2 = false;
   if (p.title && p.uri !== heard.uri) { const o = spot(p); if (o.town) begun.add(o.town); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
   heard = p;
-  if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length) toast(`Not on Spotify: ${lost.map(s => s.a).join(", ")}`); fresh2 = true; }
+  if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img, night: r.night } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length) toast(`Not on Spotify: ${lost.map(s => s.a).join(", ")}`); fresh2 = true; }
   if (st.world !== take.world) { take.world = st.world; explore(); }
   if (String(st.trips) !== take.trips) { take.trips = String(st.trips); listTrips(); }
   if (st.starred !== take.starred || fresh2) { take.starred = st.starred; $("star").hidden = !p.title; $("star").textContent = st.starred ? "★" : "☆"; $("star").setAttribute("aria-pressed", !!st.starred); $("star").title = st.starred ? "Take the star away" : "Star this song: its artist's town turns gold"; }
@@ -361,7 +361,7 @@ if (LIVE) { setInterval(() => { if (!document.hidden) box("/api/state"); }, 1500
 /* ------------------------------------------------------------ playing -- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
 function bar() {
-  $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.lost ? "Not on the map" : esc(now.g.name)}</span></div>`;
+  $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.lost ? "Not on the map" : (now.night ? "Played at " : "") + esc(now.g.name)}</span></div>`;
   $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click an artist, click a genre for a surprise, or drag across the map to draw a route.</div>`;
   queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${what(s).t}`); $("queue").append(b); });
   $("clear").hidden = !queue.length; needs = true;
@@ -421,11 +421,11 @@ cv.onpointermove = e => {
 };
 let peekT = 0, asked = null;
 // what the town would play: the box has already drawn it
-async function peek(h, again) { asked = h; try { const r = await (await fetch("/api/peek?id=" + encodeURIComponent(h.id))).json(); if (r.t) { h.pick = { t: r.t, img: r.img, liked: r.liked }; h.vague = false; needs = true; } else if (!again) { h.vague = true; h.pick = null; setTimeout(() => peek(h, true), 2500); } if (hover === h) hint(h); } catch (e) {} setTimeout(() => { if (asked === h) asked = null; }, 4000); }
+async function peek(h, again) { asked = h; try { const r = await (await fetch("/api/peek?id=" + encodeURIComponent(h.id))).json(); if (r.t) { h.pick = { t: r.t, img: r.img, liked: r.liked, night: r.night }; h.vague = false; needs = true; } else if (!again) { h.vague = true; h.pick = null; setTimeout(() => peek(h, true), 2500); } if (hover === h) hint(h); } catch (e) {} setTimeout(() => { if (asked === h) asked = null; }, 4000); }
 const tally = g => { const l = new Map(); for (const s of ALL.values()) if (s.g === g) l.set(plain(s.a), l.get(plain(s.a)) || s.heard); return `${[...l.values()].filter(Boolean).length} of ${l.size} artists heard`; };
 function hint(h) {
   const t = $("tip"), w = what(h);
-  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>Played here in ${h.g.short}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
 }
 function place(h, x, y) { const t = $("tip");
   t.style.display = "block"; const b = t.getBoundingClientRect(), o = queue.includes(h) ? 18 + size() * .5 : 18; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";

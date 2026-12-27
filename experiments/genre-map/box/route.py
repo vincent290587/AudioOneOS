@@ -164,7 +164,7 @@ class Route:
             try:
                 with open(file) as f:
                     d = json.load(f)
-                self.songs = [{k: s[k] for k in ("id", "a", "t", "uri", "img", "state")} for s in d["songs"] if s["id"] in pick.towns]
+                self.songs = [{**{k: s[k] for k in ("id", "a", "t", "uri", "img", "state")}, "night": bool(s.get("night"))} for s in d["songs"] if s["id"] in pick.towns]
                 self.dropped, self.done = list(d["dropped"]), tuple(d["done"])
                 self.trail = [i for i in d.get("trail", []) if i in pick.towns]
             except (OSError, ValueError, KeyError, TypeError) as e:
@@ -194,9 +194,9 @@ class Route:
                 if i in begun or i not in self.pick.towns or any(x["id"] == i for x in new) or handed and handed["id"] == i:
                     continue
                 new.append(next((x for x in self.songs if x["id"] == i), None) or
-                           {"id": i, "a": self.pick.towns[i]["a"], "t": "", "uri": "", "img": "", "state": "new"})
+                           {"id": i, "a": self.pick.towns[i]["a"], "t": "", "uri": "", "img": "", "state": "new", "night": False})
             if handed and now.get("uri") and self.same(now, handed):
-                self.done = (now["uri"], handed["id"])     # it has just begun: let it play
+                self.done = (now["uri"], handed["id"], handed["night"])     # it has just begun: let it play
             elif handed and any(x.get("id") == handed["id"] for x in wish):
                 new.insert(0, handed)
             elif handed:                # too late to take it back: skip it when it comes
@@ -324,7 +324,7 @@ class Route:
             return True
         if s:
             with self.lock:
-                s.update({k: (p or {}).get(k, "") for k in ("t", "uri", "img")}, state="found" if p and p.get("uri") else "missing")
+                s.update({k: (p or {}).get(k, "") for k in ("t", "uri", "img")}, state="found" if p and p.get("uri") else "missing", night=bool(p and p.get("night")))
                 self.note = ""
                 self.rev += 1
         return True
@@ -340,7 +340,7 @@ class Route:
                     self.wanted = self.wanted[-5:] + [i]
                 self.wake.set()
                 return {"id": i, "later": True}
-        return {"id": i, "t": p["t"], "img": p.get("img", ""), "liked": any(songs.title(x["t"]) == songs.title(p["t"]) for x in self.pick.towns[i].get("liked") or [])}
+        return {"id": i, "t": p["t"], "img": p.get("img", ""), "night": bool(p.get("night")), "liked": any(songs.title(x["t"]) == songs.title(p["t"]) for x in self.pick.towns[i].get("liked") or [])}
 
     def step(self):
         """Once a second: follow what plays, hand over in time."""
@@ -368,15 +368,15 @@ class Route:
                             i = waiting
                     self.seen = uri
             if i is not None:           # ours has begun: it and those before it are behind us
-                self.playing = {**st, "id": self.songs[i]["id"]}
-                self.done = (uri, self.songs[i]["id"])
+                self.playing = {**st, "id": self.songs[i]["id"], "night": self.songs[i]["night"]}
+                self.done = (uri, self.songs[i]["id"], self.songs[i]["night"])
                 self.pick.heard(self.pick.towns[self.songs[i]["id"]]["k"], self.songs[i]["t"])
                 self.rev += 1
                 self.begun = self.begun[-20:] + [(self.songs[i]["id"], self.rev)]
                 self.trail = (self.trail + [self.songs[i]["id"]])[-200:]
                 self.songs = self.songs[i + 1:]
             elif uri and self.done[0] == uri:
-                self.playing = {**st, "id": self.done[1]}
+                self.playing = {**st, "id": self.done[1], "night": len(self.done) > 2 and self.done[2]}
             if st.get("status") != "playing" or not st.get("active"):
                 return
             s = self.ready()
@@ -419,8 +419,8 @@ class Route:
             return {"world": self.pick.age(), "trips": [e["at"] for e in self.trips.l], "starred": bool(self.box and p.get("title") and self.box.entry(p["title"], p.get("artist"))),
                     "rev": self.rev, "note": self.note,
                     "lately": self.pick.lately(),
-                    "route": [{k: s[k] for k in ("id", "state", "t", "img")} for s in self.songs],
-                    "playing": {k: p.get(k) for k in ("id", "title", "artist", "art", "uri", "status", "position", "duration", "active")}}
+                    "route": [{k: s[k] for k in ("id", "state", "t", "img", "night")} for s in self.songs],
+                    "playing": {k: p.get(k) for k in ("id", "title", "artist", "art", "uri", "status", "position", "duration", "active", "night")}}
 
     def run(self):
         threading.Thread(target=self.finder, daemon=True).start()

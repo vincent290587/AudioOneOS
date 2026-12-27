@@ -123,6 +123,23 @@ class Review(unittest.TestCase):
             with open(d + "/e.json", "w") as f: f.write("[{broken")
             e = route.Expeditions(d + "/e.json"); e.change("New", ["s1"]); self.assertEqual(sorted(os.listdir(d)), ["e.json", "e.json.broken"])
 
+    # -- concert nights --
+
+    def festival(self, night):
+        T = {"s1": dict(TOWNS["s1"]), "f1": {"k": "artist1", "own": True, "a": "Artist1", "t": "Title1", "uri": "", "img": "", "liked": [], "night": night}}; self.p = packs.Songs(self.f, T, rng=random.Random(4)); self.r = route.Route(self.f, self.p); return self.p
+
+    def test_an_island_plays_that_concert_first(self):
+        p = self.festival(["Title21", "Title22", "Title23"]); l = []
+        for _ in range(5): s = p.draw("f1", True); l.append((s["t"], bool(s.get("night")))); p.heard("artist1", s["t"])
+        self.assertEqual(sorted(l[:3]), [("Title21", True), ("Title22", True), ("Title23", True)]); self.assertFalse(l[3][1]); self.assertEqual(p.draw("s1", False) and p.draw("s1", False).get("night"), None)
+
+    def test_a_concert_song_spotify_lacks_gives_way_to_another(self):
+        self.festival(["Title31", "Title32", "Title33"]); self.f.lost = {"Title31", "Title33"}; self.r.replace([{"id": "f1"}]); self.r.look(); s = self.r.state()["route"][0]; self.assertEqual((s["state"], s["t"], s["night"]), ("found", "Title32", True))
+        self.festival(["Title31", "Title33"]); self.r.replace([{"id": "f1"}]); self.r.look(); s = self.r.state()["route"][0]; self.assertEqual((s["state"], s["night"]), ("found", False))
+
+    def test_what_plays_is_known_as_from_the_concert(self):
+        self.festival(["Title41"]); self.r.replace([{"id": "f1"}]); self.r.look(); self.r.step(); self.end(); self.turn(); self.r.step(); self.assertTrue(self.r.state()["playing"]["night"]); self.assertEqual(self.r.state()["playing"]["id"], "f1")
+
     def test_parts_are_different_songs(self):
         t = packs.title
         self.assertNotEqual(t("The Power To Believe (Pt. II)"), t("The Power To Believe (Pt. III)")); self.assertNotEqual(t("Shine On - Part One"), t("Shine On - Part Two"))

@@ -112,6 +112,9 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - Only on the home network. The service answers to the box's address and local
   names, and takes only JSON, so that other web sites can't use it.
 - Titles come from outside and are never put into the page as code (tested).
+- `setlists.py` needs the user's own setlist.fm key (`~/setlistfm.key`, free for
+  non-commercial use). Neither key nor lists are in git; the page links to the
+  site.
 - Out of git: listening history (`liked.json`, `mine.json`, `places.json`),
   `festivals.txt`, and the covers, which aren't ours.
 - What was heard stays on the box: `~/genre-map/memory.json`. Files are written
@@ -146,6 +149,12 @@ we know.
   nothing; the charts before it stay as they are.
 - **An artist has a town on every island they played**, and at home. Pointing at
   one shows the others. All share one memory, and wait with different songs.
+- **Concert nights (user).** Where setlist.fm knows what an artist played at that
+  festival, their town on the island plays those songs first, by chance, and
+  the hint says "Played here in 2018". After them it goes on like any town. 394
+  of the 1133 towns have such a list. The lists are made by visitors: some hold
+  a few songs only. Songs from tape are left out, covers are kept; what Spotify
+  doesn't have gives way to another (39 of 40 in a sample were there).
 - Gold means the same as everywhere: an artist of the user's liked songs.
 - `festivals.txt` (out of git) says which festivals and years; `festivals.py`
   gets the line-ups from Wikipedia (`lineups.json`): it has a list per year for

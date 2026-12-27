@@ -100,6 +100,15 @@ class Songs:
         left = lambda d: [{x: s.get(x, "") for x in ("t", "uri", "img")} for n, s in d.items() if n not in used]
         return left(liked), left(others)
 
+    def night(self, i, m):
+        """What is left of the songs the artist played on this island."""
+        t = self.towns[i]
+        if not t.get("night"):
+            return []
+        used = set(m["heard"]) | set(m["gone"]) | {title(s["t"]) for x, s in m["next"].items() if x != i}
+        known = {title(s["t"]): s for s in (m["more"] or []) + self.liked(t)}
+        return [{"t": n, "uri": known.get(title(n), {}).get("uri", ""), "img": known.get(title(n), {}).get("img", ""), "night": True} for n in t["night"] if title(n) not in used]
+
     def draw(self, i, ask):
         """The town's next song, the same until it was heard. ask: may look
         on Spotify; without, None if that would be needed. Also None if
@@ -109,6 +118,9 @@ class Songs:
             m = self.of(t["k"])
             if m["next"].get(i):
                 return m["next"][i]
+            night = self.night(i, m)
+            if night:                                   # at a festival: what was played that day
+                return self.keep(i, m, self.rng.choice(night))
             liked, others = self.pack(i, m)
             opening = not self.liked(t) and others and title(others[0]["t"]) == title(t["t"])
             if opening:                                 # a discovery: the map's song first

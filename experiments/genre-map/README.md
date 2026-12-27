@@ -21,7 +21,8 @@ sent out, and for `mine.py` the names of your artists, without an account. To sh
 songs, write `places.json` ({"title": "genre"}).
 
 For festivals, write `festivals.txt` with a line for each, "# Lowlands: 2018
-2025" on one line, then `festivals.py` once and `build.py`. A festival it doesn't
+2025" on one line, then `festivals.py` once, `setlists.py` for
+what was played there (needs a setlist.fm key), and `build.py`. A festival it doesn't
 know is written out as in `festivals.example.txt`. To try a list without touching
 the map: `build.py LIST FOLDER`.
 

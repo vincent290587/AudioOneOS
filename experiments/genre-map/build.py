@@ -47,6 +47,7 @@ towns.update({mid(m["a"]): {"k": key(m["a"]), "own": True, "a": m["a"], "t": m["
 fests, known = [], {}
 for t in towns.values():
     if t["k"] not in known or t["liked"] and not known[t["k"]]["liked"]: known[t["k"]] = t
+nights = json.load(open("setlists.json")) if os.path.exists("setlists.json") else {}
 isles = []
 for line in open(FEST, encoding="utf-8") if os.path.exists(FEST) else []:
     line = line.strip()
@@ -66,6 +67,7 @@ for name, y, l in isles:
         if i in towns: continue
         o = known.get(k, {})
         towns[i] = {"k": k, "own": True, "a": o.get("a", a), "t": o.get("t", ""), "uri": o.get("uri", ""), "img": o.get("img", ""), "liked": liked.get(k, [])}
+        if n := nights.get(name, {}).get(y, {}).get(artist(a)): towns[i]["night"] = n
         ts.append({"id": i, "a": towns[i]["a"], "t": towns[i]["t"], "img": towns[i]["img"], "mine": k in liked, "n": len(liked.get(k, [])), "home": k in known})
     f["years"].append({"y": y, "towns": sorted(ts, key=lambda t: (-t["n"], not t["home"]))})
 h = h.replace("/*FESTIVALS*/[]", js(fests))
