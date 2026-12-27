@@ -133,6 +133,9 @@ class Review(unittest.TestCase):
         for _ in range(5): s = p.draw("f1", True); l.append((s["t"], bool(s.get("night")))); p.heard("artist1", s["t"])
         self.assertEqual(sorted(l[:3]), [("Title21", True), ("Title22", True), ("Title23", True)]); self.assertFalse(l[3][1]); self.assertEqual(p.draw("s1", False) and p.draw("s1", False).get("night"), None)
 
+    def test_a_song_drawn_before_the_concert_was_known_gives_way(self):
+        p = self.festival([]); self.assertFalse(p.draw("f1", True).get("night")); p.towns["f1"]["night"] = ["Title51"]; a = p.draw("f1", False); self.assertEqual((a["t"], a["night"]), ("Title51", True)); self.assertEqual(p.draw("f1", False), a)
+
     def test_a_concert_song_spotify_lacks_gives_way_to_another(self):
         self.festival(["Title31", "Title32", "Title33"]); self.f.lost = {"Title31", "Title33"}; self.r.replace([{"id": "f1"}]); self.r.look(); s = self.r.state()["route"][0]; self.assertEqual((s["state"], s["t"], s["night"]), ("found", "Title32", True))
         self.festival(["Title31", "Title33"]); self.r.replace([{"id": "f1"}]); self.r.look(); s = self.r.state()["route"][0]; self.assertEqual((s["state"], s["night"]), ("found", False))

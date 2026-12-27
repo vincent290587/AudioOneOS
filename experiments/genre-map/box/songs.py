@@ -116,9 +116,9 @@ class Songs:
         t = self.towns[i]
         with self.lock:
             m = self.of(t["k"])
-            if m["next"].get(i):
-                return m["next"][i]
-            night = self.night(i, m)
+            night, n = self.night(i, m), m["next"].get(i)
+            if n and (n.get("night") or not night):     # else drawn before the concert was known
+                return n
             if night:                                   # at a festival: what was played that day
                 return self.keep(i, m, self.rng.choice(night))
             liked, others = self.pack(i, m)
