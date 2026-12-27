@@ -109,14 +109,15 @@ class Songs:
         known = {title(s["t"]): s for s in (m["more"] or []) + self.liked(t)}
         return [{"t": n, "uri": known.get(title(n), {}).get("uri", ""), "img": known.get(title(n), {}).get("img", ""), "night": True} for n in t["night"] if title(n) not in used]
 
-    def draw(self, i, ask):
+    def draw(self, i, ask, concert=True):
         """The town's next song, the same until it was heard. ask: may look
         on Spotify; without, None if that would be needed. Also None if
-        Spotify has nothing by the artist."""
+        Spotify has nothing by the artist. concert: may be one of the songs
+        played at the festival."""
         t = self.towns[i]
         with self.lock:
             m = self.of(t["k"])
-            night, n = self.night(i, m), m["next"].get(i)
+            night, n = self.night(i, m) if concert else [], m["next"].get(i)
             if n and (n.get("night") or not night):     # else drawn before the concert was known
                 return n
             if night:                                   # at a festival: what was played that day

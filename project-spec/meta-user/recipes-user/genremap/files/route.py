@@ -297,8 +297,8 @@ class Route:
             return False
         p, town = None, self.pick.towns[i]
         try:
-            for _ in range(6):          # the first may not be there: another
-                p = self.pick.draw(i, True)
+            for n in range(6):          # the first may not be there: another
+                p = self.pick.draw(i, True, concert=n < 3)      # a concert Spotify lacks: any song
                 if not p or p.get("uri") or not s:
                     break
                 p["uri"] = self.c.find(p, town["a"]) or ""

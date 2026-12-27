@@ -140,6 +140,9 @@ class Review(unittest.TestCase):
         self.festival(["Title31", "Title32", "Title33"]); self.f.lost = {"Title31", "Title33"}; self.r.replace([{"id": "f1"}]); self.r.look(); s = self.r.state()["route"][0]; self.assertEqual((s["state"], s["t"], s["night"]), ("found", "Title32", True))
         self.festival(["Title31", "Title33"]); self.r.replace([{"id": "f1"}]); self.r.look(); s = self.r.state()["route"][0]; self.assertEqual((s["state"], s["night"]), ("found", False))
 
+    def test_a_concert_spotify_lacks_altogether(self):
+        l = ["Title%d" % n for n in range(60, 80)]; self.festival(l); self.f.lost = set(l); self.r.replace([{"id": "f1"}]); self.r.look(); s = self.r.state()["route"][0]; self.assertEqual((s["state"], s["night"]), ("found", False))
+
     def test_what_plays_is_known_as_from_the_concert(self):
         self.festival(["Title41"]); self.r.replace([{"id": "f1"}]); self.r.look(); self.r.step(); self.end(); self.turn(); self.r.step(); self.assertTrue(self.r.state()["playing"]["night"]); self.assertEqual(self.r.state()["playing"]["id"], "f1")
 
