@@ -372,13 +372,14 @@ function sail(to, then) {
 function zoomAt(k, px = VW / 2, py = (VH - BAR) / 2) { const o = want || { ...cam }, ax = wx(px), ay = wy(py), z = clamp(o.z * k, 1, deepest()), q = base() * z; want = bound({ z, x: ax - (px - VW / 2) / q, y: ay - (py - (VH - BAR) / 2) / q }); }
 
 /* ------------------------------------------- the box: only when it serves the page -- */
-const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0, seen = -1, begun = new Set(), heard = {}, loaded = false, offline = 0;
+const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0, seen = -1, begun = new Set(), heard = {}, loaded = false, exploring = null, offline = 0;
 SONGS.forEach(s => ALL.set(s.id, s)); G.forEach(g => { g.mine.forEach(m => ALL.set(m.id, m)); if (g.island) g.songs.known.forEach(s => ALL.set(s.id, s)); });
 // a town is an artist: `pick` is the song the box drew for it, `lately` that the artist was heard in the last days
 const what = s => s.pick || s;
 async function box(path, body) { let bad = false;
   const mine = body ? ++sent : sent;
-  try { const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) } : { signal: AbortSignal.timeout(5000) }); if (!r.ok) throw Error(r.status); const st = await r.json(); if (offline > 2) toast("The box answers again"); offline = 0; if (st.world !== take.world) { take.world = st.world; await explore(); } loaded = true; if (mine === sent) take(st); }
+  try { const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) } : { signal: AbortSignal.timeout(5000) }); if (!r.ok) throw Error(r.status); const st = await r.json(); if (offline > 2) toast("The box answers again"); offline = 0; if (st.world !== take.world) { take.world = st.world; exploring = explore(); } await exploring; loaded = true; // every answer waits: its route may lead to a newcomer
+    if (mine === sent) take(st); }
   catch (e) { if (body) seen = -1; bad = true; if (++offline === 3) toast("The box doesn't answer"); }
   return !bad;
 }
@@ -397,7 +398,7 @@ function take(st) {
   const p = st.playing || {}; let fresh2 = false;
   if ((p.title || p.radio) && p.uri !== heard.uri) { const o = spot(p); if (o.town) begun.add(o.town); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
   heard = p;
-  if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img, night: r.night } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length && take.route) toast(`Not on Spotify: ${lost.slice(0, 2).map(s => cut(s.a, 30)).join(", ")}${lost.length > 2 ? ` and ${lost.length - 2} more` : ""}`); take.route = true; // not again for what was there when the page opened
+  if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img, night: r.night } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); if (queue.length < st.route.length) { seen = -1; loaded = false; } const lost = queue.filter(s => s.missing && !old.has(s)); /* a town this page doesn't know (yet): look again, and change nothing meanwhile */ if (lost.length && take.route) toast(`Not on Spotify: ${lost.slice(0, 2).map(s => cut(s.a, 30)).join(", ")}${lost.length > 2 ? ` and ${lost.length - 2} more` : ""}`); take.route = true; // not again for what was there when the page opened
     fresh2 = true; }
   if (String(st.trips) !== take.trips) { take.trips = String(st.trips); listTrips(); }
   if (st.starred !== take.starred || fresh2) { take.starred = st.starred; $("star").hidden = !p.title; $("star").textContent = st.starred ? "★" : "☆"; $("star").setAttribute("aria-pressed", !!st.starred); $("star").title = st.starred ? "Take the star away" : "Star this song: its artist's town turns gold"; }
