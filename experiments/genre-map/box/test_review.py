@@ -153,6 +153,10 @@ class Review(unittest.TestCase):
             with open(f, "w") as x: x.write('{"a": 2}')
             os.utime(f, ns=(2, 2)); self.assertTrue(route.renewed(f, was)); os.remove(f); self.assertFalse(route.renewed(f, was))
 
+    def test_helpers_are_taken_along(self):
+        import subprocess, sys
+        r = subprocess.run([sys.executable, "-B", "-c", "import route, subprocess, time; p = subprocess.Popen(['sleep', '60']); route.leave(); time.sleep(.1); print(p.poll())"], capture_output=True, text=True, timeout=20); self.assertIn(r.stdout.strip(), ("-15", "0"), r.stderr)
+
     def test_parts_are_different_songs(self):
         t = packs.title
         self.assertNotEqual(t("The Power To Believe (Pt. II)"), t("The Power To Believe (Pt. III)")); self.assertNotEqual(t("Shine On - Part One"), t("Shine On - Part Two"))

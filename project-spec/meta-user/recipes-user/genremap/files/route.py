@@ -7,7 +7,7 @@ It keeps the route and hands Spotify one song at a time, shortly before the
 current one ends: Spotify's client can add to its queue but not take away,
 so everything not handed over yet can still be changed. It uses the
 installed audiolib's code to search Spotify and to follow its client."""
-import importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, subprocess, sys, threading, time, urllib.request
+import importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import songs
 
@@ -538,7 +538,26 @@ def renewed(file, was):
         return False
 
 
+def leave():
+    """Take our helpers along (audiolib's code listens to Spotify's client
+    through one): they would stay behind."""
+    me = str(os.getpid())
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/%s/stat" % p) as f:
+                if f.read().rsplit(")", 1)[1].split()[1] != me:
+                    continue
+            os.kill(int(p), signal.SIGTERM)
+            os.waitpid(int(p), 0)
+        except (OSError, IndexError):
+            pass
+
+
 def main():
+    def stop(*_):
+        leave()
+        os._exit(0)
+    signal.signal(signal.SIGTERM, stop)
     if os.path.exists("/dev/log") and not sys.stderr.isatty():
         h = logging.handlers.SysLogHandler("/dev/log")
         h.setFormatter(logging.Formatter("genremap: %(message)s"))
@@ -566,6 +585,7 @@ def main():
     with srv.route.lock:            # nothing is half handed over or half written
         srv.route.save()
         pick.save()
+        leave()
         os.execv(sys.executable, [sys.executable, *sys.argv])   # the same process, for its pid file
 
 
