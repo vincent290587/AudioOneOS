@@ -9,7 +9,7 @@
 import {html, render, useState, useEffect, useLayoutEffect, useRef} from "/preact.js";
 
 const ALL = "1$4";                      // the media server's "All Music"
-const TABS = [["Radio", "#/radio"], ["★ Starred", "#/starred"], ["Albums", "#/browse/1$7"],
+const TABS = [["Radio", "#/radio"], ["★ Starred", "#/starred"], ["Kept", "#/kept"], ["Albums", "#/browse/1$7"],
               ["Artists", "#/browse/1$6"], ["Genres", "#/browse/1$5"], ["Folders", "#/browse/1$14"]];
 const FRESH_MS = 60000;                 // a listing this young isn't asked again
 
@@ -79,7 +79,7 @@ function parse(hash) {
   const args = rest.map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   if (page === "browse" && args[0]) return {page, ids: args};
   if (page === "search" && args[0]) return {page, q: args.join("/")};
-  return {page: ["starred", "now", "cd"].includes(page) ? page : "radio"};
+  return {page: ["starred", "kept", "now", "cd"].includes(page) ? page : "radio"};
 }
 const browseUrl = ids => "#/browse/" + ids.map(x => encodeURIComponent(x).replace(/%24/g, "$")).join("/");
 const searchUrl = q => "#/search/" + encodeURIComponent(q);
@@ -268,6 +268,7 @@ function Sure({onYes, title, children}) {
 const Icon = ({d}) => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${d}/></svg>`;
 const I = {
   star: "M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z",
+  keep: "M11 3.5h2v8.3l2.9-2.9 1.4 1.4-5.3 5.3-5.3-5.3 1.4-1.4 2.9 2.9zM4 14.5h2v4h12v-4h2v6H4z",
   prev: "M6 5h2.2v14H6zM20 5.6v12.8a.8.8 0 0 1-1.2.7L9.6 12.7a.8.8 0 0 1 0-1.4l9.2-6.4a.8.8 0 0 1 1.2.7z",
   next: "M15.8 5H18v14h-2.2zM4 5.6v12.8a.8.8 0 0 0 1.2.7l9.2-6.4a.8.8 0 0 0 0-1.4L5.2 4.9a.8.8 0 0 0-1.2.7z",
   stop: "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
@@ -582,6 +583,59 @@ async function star() {
   catch (e) { say("Nothing to star: " + e.message); return; }
   poll.now(); ask("starred", () => api("/api/starred")); }
 
+// Keeping a song of the radio. The box says which it still has from the
+// beginning; stations that don't say when a song begins offer the last minutes.
+const getKeep = () => api("/api/keep"), getKept = () => api("/api/kept");
+const keepable = (title, artist) => { const c = cache.get("keep");
+  return c?.data && !c.error ? c.data.songs.find(x => x.title === title && (x.artist || "") === (artist || "")) : null; };
+const keepWord = {kept: "Kept", waiting: "Being kept: waits for the end of the song"};
+async function keep(body, what) {
+  try {
+    const r = await api("/api/keep", body);
+    say(!r.added ? "Already kept" : body.minutes ? `Keeping ${what}` : what?.late ? "Kept from where the box tuned in: the beginning is missing"
+      : `“${body.title}” will be under Kept once it has ended`);
+  } catch (e) { say("Not kept: " + e.message); }
+  ask("keep", getKeep); ask("kept", getKept); }
+
+function Keep({p}) {
+  changed.use();
+  const [open, setOpen] = useState(false), c = cache.get("keep"), k = c?.data;
+  useEffect(() => { if (open) { const t = setTimeout(() => setOpen(false), 8000); return () => clearTimeout(t); } }, [open]);
+  if (!p.radio || !k || c.error || k.station !== p.radio.id) return "";
+  const x = keepable(p.title, p.artist);
+  if (k.timed) return html`<button key="keep" class="keep ${x?.state ? "on" : ""} ${x?.state === "waiting" ? "waits" : ""}" disabled=${!x || x.state}
+    title=${!x ? "Nothing to keep right now" : keepWord[x.state] || "Keep this song"} aria-label=${keepWord[x?.state] || "Keep this song"}
+    onClick=${() => keep({title: x.title, artist: x.artist}, x)}><${Icon} d=${I.keep}/></button>`;
+  return html`<span key="keep" class="keepmenu"><button class="keep" title="Keep the last minutes" aria-label="Keep the last minutes" aria-expanded=${open}
+      onClick=${() => setOpen(!open)}><${Icon} d=${I.keep}/></button>${open ? html`<span class="pick">${[5, 10, 15].map(n =>
+      html`<button key=${n} disabled=${k.minutes < n - .5 && !(n === 5 && k.minutes >= 1)} onClick=${() => { setOpen(false); keep({minutes: n}, `the last ${Math.min(n, Math.ceil(k.minutes))} minutes`); }}>Last ${n} min</button>`)}</span>` : ""}</span>`;
+}
+
+const gb = n => n < 1e9 ? Math.max(1, Math.round(n / 1e6)) + " MB" : (n / 1e9).toFixed(1) + " GB";
+function Kept() {
+  const p = playing(status.use()), {data: k, error} = useData("kept", getKept, 0);
+  useEffect(() => { const t = every(async () => { await ask("kept", getKept); return 15000; }); return () => t.stop(); }, []);
+  useScroll(!!k);
+  if (!k) return error ? html`<${Failed} what="Kept songs" error=${error} retry=${() => ask("kept", getKept)}/>` : html`<${Loading}/>`;
+  const go = id => play("kept/" + id, {kept: id}), lost = k.troubles.filter(x => Date.now() / 1000 - x.at < 3600);
+  const remove = async x => { try { await api("/api/unkeep", {id: x.id}); } catch (e) { say(e.message); } ask("kept", getKept); ask("keep", getKeep); };
+  const notes = lost.map(x => html`<div class="msg bad" key=${x.at}>“${x.title}” was not kept: ${x.why}</div>`);
+  if (!k.items.length) return html`${notes}<div class="msg">Nothing kept yet. While a radio station plays, the arrow beside ☆ keeps the song, from its beginning.</div>`;
+  return html`${notes}<div class="starbar"><span class=${k.bytes > .9 * k.full ? "bad" : ""}>${k.items.length} song${k.items.length > 1 ? "s" : ""}, ${gb(k.bytes)} of ${gb(k.full)}${
+      k.bytes >= k.full ? ": full, delete some to keep more" : k.bytes > .9 * k.full ? ": nearly full" : ""}</span>
+      <button class="btn" onClick=${() => go("")}>Play all</button></div>
+    <div class="rows stars kept">${k.items.map(x => { const on = p.track?.id === "kept/" + x.id;
+      return html`<div class="row ${on ? "playing" : ""}" key=${x.id} role="button" tabindex="0" onClick=${() => go(x.id)}
+          onKeyDown=${e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(x.id); } }}>
+        <${Cover} art=${x.art ? `/api/kept/${x.id}/art` : ""} name=${x.title} cls="thumb"/>
+        <div class="main"><div>${x.title}</div>
+          <div class="sub">${join(" · ", x.artist, x.album, x.year)}</div>
+          <div class="sub">${join(" · ", x.station, when(x.at), mmss(x.seconds), quality(x), gb(x.bytes))}${x.missing.length ? html` · <span class="bad">the ${x.missing.join(" and the ")} is missing</span>` : ""}</div></div>
+        <div class="acts" onClick=${e => e.stopPropagation()}>
+          <a href=${`/api/kept/${x.id}/song?save=1`} download title="Save the file on this device">Download</a>
+          <${Sure} title="Delete" onYes=${() => remove(x)}>✕</${Sure}></div></div>`; })}</div>`;
+}
+
 async function seek(p, time) {
   Object.assign(clock, {base: time, at: performance.now() / 1000, from: null});
   try { await api("/api/control", {action: "seek", time}); } catch (e) { say("Could not jump there: " + e.message); }
@@ -610,6 +664,7 @@ function Controls({s, p}) {
     html`<button key=${t} class=${cls} title=${off ? "Use your phone for AirPlay" : t} aria-label=${t} disabled=${off} onClick=${f}><${Icon} d=${d}/></button>`;
   return html`<div class="ctl">
     ${b("star" + (s?.starred ? " on" : ""), s?.starred ? "Starred" : "Star this song", I.star, star)}
+    <${Keep} p=${p}/>
     ${b("prev", "Previous", I.prev, control("prev"), far)}
     ${b("main", go ? "Pause" : "Play", go ? I.pause : I.play, control(go ? "pause" : "resume"), far)}
     ${b("next", "Next", I.next, control("next"), far)}
@@ -620,6 +675,9 @@ function Controls({s, p}) {
 const openNow = () => { if (route.get().page === "now") history.length > 1 ? history.back() : location.hash = "#/radio"; else location.hash = "#/now"; };
 function Player() {
   const s = status.use(), p = playing(s), q = s?.queue || {}, left = q.length ? q.length - q.pos - 1 : 0;
+  // what can be kept: looked at only while a station plays, and never waited for
+  useEffect(() => { if (!p.radio) return;
+    const t = every(async () => { await ask("keep", getKeep); return cache.get("keep")?.error ? 60000 : 10000; }); return () => t.stop(); }, [p.radio?.id, p.title]);
   return html`<div class="np ${p.on ? "" : "idle"}">
     <button class="what" title="Now playing" onClick=${openNow}>
       <${Cover} art=${p.art} big=${p.big} name=${p.on ? p.album || p.title : ""}/>
@@ -676,7 +734,8 @@ const getRecent = () => api("/api/recent");
 const clockTime = t => { const d = new Date(t * 1000);
   return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], {timeStyle: "short"}) : when(t); };
 function Recent({list}) {
-  const keep = async x => {
+  changed.use();
+  const mark = async x => {
     try { const r = await api("/api/star", {recent: x.id}); say(r.added ? `“${x.title}” starred` : "Already starred"); } catch (e) { say("Not starred: " + e.message); }
     ask("recent", getRecent); ask("starred", () => api("/api/starred")); poll.now(); };
   return html`<section class="recent"><div class="qhead"><span class="rgroup">Recently played</span></div>
@@ -685,7 +744,8 @@ function Recent({list}) {
       <div class="main"><div>${x.title}</div><div class="sub">${join(" · ", x.artist, x.album)}</div>
         <div class="sub">${join(" · ", x.source === "Radio" ? x.station : x.source, clockTime(x.at))}</div></div>
       <button class="star ${x.starred ? "on" : ""}" disabled=${x.starred} title=${x.starred ? "Starred" : "Star this song"} aria-label=${`${x.starred ? "Starred" : "Star"}: ${x.title}`}
-        onClick=${() => keep(x)}><${Icon} d=${I.star}/></button></div>`)}</div></section>`;
+        onClick=${() => mark(x)}><${Icon} d=${I.star}/></button>${(k => k ? html`<button class="star ${k.state ? "on" : ""}" disabled=${!!k.state} title=${keepWord[k.state] || "Keep this song"}
+        aria-label=${`${keepWord[k.state] || "Keep"}: ${x.title}`} onClick=${() => keep({title: x.title, artist: x.artist || ""}, k)}><${Icon} d=${I.keep}/></button>` : "")(x.source === "Radio" && keepable(x.title, x.artist))}</div>`)}</div></section>`;
 }
 
 function Now() {
@@ -713,12 +773,13 @@ function Toast() { const t = toast.use(); return t ? html`<div class="toast" rol
 
 function App() {
   const r = route.use();
-  useEffect(() => { document.title = join(" · ", {radio: "Radio", now: "Now playing", starred: "Starred", cd: "CD", search: r.q && `“${r.q}”`,
+  useEffect(() => { document.title = join(" · ", {radio: "Radio", now: "Now playing", starred: "Starred", kept: "Kept", cd: "CD", search: r.q && `“${r.q}”`,
     browse: r.ids && (titles[r.ids.at(-1)] || "Library")}[r.page], "AudioOne"); });
   const page = r.page === "browse" ? html`<${Browse} key=${r.ids.join("/")} ids=${r.ids}/>`
     : r.page === "search" ? html`<${Found} key="search" q=${r.q}/>`
     : r.page === "now" ? html`<${Now} key="now"/>`
     : r.page === "cd" ? html`<${Cd} key="cd"/>`
+    : r.page === "kept" ? html`<${Kept} key="kept"/>`
     : r.page === "starred" ? html`<${Starred} key="starred"/>` : html`<${Radio} key="radio"/>`;
   return html`<${Header}/><main class=${"p-" + r.page}>${page}</main><${Player}/><${Toast}/>`;
 }

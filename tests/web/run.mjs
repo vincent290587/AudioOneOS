@@ -38,6 +38,8 @@ function answer(u) {
     case "/api/radios": return box.radios;
     case "/api/queue": return box.queue;
     case "/api/recent": return box.recent;
+    case "/api/keep": return box.keep;
+    case "/api/kept": return box.kept;
     case "/api/playlists": return box.lists;
     case "/api/cd": return box.cd;
     case "/api/starred": return [{id: "s1", title: "Starred song", artist: "Someone", source: "Library", at: 1798000000}];
@@ -404,6 +406,53 @@ const tests = {
     box.status = {...song("Song 2"), cd: 2, disc}; Object.assign(box.status.track, {id: "cd/D/2", emphasis: true});
     await until("playing", "document.querySelector('.np .sound').textContent.includes('Lossless')");
     await js("document.querySelector('.np .sound button').click()"); await until("the details", "document.querySelector('.np .sound dl')?.textContent.includes('Pre-emphasis')");
+  },
+  async "Keep: beside the star, only for a station, and it says how far it is"() {
+    const radio = (id, title) => song(id, "PLAYING", {track: undefined, radio: {id, name: id.toUpperCase(), codec: "AAC", kbps: 192, rate: 48000, now: {title, artist: "Someone"}}});
+    box.status = song("A track"); await open(); await sleep(300);
+    equal([await js("!!document.querySelector('.np .keep')"), box.gets.includes("/api/keep")], [false, false], "with a track: button, question");
+    box.keep = {station: "fip", timed: true, minutes: 9, songs: [{title: "Now", artist: "Someone", state: ""}, {title: "Before", artist: "Someone", state: ""}]};
+    box.status = radio("fip", "Now"); await until("the button", "document.querySelector('.np .keep:enabled')", 5000);
+    await js("document.querySelector('.np .keep').click()"); await sleep(150);
+    equal(box.posts.at(-1), ["/api/keep", {title: "Now", artist: "Someone"}], "asked");
+    box.keep.songs[0].state = "waiting"; box.recent = [{id: "r2", title: "Now", artist: "Someone", source: "Radio", station: "FIP", at: 1798000000}, {id: "r1", title: "Before", artist: "Someone", source: "Radio", station: "FIP", at: 1798000000},
+      {id: "r0", title: "Gone", artist: "Someone", source: "Radio", station: "FIP", at: 1798000000}];
+    await js("location.hash = '#/now'"); await until("the songs before", "document.querySelectorAll('.recent .row').length === 3");
+    await js("dispatchEvent(new Event('x'))"); await until("waiting", "document.querySelector('.now .keep.waits:disabled')", 12000);
+    equal(await js("[...document.querySelectorAll('.recent .row')].map(r => r.querySelectorAll('.star').length)"), [2, 2, 1], "Keep on the songs still there");
+    await js("document.querySelectorAll('.recent .row')[1].querySelectorAll('.star')[1].click()"); await sleep(150);
+    equal(box.posts.at(-1), ["/api/keep", {title: "Before", artist: "Someone"}], "the one before");
+    box.fail["/api/keep"] = true; await sleep(100); box.status = radio("fip", "Next");
+    await until("no button without the service", "!document.querySelector('.now .keep')", 5000);
+  },
+  async "Keep: the last minutes where a station names no songs"() {
+    box.keep = {station: "nts1", timed: false, minutes: 7, songs: []};
+    box.status = song("x", "PLAYING", {track: undefined, radio: {id: "nts1", name: "NTS 1", codec: "MP3", kbps: 256, rate: 44100, now: {title: "A show"}}});
+    await open(); await until("the button", "document.querySelector('.np .keep')", 5000); await js("document.querySelector('.np .keep').click()");
+    await until("the choice", "document.querySelectorAll('.np .pick button').length === 3");
+    equal(await js("[...document.querySelectorAll('.np .pick button')].map(b => b.disabled)"), [false, true, true], "what there isn't yet");
+    equal(await js("(r => r.top > 0 && r.left > 0 && document.elementFromPoint(r.left + 9, r.top + 9)?.textContent)(document.querySelector('.np .pick button').getBoundingClientRect())"), "Last 5 min", "in sight");
+    await cdp("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true});
+    await open("#/now"); await until("the button", "document.querySelector('.now .keep')", 5000); await js("document.querySelector('.now .keep').click()");
+    await until("the choice", "document.querySelectorAll('.now .pick button').length === 3");
+    equal(await js("[...document.querySelectorAll('.now .pick button')].every(b => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= b.parentNode.getBoundingClientRect().right)"), true, "the words fit their box on a phone");
+    await cdp("Emulation.setDeviceMetricsOverride", {width: 1440, height: 810, deviceScaleFactor: 1, mobile: false}); await open();
+    await until("the button", "document.querySelector('.np .keep')", 5000); await js("document.querySelector('.np .keep').click()"); await until("the choice", "document.querySelector('.np .pick button')");
+    await js("document.querySelector('.np .pick button').click()"); await sleep(150);
+    equal(box.posts.at(-1), ["/api/keep", {minutes: 5}], "asked");
+  },
+  async "Kept songs: play, download, delete, and a warning when full"() {
+    const k = (id, title, more) => ({id, title, artist: "Someone", album: "An album", year: 2004, station: "FIP", codec: "AAC", kbps: 192, rate: 48000, seconds: 215, bytes: 5.2e6, at: 1798000000, art: "", missing: [], ...more});
+    box.kept = {items: [], bytes: 0, full: 1e10, troubles: []}; await open("#/kept"); await until("empty", "document.querySelector('main').textContent.includes('Nothing kept yet')");
+    box.kept = {items: [k("b", "Second", {missing: ["beginning"]}), k("a", "First")], bytes: 9.5e9, full: 1e10, troubles: [{title: "Third", why: "made-up", at: Date.now() / 1000}]};
+    await open(); await tab("Kept"); await until("two songs", "document.querySelectorAll('.kept .row').length === 2");
+    equal(await js("['nearly full', 'beginning is missing', 'Third” was not kept', '3:35', '9.5 GB of 10.0 GB'].filter(t => !document.querySelector('main').textContent.includes(t))"), [], "missing on the page");
+    equal(await js("document.querySelector('.kept .acts a').getAttribute('href')"), "/api/kept/b/song?save=1", "download");
+    await js("document.querySelectorAll('.kept .row')[1].click()"); await sleep(150); equal(box.posts.at(-1), ["/api/play", {kept: "a"}], "play");
+    box.posts = []; await js("document.querySelector('.kept [title=Delete]').click()"); await sleep(100); equal(box.posts, [], "one click deletes nothing");
+    await js("document.querySelector('.kept [title=Delete]').click()"); await sleep(150); equal(box.posts, [["/api/unkeep", {id: "b"}]], "deleted");
+    await cdp("Emulation.setDeviceMetricsOverride", {width: 375, height: 700, deviceScaleFactor: 1, mobile: true});
+    equal(await js("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, "fits a phone");
   },
   async "names with HTML or quotes in them are only text"() {
     box.radios[0].now = {title: `<img src=x onerror="window.bad=1"> & 'co'`, artist: "", art: `x'"); } body { display: none`};

@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 import common
 
@@ -493,6 +494,60 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(asked, [(uri, True)])
             self.assertEqual(self.req("POST", "/api/playlists", {"remove": uri})[0].status, 200)
             self.assertEqual(json.loads(self.req("GET", "/api/playlists")[1]), [])
+
+    def test_kept_songs(self):
+        """Files with their name, in part, as queue items; and only those listed."""
+        p = self.srv.player
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(A, "KEPT_DIR", d):
+            self.assertEqual(self.req("POST", "/api/play", {"kept": ""})[0].status, 404)
+            song = {"title": 'Say "what"/é', "artist": "Me & <You>", "album": "", "art": "", "rate": 48000, "bits": 0,
+                    "mime": "audio/mp4", "seconds": 200.4}
+            for k in "ab":
+                with open(f"{d}/{k}.m4a", "wb") as f:
+                    f.write(bytes(range(100)))
+            with open(d + "/index.json", "w") as f:
+                json.dump([dict(song, id="b", file="b.m4a", title="B"), dict(song, id="a", file="a.m4a")], f)
+            r, b = self.req("GET", "/api/kept/a/song?save=1")
+            self.assertEqual((r.status, b, r.getheader("Content-Type")), (200, bytes(range(100)), "audio/mp4"))
+            self.assertEqual(r.getheader("Content-Disposition"),
+                             "attachment; filename*=UTF-8''Me%20%26%20%20You%20%20-%20Say%20%20what%20%C3%A9.m4a")
+            for ask, code, want in (("bytes=10-19", 206, range(10, 20)), ("bytes=90-", 206, range(90, 100)),
+                                    ("bytes=-5", 206, range(95, 100)), ("bytes=5-999", 206, range(5, 100)),
+                                    ("bytes=100-", 416, ()), ("nonsense", 200, range(100))):
+                c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=5)
+                c.request("GET", "/api/kept/a/song", headers={"Range": ask})
+                r = c.getresponse()
+                self.assertEqual((r.status, r.read()), (code, bytes(want)), ask)
+                c.close()
+            for bad in ("a/art", "c/song", "../index.json", "a", "", "%2e%2e/song"):
+                self.assertEqual(self.req("GET", "/api/kept/" + bad)[0].status, 404, bad)
+            self.assertEqual(self.req("POST", "/api/play", {"kept": "a"})[0].status, 200)
+            self.assertEqual(([x["id"] for x in p.queue], p.pos), (["kept/b", "kept/a"], 1))
+            A.ET.fromstring("<x xmlns:dc='a' xmlns:upnp='b'>" + p.queue[1]["didl"] + "</x>")
+            self.assertEqual(self.req("GET", p.uri.split(str(self.srv.server_port))[1])[1], bytes(range(100)))
+            self.assertEqual(self.req("POST", "/api/play", {"kept": "gone"})[0].status, 404)
+
+    def test_without_radiokeep_only_keep_is_missing(self):
+        with unittest.mock.patch.object(A, "RADIOKEEP", "http://127.0.0.1:9"):
+            for m, path, body in (("GET", "/api/keep", None), ("GET", "/api/kept", None), ("POST", "/api/keep", {"minutes": 5})):
+                self.assertEqual(self.req(m, path, body)[0].status, 503)
+
+    def test_what_radiokeep_follows(self):
+        """Only a station that has the output, and no question to the player."""
+        p = self.srv.player
+        on = lambda: json.loads(self.req("GET", "/api/radio/on")[1])
+        with unittest.mock.patch.object(A, "output_status", lambda: {"source": src}):
+            src = "upnp"
+            self.assertEqual(on(), {})
+            p.play_radio("fip")
+            p.calls.clear()
+            self.assertEqual(on(), {"id": "fip"})
+            self.assertEqual(p.calls, [])
+            src = "spotify"
+            self.assertEqual(on(), {})
+            src = "upnp"
+            p.play([item(1)], 0)
+            self.assertEqual(on(), {})
 
     def test_bad_json(self):
         c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=5)

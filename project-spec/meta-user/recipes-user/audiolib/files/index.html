@@ -132,6 +132,8 @@ h2.rgroup { color: var(--text); font-size: 20px; font-weight: 600; text-transfor
 .live { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: #17130c; background: var(--accent); border-radius: 4px; padding: 1px 5px; }
 .live.soon { background: var(--dim); }
 .stars .row { cursor: default; }
+.stars.kept .row { cursor: pointer; }
+.starbar .btn { margin: -4px 0; }
 .stars .thumb { width: 52px; border-radius: 5px; }
 .stars .acts { display: flex; gap: 6px; flex: none; }
 .stars .acts a, .stars .acts button { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); font-size: 13px; padding: 4px 9px; text-decoration: none; white-space: nowrap; }
@@ -162,7 +164,12 @@ h2.rgroup { color: var(--text); font-size: 20px; font-weight: 600; text-transfor
 .ctl button.main:hover { background: #ebb465; }
 .ctl button.main svg { width: 24px; height: 24px; }
 .ctl button.star, .ctl button.stop { color: var(--dim); }
-.ctl button.star.on { color: var(--accent); }
+.ctl button.star.on, .ctl button.keep.on { color: var(--accent); }
+.ctl button.keep { color: var(--dim); } .ctl button.keep.on:disabled { opacity: 1; } .ctl button.keep.waits { animation: waits 2s ease-in-out infinite alternate; }
+@keyframes waits { to { opacity: .35; } }
+.keepmenu { position: relative; }
+.keepmenu .pick { position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); z-index: 30; display: grid; background: #2a2e35; border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 4px 18px rgba(0,0,0,.6); }
+.keepmenu .pick { width: max-content; } .ctl .keepmenu .pick button { width: auto; height: auto; border-radius: 6px; padding: 9px 14px; white-space: nowrap; display: block; }
 .ctl button:disabled { opacity: .3; cursor: default; background: none; }
 .ctl button.main:disabled { background: var(--dim); }
 .time { display: flex; gap: 10px; align-items: center; justify-content: center; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; min-height: 18px; }
@@ -244,7 +251,7 @@ main.p-now ~ .np { display: none; }
   /* a slim bar; a touch on the song opens the page with everything */
   .np { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .np .art { width: 48px; } .np .t { font-size: 15px; }
-  .np .right, .np .star, .np .stop, .np .prev, .np .time > span { display: none !important; }
+  .np .right, .np .star, .np .keep, .np .stop, .np .prev, .np .time > span { display: none !important; }
   /* the time as a thin line along the top edge, only to look at: too thin for a finger */
   .np .time { position: absolute; top: -1px; left: 0; right: 0; min-height: 0; pointer-events: none; }
   .np .bar { padding: 0; } .np .bar i { height: 3px; } .np .bar i, .np .bar b { border-radius: 0; }

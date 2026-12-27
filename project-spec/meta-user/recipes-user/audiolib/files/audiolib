@@ -98,6 +98,10 @@ RADIOS = [
 ]
 UA = {"User-Agent": "AudioOne/1.0"}
 AUDIOCD = os.environ.get("AUDIOLIB_CD", "http://127.0.0.1:8090")   # the audiocd service
+# radiokeep keeps songs from the radio (docs/radio-keep.md): it is asked what
+# it has, but the files are read here, as it runs at low priority
+RADIOKEEP = os.environ.get("AUDIOLIB_KEEP", "http://127.0.0.1:8098")
+KEPT_DIR = os.environ.get("RADIOKEEP_DIR", "/data/radiokeep")
 
 
 # ---------------------------------------------------------------- UPnP ---
@@ -336,6 +340,44 @@ class Radio:
             r["now"], r["pending"] = self.latest(st["id"])
             out.append(r)
         return out
+
+
+def radiokeep(path, body=None):
+    """(HTTP status, answer) of radiokeep; OSError if it isn't there."""
+    req = urllib.request.Request(RADIOKEEP + path, None if body is None else json.dumps(body).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def kept():
+    """The kept songs, newest first, as radiokeep wrote them down."""
+    try:
+        with open(os.path.join(KEPT_DIR, "index.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def kept_items(port):
+    """The kept songs as queue items."""
+    out = []
+    for k in kept():
+        it = {"id": "kept/" + k["id"], "title": k["title"], "artist": k["artist"], "album": k["album"],
+              "art": f"/api/kept/{k['id']}/art" if k["art"] else "", "track": "", "rate": k["rate"],
+              "bits": k["bits"], "mime": k["mime"], "duration": clock(k["seconds"]),
+              "url": f"http://127.0.0.1:{port}/api/kept/{k['id']}/song"}
+        it["didl"] = ('<item id="{0}" parentID="kept" restricted="1"><dc:title>{1}</dc:title>'
+                      '<upnp:artist>{2}</upnp:artist><upnp:album>{3}</upnp:album>'
+                      '<upnp:class>object.item.audioItem.musicTrack</upnp:class>'
+                      '<res protocolInfo="http-get:*:{4}:*" duration="{5}" sampleFrequency="{6}"{7}>{8}</res></item>'
+                      ).format(it["id"], html.escape(it["title"]), html.escape(it["artist"]), html.escape(it["album"]),
+                               it["mime"], it["duration"], it["rate"],
+                               f' bitsPerSample="{it["bits"]}"' if it["bits"] else "", it["url"])
+        out.append(it)
+    return out
 
 
 # ------------------------------------------------------------------ CD ---
@@ -2078,7 +2120,7 @@ class SpotifyLink(threading.Thread):
 SERVICES = [("audiohub", "/run/audiohub.pid"), ("spdifmon", "/run/spdifmon.pid"),
             ("shairport-sync", "/run/shairport-sync.pid"), ("soloist", "/run/soloist.pid"),
             ("nowplaying", "/run/nowplaying.pid"), ("gmediarender", None),
-            ("audiocd", "/run/audiocd.pid")]
+            ("audiocd", "/run/audiocd.pid"), ("radiokeep", "/run/radiokeep.pid")]
 _rauc = {"at": 0.0, "slots": []}
 
 
@@ -2408,6 +2450,9 @@ API_DOC = {
                               "(spotify:playlist:...), name, art",
         "GET /api/status": "what plays now (UPnP/radio; Spotify in \"spotify\"), "
                            "output and S/PDIF monitor",
+        "GET /api/keep": "the songs of the station that plays which can be kept",
+        "GET /api/kept": "the songs kept from the radio, newest first",
+        "GET /api/kept/<id>/song[?save=1]": "one of them (also in part), or its cover: /art",
         "GET /api/cover?album=<id>|item=<id>": "the cover inside the music file, "
                                                "640 pixels at most (404: none)",
         "GET /api/queue": "the tracks around the current one in the play queue",
@@ -2709,6 +2754,49 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def kept_file(self, path, q):
+        """/api/kept/ID/song or /art; song can be asked for in part, as the
+        player does, and with ?save=1 as a download named after the song."""
+        kid, _, what = path.partition("/")
+        k = next((k for k in kept() if k["id"] == kid), None)
+        name = k and {"song": k["file"], "art": k["art"]}.get(what)
+        if not name:
+            return self.send(404, {"error": "not among the kept songs"})
+        with open(os.path.join(KEPT_DIR, os.path.basename(name)), "rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            a, b, code = 0, size - 1, 200
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+            if m and any(m.groups()):
+                a = int(m[1]) if m[1] else max(0, size - int(m[2]))
+                b = min(b, int(m[2])) if m[1] and m[2] else b
+                code = 206
+                if a > b:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+            self.send_response(code)
+            self.send_header("Content-Type", k["mime"] if what == "song" else
+                             "image/png" if name.endswith(".png") else "image/jpeg")
+            self.send_header("Content-Length", str(b - a + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "max-age=86400")
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+            if "save" in q:
+                n = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", " - ".join(x for x in (k["artist"], k["title"]) if x)).strip()
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" +
+                                 urllib.parse.quote(n + os.path.splitext(name)[1]))
+            self.end_headers()
+            f.seek(a)
+            left = b - a + 1
+            try:
+                while left > 0 and (x := f.read(min(65536, left))):
+                    self.wfile.write(x)
+                    left -= len(x)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                    # the player went elsewhere
+
     def do_OPTIONS(self):
         """CORS preflight."""
         self.send_response(204)
@@ -2739,6 +2827,18 @@ class Handler(BaseHTTPRequestHandler):
                                                        int(q.get("start", 0)))))
             if u.path == "/api/radios":
                 return self.send(200, self.server.radio.listing())
+            if u.path == "/api/radio/on":       # for radiokeep; asks nobody
+                cur = player.current if player.queue else None
+                sid = cur.get("radio") if cur else None
+                on = sid and output_status().get("source") == "upnp"
+                return self.send(200, self.server.radio.stations[sid] if on else {})
+            if u.path in ("/api/keep", "/api/kept"):
+                try:
+                    return self.send(*radiokeep({"/api/keep": "/songs", "/api/kept": "/kept"}[u.path]))
+                except OSError:                 # no Keep then, and nothing else amiss
+                    return self.send(503, {"error": "keeping songs is off"})
+            if u.path.startswith("/api/kept/"):
+                return self.kept_file(u.path[len("/api/kept/"):], q)
             if u.path in ("/api", "/api/"):
                 return self.send(200, API_DOC)
             if u.path == "/api/starred":
@@ -2765,6 +2865,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/cover":
                 # ?album=<container> or ?item=<track>, &n=<its name>: only to
                 # make the address differ when an id is given to another one
+                if q.get("item", "").startswith("kept/"):
+                    return self.kept_file(q["item"][5:] + "/art", {})
                 it = None if "album" in q else lib.item(q.get("item", ""))
                 b = self.server.covers.of_album(q["album"]) if "album" in q else \
                     self.server.covers.of_item(it) if it else None
@@ -2867,6 +2969,15 @@ class Handler(BaseHTTPRequestHandler):
                                random.randrange(len(items)) if player.shuffle or turn_on else 0)
                     started = player.play(items, idx, ticket, turn_on)
                     return self.send(200, undoable({"ok": True, "started": started}))
+                if "kept" in body:      # this kept song and the rest; "": all
+                    items = kept_items(self.server.server_port)
+                    idx = next((i for i, x in enumerate(items) if x["id"] == "kept/" + body["kept"]),
+                               None if body["kept"] else random.randrange(len(items)) if items and (
+                                   player.shuffle or turn_on) else 0)
+                    if not items or idx is None:
+                        return self.send(404, {"error": "no longer among the kept songs"})
+                    started = player.play(items, idx, ticket, turn_on)
+                    return self.send(200, undoable({"ok": True, "started": started}))
                 key = (("s", body["search"]) if "search" in body
                        else ("c", body["container"]))
                 items = lib.cached(key)
@@ -2907,6 +3018,9 @@ class Handler(BaseHTTPRequestHandler):
                     a = body["add"]
                     if "cd" in a:
                         items = [x for x in player.disc.items() if a["cd"] in (0, x["cd"])]
+                    elif "kept" in a:
+                        items = [x for x in kept_items(self.server.server_port)
+                                 if a["kept"] in ("", x["id"][5:])]
                     elif "item" in a:
                         items = [x for x in [lib.item(a["item"])] if x]
                     elif "search" in a:
@@ -2946,6 +3060,12 @@ class Handler(BaseHTTPRequestHandler):
                 player.disc.eject()     # its tracks leave the queue at the next look
                 player.disc.look()
                 return self.send(200, {"ok": True})
+            if u.path in ("/api/keep", "/api/unkeep"):
+                # {title, artist} or {minutes}; {id}
+                try:
+                    return self.send(*radiokeep({"/api/keep": "/keep", "/api/unkeep": "/remove"}[u.path], body))
+                except OSError:
+                    return self.send(503, {"error": "keeping songs is off"})
             if u.path == "/api/star":
                 # star what plays now (a radio entry keeps the song before
                 # in "previous" when it changed under a minute ago), or

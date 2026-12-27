@@ -16,4 +16,6 @@ One hour each of FIP, FIP Jazz and Radio Paradise, 2026-12-27, 18:01-19:03
   more: the times have to be read again after the song, not only at its start.
 - The countdown of Radio Paradise gives the next change; it covers no lead-in.
 - Extra seconds at both ends: 5 for FIP, 8 for Radio Paradise.
+- Tried live the same evening with the real service: FIP cut 3 s before the song
+  and 4 s after it; Radio Paradise complete, with up to 14 s of the song before.
 - Heard changes are found by level and spectrum, not by ear.

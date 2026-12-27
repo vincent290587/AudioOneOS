@@ -1,0 +1,35 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          radiokeep
+# Required-Start:    $local_fs $network $syslog
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Keep single songs from the radio
+### END INIT INFO
+
+PIDFILE=/run/radiokeep.pid
+KEPT=/data/radiokeep
+
+case "$1" in
+start)
+	echo "Starting radiokeep"
+	mkdir -p $KEPT && chown petalinux:petalinux $KEPT
+	# the music comes first: lowest priority but one (its ffmpeg gets the lowest)
+	start-stop-daemon -S -b -m -p $PIDFILE -c petalinux -N 15 -x /usr/bin/python3 -- /usr/bin/radiokeep
+	;;
+stop)
+	echo "Stopping radiokeep"
+	start-stop-daemon -K -p $PIDFILE -s TERM --retry 5
+	rm -f $PIDFILE
+	;;
+restart)
+	$0 stop
+	$0 start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0
