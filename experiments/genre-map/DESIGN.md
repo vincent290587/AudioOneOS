@@ -144,6 +144,20 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - It runs as `petalinux`, like Spotify's client, and below the player's
   priority. The caretaker restarts it, but never reboots the box for it.
 
+## On a phone (user)
+
+- **The PC keeps its page** (user); a phone gets its own controls on the same map,
+  in the same file: `PHONE` is true for a small screen used by finger, or with
+  `?phone` in the address, to try it on a PC.
+- **One finger moves the map, two zoom.** Before, moving drew a route: 200 songs in
+  one evening. Drawing has a button, for one line at a time.
+- **A tap shows a card** and its buttons (play next, at the end, take it off,
+  listen, surprise me), since there is no pointing without touching. It takes
+  the nearest town within a finger's width.
+- **The route is a list** under "songs to come"; a tap on one goes to its town.
+  Famous / In between / Hidden and the expeditions are under More.
+- It starts at the size a PC shows the whole map, around the song that plays.
+
 ## Safety and privacy
 
 - Only on the home network. The service answers to the box's address and local
@@ -230,6 +244,6 @@ we know.
   the list was made aren't gold.
 - An artist is one place, though some belong in several.
 - Everyone at home shares one route and one memory.
-- Made for a PC with a mouse. A small window works, drawing by finger is untested.
+- A tablet gets the PC's page: one finger draws, two move and zoom.
 - If the network to Spotify's client is away when a song begins, it isn't noted
   as heard.
