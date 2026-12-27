@@ -14,17 +14,10 @@ To add the artists of your own liked songs (gold towns):
     python3 liked.py start CLIENT_ID, then finish 'ADDRESS'
     python3 mine.py look, like, place     then build.py
 
-`layout.json` is the map as it is known: running `layout.py` again moves the
-genres. To add one, give it a free cell there (x, y, next number, colour), then
-`pool.py GENRE`, `choose.py --keep --covers`. Genre names and song ids are
-sent out, and for `mine.py` the names of your artists, without an account. To show the last
-songs, write `places.json` ({"title": "genre"}).
-
-For festivals, write `festivals.txt` with a line for each, "# Lowlands: 2018
-2025" on one line, then `festivals.py` once, `setlists.py` for
-what was played there (needs a setlist.fm key), and `build.py`. A festival it doesn't
-know is written out as in `festivals.example.txt`. To try a list without touching
-the map: `build.py LIST FOLDER`.
+**To add a country or a festival, follow `GUIDE.md`.** Running `layout.py` again
+would move every genre. Genre names and song ids are sent out, and for `mine.py`
+the names of your artists, without an account. To show the last songs, write
+`places.json` ({"title": "genre"}).
 
 ## On the box
 

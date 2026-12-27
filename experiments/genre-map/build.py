@@ -42,23 +42,13 @@ for x in json.load(open("liked.json")) if os.path.exists("liked.json") else []:
     liked.setdefault(key(x["a"][0]), []).append({"t": x["t"], "uri": x["uri"], "img": x["img"]})
 towns = {s["id"]: {"k": key(s["a"]), "a": s["a"], "t": s["t"], "uri": "", "img": f"covers/{s['c']}.jpg", "liked": liked.get(key(s["a"]), [])} for s in songs}
 towns.update({mid(m["a"]): {"k": key(m["a"]), "own": True, "a": m["a"], "t": m["t"], "uri": m["uri"], "img": m["img"], "liked": liked[key(m["a"])]} for m in mine})
-# festivals: "# Name: 2017 2019" takes the line-ups from lineups.json (festivals.py);
-# "# Name 2023" is followed by the artists, one per line or between semicolons
+# festivals: see festivals.py for how the list is written
 fests, known = [], {}
 for t in towns.values():
     if t["k"] not in known or t["liked"] and not known[t["k"]]["liked"]: known[t["k"]] = t
 nights = json.load(open("setlists.json")) if os.path.exists("setlists.json") else {}
-isles = []
-for line in open(FEST, encoding="utf-8") if os.path.exists(FEST) else []:
-    line = line.strip()
-    if m := re.match(r"#\s*(.+?):\s*([\d ]+)$", line):
-        lineups = json.load(open("lineups.json"))
-        for y in m[2].split(): isles.append((m[1], y, lineups[m[1]][y]))
-    elif m := re.match(r"#\s*(.+?)\s+(\d{4})$", line): isles.append((m[1], m[2], []))
-    elif line.startswith("#"): sys.exit(f"{FEST}: '{line}' has no year")
-    elif line and not isles: sys.exit(f"{FEST}: the first line must be a festival, '# Name 2023'")
-    elif line: isles[-1][2].extend(filter(None, (x.strip() for x in line.split(";"))))
-for name, y, l in isles:
+from festivals import wanted
+for name, y, l, _ in wanted(FEST):
     f = next((f for f in fests if f["name"] == name), None)
     if not f: fests.append(f := {"name": name, "years": []})
     ts = []

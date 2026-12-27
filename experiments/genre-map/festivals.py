@@ -11,6 +11,8 @@ from songs import key
 PAGES = {"Down The Rabbit Hole": ("nl", "Lijst van optredens op Down The Rabbit Hole", "dtrh"),
          "Lowlands": ("nl", "Lijst van Lowlands-optredens", "low"),
          "Rock en Seine": ("fr", "Programmations de Rock en Seine", "res")}
+# where and in which months, to find the concerts on setlist.fm
+PLACES = {"Down The Rabbit Hole": ("Beuningen", "NL", (6, 7)), "Lowlands": ("Biddinghuizen", "NL", (8,)), "Rock en Seine": ("Saint-Cloud", "FR", (8, 9))}
 
 
 def fetch(lang, page, file):
@@ -84,12 +86,33 @@ def fetch_years(titles, file):
     return d
 
 
+def wanted(file="festivals.txt"):
+    """The islands of a list: (festival, year, artists, place). Either
+    "# Name: 2018 2019", whose line-ups come from lineups.json, or "# Name 2019"
+    with the artists below it, and if wanted where it was, for setlists.py:
+    "# Name 2019 @ Landgraaf NL 6" (city, country, months)."""
+    out = []
+    for line in open(file, encoding="utf-8") if os.path.exists(file) else []:
+        line = line.strip()
+        if m := re.match(r"#\s*(.+?):\s*(\d[\d ]*)$", line):
+            d = json.load(open("lineups.json")) if os.path.exists("lineups.json") else {}
+            for y in m[2].split():
+                if y not in d.get(m[1], {}): sys.exit(f"{file}: no line-up of {m[1]} {y}. Run festivals.py; if it doesn't find it, write the artists below a line '# {m[1]} {y}'")
+                out.append((m[1], y, list(d[m[1]][y]), PLACES.get(m[1])))
+        elif m := re.match(r"#\s*(.+?)\s+(\d{4})(?:\s*@\s*(.+?)\s+([A-Z]{2})\s+([\d ]+))?$", line):
+            out.append((m[1], m[2], [], (m[3], m[4], tuple(map(int, m[5].split()))) if m[3] else PLACES.get(m[1])))
+        elif line.startswith("#"): sys.exit(f"{file}: can't read '{line}'")
+        elif line and not out: sys.exit(f"{file}: the first line must be a festival, '# Name 2023'")
+        elif line: out[-1][2].extend(x.strip() for x in line.split(";") if x.strip())
+    return out
+
+
 if __name__ == "__main__":
     folder = sys.argv[1] if len(sys.argv) > 1 else ""; res = {}
     gold = {key(x["a"][0]) for x in json.load(open("liked.json"))} if os.path.exists("liked.json") else set()
     for fest, (lang, page, short) in PAGES.items():
         w = fetch(lang, page, folder and f"{folder}/{short}.wiki"); years = (table if lang == "nl" else chapters)(w)
-        if fest == "Lowlands": years.update(yearly(fetch_years([f"Lowlands {y}" for y in range(2005, 2027)], folder and folder + "/low_years.json")))
+        if fest == "Lowlands": years.update(yearly(fetch_years([f"Lowlands {y}" for y in range(2005, time.gmtime().tm_year + 2)], folder and folder + "/low_years.json")))
         for y, l in sorted(years.items()):
             seen = {}
             for a in filter(None, map(name, l)): seen.setdefault(key(a), a)

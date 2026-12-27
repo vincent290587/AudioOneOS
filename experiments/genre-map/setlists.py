@@ -8,7 +8,7 @@ setlist.fm's: they stay out of git, and the page links to the site."""
 import json, os, re, sys, time, urllib.error, urllib.parse as q, urllib.request as u
 sys.path.insert(0, "box"); sys.dont_write_bytecode = True
 from songs import key, title
-PLACES = {"Down The Rabbit Hole": ("Beuningen", "NL", (6, 7)), "Lowlands": ("Biddinghuizen", "NL", (8,)), "Rock en Seine": ("Saint-Cloud", "FR", (8, 9))}
+from festivals import wanted
 
 
 def ask(k, **a):
@@ -37,12 +37,10 @@ def played(s):
 if __name__ == "__main__":
     k = open(os.path.expanduser("~/setlistfm.key")).read().strip()
     have = json.load(open("setlists.json")) if os.path.exists("setlists.json") and "again" not in sys.argv else {}
-    lineups = json.load(open("lineups.json"))
-    for m in re.finditer(r"^#\s*(.+?):\s*([\d ]+)$", open("festivals.txt").read(), re.M):
-        city, country, months = PLACES[m[1]]
-        for y in m[2].split():
-            if y in have.setdefault(m[1], {}): continue
-            there, out, p = {key(a) for a in lineups[m[1]][y]}, {}, 1
+    for name, y, l, place in wanted():
+            if y in have.setdefault(name, {}): continue
+            if not place: print(name, y + ": no place given, see festivals.py"); continue
+            (city, country, months), there, out, p = place, {key(a) for a in l}, {}, 1
             others = set()
             while True:
                 r = ask(k, cityName=city, countryCode=country, year=y, p=p)
@@ -56,6 +54,6 @@ if __name__ == "__main__":
                     if len(l) > len(out.get(a, [])): out[a] = l
                 if p * r.get("itemsPerPage", 20) >= r.get("total", 0): break
                 p += 1
-            have[m[1]][y] = out
+            if out: have[name][y] = out         # nothing yet: ask again next time
             json.dump(have, open("setlists.json", "w"), ensure_ascii=False, indent=0)
-            print(m[1], y + ":", len(out), "of", len(there), "artists with their songs,", sum(map(len, out.values())), "songs | not in the line-up:", ", ".join(sorted(others)[:6]), flush=True)
+            print(name, y + ":", len(out), "of", len(there), "artists with their songs,", sum(map(len, out.values())), "songs | not in the line-up:", ", ".join(sorted(others)[:6]), flush=True)
