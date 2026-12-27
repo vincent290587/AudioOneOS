@@ -244,11 +244,17 @@ function continent() {
   letters = []; if (chart !== CHARTS[0]) return; const a = clamp((2.1 - cam.z) / .6, 0, 1); if (!altAt || !a) return; const s = "ALTERNATIVE", w = 690 * scale(); const f = 50 * scale(); c.save(); c.globalAlpha = a * .8; c.font = `italic ${f}px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#7a2e2a";
   for (let i = 0; i < s.length; i++) { const t = i / (s.length - 1) - .5; const lx = sx(altAt.x) + t * w, ly = sy(altAt.y) + (t * t * 4 - .4) * 22 * scale(); letters.push([lx - f * .38, ly - f * .36, lx + f * .38, ly + f * .36]); c.save(); c.translate(lx, ly); c.rotate(t * .13); c.fillText(s[i], 0, 0); c.restore(); } c.restore(); }
 function marker() { if (glide >= 1 || !from) return now; const t = glide * glide * (3 - 2 * glide); return { x: from.x + (now.x - from.x) * t, y: from.y + (now.y - from.y) * t }; }
+// a ferry from the bow: funnel, bridge, hull, and two waves
+const FERRY = [[[-3, -13], [3, -13], [4.1, -6.4], [0, -7.1], [-4.1, -6.4]], [[-9.6, -4.6], [0, -6], [9.6, -4.6], [10.7, -.3], [0, -2.9], [-10.7, -.3]], [[-13, 1.6], [0, -1.7], [13, 1.6], [11, 6.6], [-11, 6.6]]];
+function ferry(x, y) {
+  c.fillStyle = c.strokeStyle = "#fffaf0"; for (const l of FERRY) { c.beginPath(); for (const [a, b] of l) c.lineTo(x + a, y + b); c.closePath(); c.fill(); }
+  c.lineWidth = 1.5; for (const [d, w] of [[8.9, 12], [12.2, 9]]) { c.beginPath(); for (let a = -w; a <= w; a += .5) c.lineTo(x + a, y + d - Math.cos(a * Math.PI / 3) * .8); c.stroke(); }
+}
 function draw(T) {
   drawGround(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, VW, VH); c.imageSmoothingQuality = "high"; c.lineCap = c.lineJoin = "round";
   c.strokeStyle = "#7fb0c4"; for (const l of RIVERS) { const n = l.length; for (let i = 0; i < n - 1; i += 6) { c.lineWidth = (.5 + 1.1 * i / n) * Math.sqrt(cam.z); c.beginPath(); for (let k = i; k <= Math.min(n - 1, i + 6); k++) c[k > i ? "lineTo" : "moveTo"](sx(l[k][0]), sy(l[k][1])); c.stroke(); } }
   if (chart !== CHARTS[0]) text(chart.name.toUpperCase(), sx((chart.l + chart.r) / 2), sy(46), `italic ${clamp(34 * scale(), 20, 60)}px ${SANS}`, 8, null, "#75665c");
-  for (const q of WATERS) text(q.name, sx(q.x), sy(q.y), `italic ${clamp(15 * Math.sqrt(cam.z), 14, 26)}px ${SANS}`, 3, null, "#75665c");
+  for (const q of WATERS) if (!PORTS.some(p => p.from === chart && p.end && Math.abs(p.end[0] - sx(q.x)) < 210 && Math.abs(p.end[1] - sy(q.y)) < 26)) text(q.name, sx(q.x), sy(q.y), `italic ${clamp(15 * Math.sqrt(cam.z), 14, 26)}px ${SANS}`, 3, null, "#75665c");
   continent();
   // where you have been
   c.setLineDash([2, 7]); c.lineCap = "round"; c.lineWidth = 2; c.strokeStyle = "#35251e80";
@@ -262,7 +268,7 @@ function draw(T) {
   for (const q of queue) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7]);
   for (const q of rivers) { const w = Math.max(wide(cut(q.s.a, 22), `700 14px ${SANS}`), wide(q.label, `600 14px ${SANS}`) + 16) / 2 + 3; busyAt.push([sx(q.s.x) - w, sy(q.s.y) - 11, sx(q.s.x) + w, sy(q.s.y) + 52]); }
   for (const q of RADIO) busyAt.push([sx(q.x) - 14, sy(q.y) - 9, sx(q.x) + 14, sy(q.y) + 9]);
-  for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), far = 46 + 14 * scale(), f = `italic 700 15px ${SANS}`, w = wide(p.ferry.name, f), ex = clamp(x + p.dx * (far + w / 2 * Math.abs(p.dx)), Math.min(x, w / 2 + 10), Math.max(x, VW - w / 2 - 10)), ey = y + p.dy * far; p.box = [Math.min(x - 16, ex - w / 2 - 6), Math.min(y - 16, ey - 11), Math.max(x + 16, ex + w / 2 + 6), Math.max(y + 16, ey + 11)]; p.end = [ex, ey]; busyAt.push([x - 16, y - 16, x + 16, y + 16], [ex - w / 2 - 6, ey - 11, ex + w / 2 + 6, ey + 11]); }
+  for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), far = 46 + 14 * scale(), f = `italic 700 15px ${SANS}`, w = wide(p.ferry.name, f), ex = clamp(x + p.dx * (far + w / 2 * Math.abs(p.dx)), Math.min(x, w / 2 + 10), Math.max(x, VW - w / 2 - 10)), ey = y + p.dy * far; p.end = [ex, ey]; busyAt.push([x - 21, y - 21, x + 21, y + 21], [ex - w / 2 - 6, ey - 11, ex + w / 2 + 6, ey + 11]); }
   const off = s => hot.has(s) || queue.includes(s) || s === now;
   { const fs = clamp(11.5 * Math.pow(cam.z, .35), 11.5, 15);
     const order = []; for (let i = 0; i < 400; i++) { let any2 = false; for (const g of G) { const d = shownSongs(g)[i], m = g.mine[i]; if (i < 2 && m) order.push([m, 0]); if (d) order.push([d, i === 0]); if (i >= 2 && m) order.push([m, 0]); any2 = any2 || d || m; } if (!any2) break; }
@@ -277,7 +283,7 @@ function draw(T) {
   for (const g of G) g.label[2].forEach((t, i, l) => text(t, sx(g.x), sy(g.y) + (i - (l.length - 1) / 2) * g.label[0] * 1.06, `700 ${g.label[0]}px ${SANS}`, g.label[1], null));
   // the ferries
   for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), [ex, ey] = p.end, on = p === hover; c.strokeStyle = "#23566b"; c.lineWidth = 2; c.setLineDash([3, 5]); c.beginPath(); c.moveTo(x, y); c.lineTo(ex, ey); c.stroke(); c.setLineDash([]);
-    c.fillStyle = on ? "#b01e28" : "#23566b"; c.beginPath(); c.arc(x, y, 14, 0, 7); c.fill(); c.strokeStyle = "#fffaf0"; c.lineWidth = 2; c.stroke(); c.fillStyle = "#fffaf0"; c.beginPath(); c.moveTo(x - 8, y + 2); c.lineTo(x + 8, y + 2); c.lineTo(x + 5, y + 7); c.lineTo(x - 5, y + 7); c.closePath(); c.moveTo(x - 1, y); c.lineTo(x - 1, y - 9); c.lineTo(x + 6, y); c.closePath(); c.fill();
+    c.fillStyle = on ? "#b01e28" : "#23566b"; c.beginPath(); c.arc(x, y, 19, 0, 7); c.fill(); c.strokeStyle = "#fffaf0"; c.lineWidth = 2; c.stroke(); ferry(x, y);
     text(p.ferry.name, ex, ey, `italic 700 15px ${SANS}`, 0, "#f6f1e7", on ? "#b01e28" : "#23566b"); }
   // an artist's other years, while you point at them
   if (hover && hover.g && hover.g.island) { c.strokeStyle = "#35251e"; c.lineWidth = 1.6; c.setLineDash([2, 6]); for (const g of chart.g) for (const s of g.songs.known) if (s !== hover && plain(s.a) === plain(hover.a)) { curve([sx(hover.x), sy(hover.y)], [sx(s.x), sy(s.y)], .14); c.stroke(); c.beginPath(); c.arc(sx(s.x), sy(s.y), 9, 0, 7); c.setLineDash([]); c.stroke(); c.setLineDash([2, 6]); } c.setLineDash([]); }
@@ -403,7 +409,7 @@ function follow(line) {
 function hit(px, py) {
   const r = size(), inside = (o, k) => Math.abs(sx(o.x) - px) < r * k / 2 && Math.abs(sy(o.y) - py) < r * k / 2;
   for (const s of queue) if (inside(s, 1.1)) return s; for (const q of rivers) if (Math.abs(sx(q.s.x) - px) < 36 && py > sy(q.s.y) - 12 && py < sy(q.s.y) + 51) return q.s;
-  for (const p of PORTS) if (p.from === chart && p.end && (Math.hypot(sx(p.x) - px, sy(p.y) - py) < 18 || Math.abs(p.end[0] - px) < 70 && Math.abs(p.end[1] - py) < 13)) return p;
+  for (const p of PORTS) if (p.from === chart && p.end && (Math.hypot(sx(p.x) - px, sy(p.y) - py) < 21 || Math.abs(p.end[0] - px) < 70 && Math.abs(p.end[1] - py) < 13)) return p;
   for (const q of RADIO) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 16) return q;
   for (const q of [...recent]) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 9) return q;
   for (const t of towns) if (Math.hypot(t.x - px, t.y - py) < 9 || t.box && px > t.box[0] && px < t.box[2] && py > t.box[1] - 1 && py < t.box[3] + 1) return t.s;

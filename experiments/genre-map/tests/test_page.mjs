@@ -2,7 +2,7 @@
 // It builds a map of its own with the example festival and two made-up ones; index.html stays.
 //   node test_page.mjs [part of a test's name, or 1/3 for a third of them]
 import { spawn, execFileSync } from "child_process"; import fs from "fs"; import os from "os"; import path from "path"; import { fileURLToPath } from "url";
-const HERE = path.dirname(fileURLToPath(import.meta.url)), TOP = path.dirname(HERE), arg = process.argv[2] || "", shard = arg.match(/^(\d)\/(\d)$/), only = shard ? "" : arg, PORT = 18000 + Math.floor(Math.random() * 2000), W = ms => new Promise(r => setTimeout(r, ms));
+const HERE = path.dirname(fileURLToPath(import.meta.url)), TOP = path.dirname(HERE), arg = process.argv[2] || "", shard = arg.match(/^(\d+)\/(\d+)$/), only = shard ? "" : arg, PORT = 18000 + Math.floor(Math.random() * 2000), W = ms => new Promise(r => setTimeout(r, ms));
 const prof = fs.mkdtempSync(os.tmpdir() + "/map-"), SITE = prof + "/site"; fs.mkdirSync(SITE); fs.symlinkSync(TOP + "/covers", SITE + "/covers"); fs.writeFileSync(prof + "/festivals.txt", fs.readFileSync(TOP + "/festivals.example.txt", "utf8") + "\n# Glastonbury 2024\nSlowdive; Foals; Nobody Knows This Band; Sparks; Warpaint; Hot Chip; Idles; Temples\n# Otherfest 2001\nFoals; Pixies; Radiohead; Blur; Pulp; Suede\n"); execFileSync("python3", ["build.py", prof + "/festivals.txt", SITE], { cwd: TOP });
 const towns = JSON.parse(fs.readFileSync(SITE + "/towns.json", "utf8")); towns["f-glastonbury2024-foals"].night = ["Inhaler", "Spanish Sahara"]; fs.writeFileSync(SITE + "/towns.json", JSON.stringify(towns)); // a concert we know the songs of
 const box = spawn("python3", [HERE + "/pretend_box.py", PORT, SITE], { stdio: ["ignore", "ignore", "inherit"] });
