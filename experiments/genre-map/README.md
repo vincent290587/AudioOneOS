@@ -2,7 +2,7 @@
 
 A page to choose what plays next: a map of genres where a click
 adds a song and a line drawn across it becomes the queue. It runs from a
-local file on a PC and isn't part of the image. Why it is the way it is: `DESIGN.md`.
+local file on a PC, or on the box, where it plays. Why it is the way it is: `DESIGN.md`.
 
     python3 pool.py              songs and tags per genre, from ListenBrainz (pool.json)
     python3 layout.py 60 --anew  places the genres so that those sharing artists touch
@@ -26,15 +26,16 @@ what was played there (needs a setlist.fm key), and `build.py`. A festival it do
 know is written out as in `festivals.example.txt`. To try a list without touching
 the map: `build.py LIST FOLDER`.
 
-## Playing on the box (trial)
+## On the box
 
-`box/route.py` runs on the box from `/tmp` (gone after a reboot), serves the
-map on port 8099 and plays the route: it hands Spotify one song at a time,
-30 s before the current one ends. The page is live when it comes from there,
-a mock-up when opened as a file.
+The service is in the image: `project-spec/meta-user/recipes-user/genremap`
+(`box/route.py` and `box/songs.py` here are links to it). It starts at boot, the
+caretaker looks after it, and the library page links to it (port 8099).
 
-    rsync -a index.html towns.json box/route.py box/songs.py covers petalinux@BOX:/tmp/genre-map/
-    ssh petalinux@BOX 'cd /tmp/genre-map; setsid nohup nice python3 route.py . 8099 >route.log 2>&1 </dev/null &'
+The map itself holds your own artists, so it isn't in the image. It is put in
+`~petalinux/genre-map/site`, which updates of the box don't touch:
+
+    ./send.sh [HOST]       after build.py; no password, the route goes on
 
 The tests, on the PC, are described in `DESIGN.md`.
 

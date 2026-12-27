@@ -303,6 +303,7 @@ function Header() {
     <h1><a href="#/radio" onClick=${again}>AudioOne</a></h1>
     <nav ref=${nav}>${tabs.map(([t, url]) => html`<a key=${url} href=${url} class=${url === root ? "on" : ""} onClick=${again}>${t}</a>`)}</nav>
     <${Search}/>
+    <a class="link" href=${"http://" + location.hostname + ":8099/"} title="Choose what Spotify plays next on a map of genres">Map</a>
     <a class="link ${off || s?.attention ? "bad" : ""}" href="/status" title="The box's state">${off ? "Not answering" : s?.attention ? "Needs attention" : "Status"}</a>
   </header>`;
 }

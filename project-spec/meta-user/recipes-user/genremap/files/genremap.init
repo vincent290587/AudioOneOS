@@ -1,0 +1,37 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          genremap
+# Required-Start:    $local_fs $network $syslog
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Genre map: choose what Spotify plays next
+### END INIT INFO
+
+PIDFILE=/run/genremap.pid
+# its memory, routes and the map are petalinux's, like Spotify's client
+export HOME=/home/petalinux
+SITE=$HOME/genre-map/site
+
+case "$1" in
+start)
+	[ -f $SITE/towns.json ] || { echo "genremap: no map in $SITE"; exit 0; }
+	echo "Starting genremap"
+	start-stop-daemon -S -b -m -p $PIDFILE -c petalinux -N 5 -x /usr/bin/python3 -- \
+		/usr/share/genremap/route.py $SITE 8099
+	;;
+stop)
+	echo "Stopping genremap"
+	start-stop-daemon -K -p $PIDFILE -s TERM --retry 5
+	rm -f $PIDFILE
+	;;
+restart)
+	$0 stop
+	$0 start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0

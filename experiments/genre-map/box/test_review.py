@@ -143,6 +143,16 @@ class Review(unittest.TestCase):
     def test_what_plays_is_known_as_from_the_concert(self):
         self.festival(["Title41"]); self.r.replace([{"id": "f1"}]); self.r.look(); self.r.step(); self.end(); self.turn(); self.r.step(); self.assertTrue(self.r.state()["playing"]["night"]); self.assertEqual(self.r.state()["playing"]["id"], "f1")
 
+    def test_a_new_map_is_noticed_once_it_is_whole(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = d + "/towns.json"
+            with open(f, "w") as x: x.write('{"a": 1}')
+            was = os.stat(f).st_mtime_ns; self.assertFalse(route.renewed(f, was))
+            with open(f, "w") as x: x.write('{"a": ')
+            os.utime(f, ns=(1, 1)); self.assertFalse(route.renewed(f, was))
+            with open(f, "w") as x: x.write('{"a": 2}')
+            os.utime(f, ns=(2, 2)); self.assertTrue(route.renewed(f, was)); os.remove(f); self.assertFalse(route.renewed(f, was))
+
     def test_parts_are_different_songs(self):
         t = packs.title
         self.assertNotEqual(t("The Power To Believe (Pt. II)"), t("The Power To Believe (Pt. III)")); self.assertNotEqual(t("Shine On - Part One"), t("Shine On - Part Two"))

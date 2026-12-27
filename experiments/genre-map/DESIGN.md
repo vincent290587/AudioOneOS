@@ -107,6 +107,17 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   again, less and less often. A question it refuses is put aside and the next
   song is looked for.
 
+## On the box
+
+- **The program is in the image, the map isn't** (user: permanent). The map holds
+  the listener's artists, and changes more often than the software: it lies in
+  `~petalinux/genre-map/site`, beside the memory, the expeditions and the route,
+  on the data partition that updates keep.
+- **A new map needs no password.** The service sees a new, whole `towns.json`
+  and starts itself again in the same process.
+- It runs as `petalinux`, like Spotify's client, and below the player's
+  priority. The caretaker restarts it, but never reboots the box for it.
+
 ## Safety and privacy
 
 - Only on the home network. The service answers to the box's address and local
@@ -166,7 +177,6 @@ we know.
 
 ## Known limits
 
-- The trial service has to be started again after a reboot.
 - No pause button (user): pausing is done in Spotify's app or on the box. A
   route drawn while paused in a song's last second starts one song late.
 - With another source playing (AirPlay, CD, radio) the route waits. What Next
