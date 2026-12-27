@@ -1,4 +1,9 @@
-# Adding to the genre map
+# Genre map: guide
+
+First how to add a country or a festival, then how the map came about: the
+artists, their genres and the rivers. Why it was made so: `DESIGN.md`.
+
+# Adding
 
 Everything happens on the PC, in this folder (`experiments/genre-map`), with the
 box on: `build.py` asks it for the last songs. Nothing changes on the box before
@@ -101,3 +106,91 @@ end of the file. There are places for five harbours on the coast.
   name as Spotify does, or take it out of the list.
 - **Is the page empty or broken?** Look at `index.html` before sending. On the
   box, `grep genremap: /var/log/messages` says what the service thinks.
+
+# How the map came about
+
+## Where the artists come from
+
+**Discoveries (brown towns), `pool.py` and `choose.py`.** For each genre,
+ListenBrainz gives up to 100 songs with that tag in each of three bands, by how
+much its listeners play them:
+
+| On the map | Band (0 is the most played) |
+|---|---|
+| Famous | 0 to 15 % |
+| In between | 15 to 45 % |
+| Hidden | 45 to 90 % |
+
+Of these about 14,700 songs, nine per band were kept: 27 per genre, 1,345 songs by
+1,254 artists. A song is kept if its tags say that it belongs (below), and:
+
+- it has a cover, and isn't by "Various Artists";
+- live versions, remixes, demos, edits and the like come last;
+- an artist comes once per genre while there are enough others, and at most
+  four times on the whole map.
+
+Among those that pass, the surest come first. Nobody picked them by taste.
+
+**Your artists (gold towns), `liked.py` and `mine.py`.** All 811 artists of your
+liked songs in December 2026, the first artist of each song. 644 have a place;
+for 167 no genre could be found. Those already chosen as a discovery turned gold
+where they were, the others got a town of their own.
+
+**Festivals:** everybody in Wikipedia's line-up of that year (`festivals.py`).
+
+## How an artist gets a genre
+
+Genres are tags that people gave on MusicBrainz, with votes, to a song, its
+album and its artist. No computer listened to the music.
+
+**Discoveries.** Only tags that are countries of the map count. The genre must
+have at least a third of the votes of the artist's strongest one, and mustn't be
+missing on the album, unless the song itself is clearly tagged with it. Then the song gets points for its rank and
+share of votes: song and artist count 3 each, album 2. Under 1.4 it is out. This
+keeps Coldplay out of Jazz, where one stray tag had put them.
+
+**Your artists**, in this order:
+
+1. **Their own tags** (519 artists). Tags that aren't a country help too: what
+   "electropop" or "garage rock revival" stand for was learnt from the artists in
+   the pool who have such a tag beside a country's, and for some common tags it
+   is written down (`ALIAS` in `mine.py`). Pop, Indie rock, Alternative rock,
+   Ambient and Folk count for less, so that the more precise genre wins.
+2. **Who they are listened to with** (125 artists without usable tags): the genre
+   most of their kin on ListenBrainz belong to.
+3. Otherwise they have no town.
+
+The highest score wins, so an artist of many styles stands in one country only.
+Wrong place? Change `"g"` for the artist in `mine.json` and run `build.py`. This is
+undone when `mine.py place` runs, as `country.py` does.
+
+## Where the countries lie
+
+Two genres are alike if they share artists: the more the same artists carry both
+tags, the closer (`similar.json`). `layout.py` tried many arrangements on a
+honeycomb and kept the one where most close kin are neighbours (77 %). That map
+was frozen, and countries added since got a free place by hand.
+
+Within a country, places mean nothing: towns are spread so that names have room.
+
+## The rivers: three ways on
+
+The red dashed lines from the end of your route (or from what plays, without a
+route) are suggestions, each to one town:
+
+| Label | Where it leads |
+|---|---|
+| Stay | the same country |
+| Next door | one of its closest kin, at most four, by likeness: not always a neighbour on the map |
+| Far away | a country beyond the 18 nearest |
+
+Within that it is chance. They take towns of the level you chose (Famous, In
+between, Hidden) that haven't played on this page and aren't on the route, if
+possible not close to each other. If a country has none left, a nearby one steps
+in. They are drawn again whenever the route or the song changes. A click makes it
+the last song of the route; Next on an empty route takes "Stay". On an
+archipelago they stay among its islands: "Stay" is the same year, the other two
+are other years.
+
+The thin **blue rivers** on the land are decoration. They run downhill from a
+country's hills to the nearest coast, in about half of the countries.
