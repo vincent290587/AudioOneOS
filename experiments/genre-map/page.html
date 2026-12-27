@@ -12,6 +12,10 @@
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
   canvas { transition: opacity .24s; } #ground { pointer-events: none; }
   #ferry { left: 16px; top: 16px; } #ferry button { padding: 10px 16px; } #fame[hidden], #ferry[hidden] { display: none; }
+  #star { flex: none; width: 40px; height: 40px; font-size: 24px; line-height: 1; color: #a87408; }
+  #trips { right: 16px; top: 66px; width: 320px; max-width: calc(100vw - 32px); max-height: calc(100vh - 190px); overflow: auto; padding: 14px; } #trips[hidden] { display: none; }
+  #save { display: flex; gap: 8px; } #name { flex: 1; min-width: 0; font: inherit; color: inherit; background: #fffdf8; border: 1px solid var(--edge); border-radius: 2px; padding: 8px 10px; } #name:focus-visible { outline: 3px solid var(--route); } #save button { background: var(--ink); color: #fff; padding: 0 14px; border-radius: 2px; }
+  #none { margin: 12px 0 0; color: var(--soft); } #list div { display: flex; align-items: center; border-top: 1px solid var(--edge); } #list div:first-child { margin-top: 12px; } #list .go { flex: 1; min-width: 0; text-align: left; padding: 9px 4px; } #list .go b, #list .go span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #list .go span { color: var(--soft); font-size: 14px; } #list .go:hover b { color: var(--route); } #list .x { padding: 8px 10px; color: var(--soft); }
   @media (prefers-reduced-motion: reduce) { canvas { transition: none; } }
   canvas:focus-visible { outline: none; } canvas.over { cursor: pointer; } canvas.pan { cursor: grabbing; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -40,6 +44,7 @@
   #legend { left: 16px; bottom: 108px; padding: 5px 14px 5px 4px; pointer-events: none; }
   #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--ink); background: #e0a21a; margin: 0 7px 0 10px; } #legend i.d { background: #8a5a4b; margin-left: 18px; }
   #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 8px 12px; border-radius: 3px; max-width: 300px; display: none; }
+  #tip b { display: block; } #tip span { color: #ffffffc4; font-size: 14px; }
   #toast { position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 8px 9px 16px; border-radius: 3px; opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; }
   #toast.on { opacity: 1; pointer-events: auto; } #toast button { text-decoration: underline; padding: 4px 8px; }
   #toast span { padding-right: 8px; }
@@ -52,13 +57,14 @@
 <div id="fame" class="panel" role="group" aria-label="How well known the songs are">
   <button data-b="known">Famous</button><button data-b="between">In between</button><button data-b="deep">Hidden</button>
 </div>
-<div id="zoom" class="panel"><button id="here">Where I am</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button></div>
+<div id="zoom" class="panel"><button id="trip" hidden aria-expanded="false">Expeditions</button><button id="here">Where I am</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button></div>
 <div id="bar" class="panel">
-  <div id="now"></div><button id="skip">Next</button>
+  <div id="now"></div><button id="star" hidden aria-pressed="false">☆</button><button id="skip">Next</button>
   <div id="queue"></div><button id="clear" hidden>Clear</button>
 </div>
 <div id="legend" class="panel"><i></i>Your artists<i class="d"></i>Discoveries</div>
 <div id="ferry" class="panel" hidden><button>← Ferry to the mainland</button></div>
+<div id="trips" class="panel" hidden><form id="save"><input id="name" maxlength="60" placeholder="Name this route" aria-label="Name this route"><button>Save</button></form><p id="none">Draw a route, give it a name, and travel it again another day with other songs.</p><div id="list"></div></div>
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
 <script>
 "use strict";
@@ -151,7 +157,7 @@ function chooseRivers() {
 /* ---------------------------------------------------- the ground, WebGL -- */
 const gv = $("ground"), gl = gv.getContext("webgl2", { antialias: false, alpha: false }); let ground = null, shown = "";
 const FRAG = `#version 300 es
-precision highp float; precision highp int; out vec4 o; uniform vec2 uCam, uMid; uniform float uScale; uniform vec4 uG[64]; uniform float uAlt[64]; uniform vec3 uLand[7]; uniform int uN;
+precision highp float; precision highp int; out vec4 o; uniform vec2 uCam, uMid; uniform float uScale; uniform vec4 uG[64]; uniform float uAlt[64]; uniform vec3 uLand[7]; uniform int uN; uniform sampler2D uFog; uniform vec4 uRect; uniform float uFogOn;
 float hash(ivec2 p){ uint h=uint(p.x)*374761393u+uint(p.y)*668265263u; h=(h^(h>>13))*1274126177u; return float(h^(h>>16))/4294967296.; }
 float noise(vec2 p){ ivec2 i=ivec2(floor(p)); vec2 f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+ivec2(1,0)),f.x),mix(hash(i+ivec2(0,1)),hash(i+ivec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ return noise(p*1.+0.)*.55+noise(p*2.1+vec2(9.,0.))*.28+noise(p*4.3+vec2(0.,5.))*.17; }
@@ -171,6 +177,9 @@ void main(){
   vec3 c=mix(mix(base,vec3(.985,.965,.92),.22),deep,band*.62);
   float e=2.6, h=hills(p), sh=(hills(p+vec2(e,0.))-h)*.8+(hills(p+vec2(0.,e))-h)*.8, high=smoothstep(.5,.9,h)*smoothstep(4.,34.,edge);
   c*=1.+clamp(sh*1.0,-.13,.09)*(.18+.82*high);
+  // land nobody has heard yet is pale, as on a map drawn from hearsay
+  float known=smoothstep(.22,.62,texture(uFog,(mix(p,w,.3)-uRect.xy)/uRect.zw).r+(fbm(p/24.+vec2(11.,60.))-.5)*.34);
+  c=mix(c,mix(vec3(.955,.935,.89)*(.45+.55*dot(c,vec3(.333))/dot(base,vec3(.333))),c,.26),uFogOn*(1.-known));
   if(front) c=mix(c,vec3(.66,.33,.29),.34*smoothstep(8.,1.,border)*smoothstep(0.,7.,coast));
   float lw=front?1.6:.8; vec3 line=front?vec3(.42,.12,.12):vec3(.47,.33,.27);
   c=mix(c,line,(front?.95:.75)*smoothstep((lw+.8)*px,max(lw-.5,0.)*px,border));
@@ -185,11 +194,20 @@ function initGround() {
   const q = gl.createProgram(), add = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x)); gl.attachShader(q, x); };
   add(gl.VERTEX_SHADER, `#version 300 es\nvoid main(){ gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.); }`); add(gl.FRAGMENT_SHADER, FRAG); gl.linkProgram(q); gl.useProgram(q); const u = n => gl.getUniformLocation(q, n);
   gl.uniform3fv(u("uLand"), LANDS.flat().map(v => v / 255));
-  ground = { G: u("uG"), alt: u("uAlt"), n: u("uN"), cam: u("uCam"), mid: u("uMid"), scale: u("uScale") };
+  ground = { G: u("uG"), alt: u("uAlt"), n: u("uN"), rect: u("uRect"), fogOn: u("uFogOn"), cam: u("uCam"), mid: u("uMid"), scale: u("uScale") };
+}
+// what has been heard, as spots of light on a small picture of the chart
+const fog = { cv: document.createElement("canvas"), on: false, stale: true, tex: null };
+function paintFog() {
+  fog.stale = false; const { l, r, t, b } = chart, k = 900 / (r - l), f = fog.cv, x = f.getContext("2d", { willReadFrequently: true }); f.width = 900; f.height = Math.round((b - t) * k); x.fillStyle = "#000"; x.fillRect(0, 0, f.width, f.height); x.globalCompositeOperation = "lighter";
+  if (fog.on) for (const s of ALL.values()) if (s.heard && s.g.chart === chart) { const X = (s.x - l) * k, Y = (s.y - t) * k, R = 60 * k, q = x.createRadialGradient(X, Y, R * .3, X, Y, R); q.addColorStop(0, "#fff"); q.addColorStop(1, "#000"); x.fillStyle = q; x.fillRect(X - R, Y - R, 2 * R, 2 * R); }
+  if (!fog.tex) { fog.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, fog.tex); for (const [a, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, v); }
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f); gl.uniform4f(ground.rect, l, t, r - l, b - t); gl.uniform1f(ground.fogOn, +fog.on);
 }
 function drawGround() {
   if (!ground) return; const key = [cam.x, cam.y, cam.z, VW, VH].join(); if (key === shown) return; shown = key;
-  if (ground.chart !== chart) { ground.chart = chart; const l = chart.g; gl.uniform4fv(ground.G, l.flatMap(g => [g.ax ?? g.x, g.ay ?? g.y, g.r, g.tint])); gl.uniform1fv(ground.alt, l.map(g => +g.alt)); gl.uniform1i(ground.n, l.length); }
+  if (ground.chart !== chart) { ground.chart = chart; fog.stale = true; const l = chart.g; gl.uniform4fv(ground.G, l.flatMap(g => [g.ax ?? g.x, g.ay ?? g.y, g.r, g.tint])); gl.uniform1fv(ground.alt, l.map(g => +g.alt)); gl.uniform1i(ground.n, l.length); }
+  if (fog.stale) paintFog();
   gl.viewport(0, 0, gv.width, gv.height); gl.uniform2f(ground.cam, cam.x, cam.y); gl.uniform2f(ground.mid, gv.width / 2, gv.height - (VH - 92) / 2 * gdpr); gl.uniform1f(ground.scale, scale() * gdpr); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 // rivers run from the hills down to the nearest coast
@@ -263,6 +281,7 @@ function draw(T) {
     text(p.ferry.name, ex, ey, `italic 700 15px ${SANS}`, 0, "#f6f1e7", on ? "#b01e28" : "#23566b"); }
   // an artist's other years, while you point at them
   if (hover && hover.g && hover.g.island) { c.strokeStyle = "#35251e"; c.lineWidth = 1.6; c.setLineDash([2, 6]); for (const g of chart.g) for (const s of g.songs.known) if (s !== hover && plain(s.a) === plain(hover.a)) { curve([sx(hover.x), sy(hover.y)], [sx(s.x), sy(s.y)], .14); c.stroke(); c.beginPath(); c.arc(sx(s.x), sy(s.y), 9, 0, 7); c.setLineDash([]); c.stroke(); c.setLineDash([2, 6]); } c.setLineDash([]); }
+  if (shownTrip) { c.strokeStyle = "#23566b"; c.fillStyle = "#23566b"; c.lineWidth = 3; c.setLineDash([7, 6]); for (let i = 0; i < shownTrip.length; i++) { const s = shownTrip[i], n = shownTrip[i + 1]; if (s.g.chart !== chart) continue; if (n && n.g.chart === chart) { curve([sx(s.x), sy(s.y)], [sx(n.x), sy(n.y)], .08); c.stroke(); } c.beginPath(); c.arc(sx(s.x), sy(s.y), 6, 0, 7); c.fill(); } c.setLineDash([]); }
   // the route: now, then the queue
   const pts = [now, ...queue]; c.lineWidth = 4; c.strokeStyle = "#b01e28";
   const leg = (a, b, bend) => { const A = a.g.chart, B = b.g.chart, l = A === B ? A === chart ? [[a, b]] : [] : A === chart ? [[a, port(A, B)]] : B === chart ? [[port(B, A), b]] : []; for (const [p, q] of l) { curve([sx(p.x), sy(p.y)], [sx(q.x), sy(q.y)], bend); c.stroke(); } };
@@ -316,15 +335,34 @@ function take(st) {
   if (p.title && p.uri !== heard.uri) { const o = spot(p); if (o.town) begun.add(o.town); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
   heard = p;
   if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length) toast(`Not on Spotify: ${lost.map(s => s.a).join(", ")}`); fresh2 = true; }
+  if (st.world !== take.world) { take.world = st.world; explore(); }
+  if (String(st.trips) !== take.trips) { take.trips = String(st.trips); listTrips(); }
+  if (st.starred !== take.starred || fresh2) { take.starred = st.starred; $("star").hidden = !p.title; $("star").textContent = st.starred ? "★" : "☆"; $("star").setAttribute("aria-pressed", !!st.starred); $("star").title = st.starred ? "Take the star away" : "Star this song: its artist's town turns gold"; }
   if (st.note && st.note !== take.note) toast(st.note); take.note = st.note; if (fresh2) { chooseRivers(); bar(); }
 }
+// the land heard so far, and the towns gone gold
+async function explore() {
+  try { const w = await (await fetch("/api/world")).json(), h = new Set(w.heard), g = new Set(w.starred), old = [...ALL.values()].filter(s => s.mine).length; for (const [i, s] of ALL) { s.first ??= !!s.mine; s.heard = h.has(i); s.mine = s.first || g.has(i); }
+    if (explore.done && [...ALL.values()].filter(s => s.mine).length > old) toast("A town turned gold"); explore.done = true; fog.on = true; fog.stale = true; shown = ""; needs = true; } catch (e) { take.world = null; }
+}
+/* Expeditions: routes kept by name. The box keeps the towns; the songs are drawn anew. */
+let trips = [], shownTrip = null;
+async function listTrips() { try { trips = await (await fetch("/api/trips")).json(); } catch (e) { take.trips = null; return; }
+  $("list").replaceChildren(...trips.map(e => { const d = document.createElement("div"), go = document.createElement("button"), x = document.createElement("button"), l = e.ids.map(i => ALL.get(i)).filter(Boolean), n = [...new Set(l.map(s => s.g.name))];
+    go.className = "go"; const b = document.createElement("b"), t = document.createElement("span"); b.textContent = e.name; t.textContent = `${l.length} stops, ${n[0] || "nowhere"}${n.length > 1 ? " to " + n.at(-1) : ""}`; go.append(b, t); go.onclick = () => travel(e, l); go.onpointerenter = go.onfocus = () => { shownTrip = l; needs = true; }; go.onpointerleave = go.onblur = () => { shownTrip = null; needs = true; };
+    x.textContent = "×"; x.className = "x"; x.setAttribute("aria-label", `Forget ${e.name}`); x.onclick = () => { if (x.dataset.sure) return box("/api/trips", { name: e.name, drop: true }); x.dataset.sure = 1; x.textContent = "Forget?"; setTimeout(() => { delete x.dataset.sure; x.textContent = "×"; }, 3000); }; d.append(go, x); return d; }));
+  $("none").hidden = trips.length > 0; }
+function travel(e, l) { const more = l.filter(s => !queue.includes(s) && s !== now.town).slice(0, 200 - queue.length); shownTrip = null; if (!more.length) return toast("All of it is on your route already"); change(() => queue.push(...more), `${e.name}: ${more.length} stops, with other songs`); $("trips").hidden = true; }
+if (LIVE) { $("trip").hidden = false; $("trip").onclick = () => { $("trips").hidden = !$("trips").hidden; $("trip").setAttribute("aria-expanded", !$("trips").hidden); };
+  $("save").onsubmit = async e => { e.preventDefault(); const n = $("name").value.trim(); if (!queue.length) return toast("Draw a route first"); if (!n) return $("name").focus(); if (trips.some(t => t.name.toLowerCase() === n.toLowerCase()) && $("save").dataset.sure !== n) { $("save").dataset.sure = n; return toast(`${n} exists. Save again to replace it`); } delete $("save").dataset.sure; await box("/api/trips", { name: n }); if (!offline) { $("name").value = ""; toast(`Saved: ${n}`); } };
+  $("star").onclick = () => box("/api/star", { title: heard.title }); }
 if (LIVE) { setInterval(() => { if (!document.hidden) box("/api/state"); }, 1500); addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
 
 /* ------------------------------------------------------------ playing -- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
 function bar() {
   $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.lost ? "Not on the map" : esc(now.g.name)}</span></div>`;
-  $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click a cover, click a genre for a surprise, or drag across the map to draw a route.</div>`;
+  $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click an artist, click a genre for a surprise, or drag across the map to draw a route.</div>`;
   queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${what(s).t}`); $("queue").append(b); });
   $("clear").hidden = !queue.length; needs = true;
 }
@@ -384,9 +422,10 @@ cv.onpointermove = e => {
 let peekT = 0, asked = null;
 // what the town would play: the box has already drawn it
 async function peek(h, again) { asked = h; try { const r = await (await fetch("/api/peek?id=" + encodeURIComponent(h.id))).json(); if (r.t) { h.pick = { t: r.t, img: r.img, liked: r.liked }; h.vague = false; needs = true; } else if (!again) { h.vague = true; h.pick = null; setTimeout(() => peek(h, true), 2500); } if (hover === h) hint(h); } catch (e) {} setTimeout(() => { if (asked === h) asked = null; }, 4000); }
+const tally = g => { const l = new Map(); for (const s of ALL.values()) if (s.g === g) l.set(plain(s.a), l.get(plain(s.a)) || s.heard); return `${[...l.values()].filter(Boolean).length} of ${l.size} artists heard`; };
 function hint(h) {
   const t = $("tip"), w = what(h);
-  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
 }
 function place(h, x, y) { const t = $("tip");
   t.style.display = "block"; const b = t.getBoundingClientRect(), o = queue.includes(h) ? 18 + size() * .5 : 18; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
@@ -397,7 +436,7 @@ cv.onpointercancel = () => { down = route = null; needs = true; };
 cv.onpointerleave = () => { hover = null; $("tip").style.display = "none"; needs = true; };
 cv.oncontextmenu = e => e.preventDefault();
 cv.addEventListener("wheel", e => { e.preventDefault(); $("tip").style.display = "none"; zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), e.clientX, e.clientY); }, { passive: false });
-addEventListener("keydown", e => { if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return; if (e.key === " ") { space = true; e.preventDefault(); }
+addEventListener("keydown", e => { if (e.target.tagName === "INPUT") return; if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return; if (e.key === " ") { space = true; e.preventDefault(); }
   const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (m) { const o = want || { ...cam }; want = bound({ z: o.z, x: o.x + m[0] * 120 / o.z, y: o.y + m[1] * 120 / o.z }); }
   if (e.key === "+" || e.key === "=") zoomAt(1.4); if (e.key === "-") zoomAt(1 / 1.4); if (e.key === "Escape") { down = route = null; needs = true; } });
 addEventListener("keyup", e => { if (e.key === " ") space = false; });

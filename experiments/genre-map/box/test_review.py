@@ -78,6 +78,51 @@ class Review(unittest.TestCase):
         self.r.replace(songs(1, 2)); self.r.next(); self.r.once(); self.assertNotIn(("next",), self.f.said); self.r.look(); self.r.once(); self.r.once(); self.assertEqual(self.r.state()["playing"]["id"], "s1"); self.assertEqual(self.f.said.count(("next",)), 1)
         self.r.replace(songs(3)); self.r.next(); self.r.replace([]); self.r.once(); self.assertEqual(self.f.said.count(("next",)), 1)       # changed their mind
 
+    # -- stars, unexplored land, expeditions --
+
+    def starry(self):
+        class B(route.Box):
+            def __init__(s): super().__init__(); s.l, s.calls = [], []
+            def ask(s, path, body=None):
+                s.calls.append((path, body))
+                if path == "/api/star": s.l = [{"id": "1", "title": self.f.st["title"], "artist": self.f.st["artist"], "spotify_uri": self.f.st["uri"]}] + s.l
+                if path == "/api/unstar": s.l = [i for i in s.l if i["id"] != body["id"]]
+                return list(s.l)
+        self.r.box = B(); return self.r.box
+
+    def test_starring_a_discovery_makes_its_town_gold(self):
+        b = self.starry(); self.go(3); self.end(); self.turn(); age = self.r.state()["world"]; self.assertEqual(self.p.world()["starred"], []); self.assertFalse(self.r.state()["starred"])
+        self.assertTrue(self.r.star(self.f.st["title"])); self.assertEqual(self.p.world()["starred"], ["s3"]); self.assertTrue(self.r.state()["starred"]); self.assertNotEqual(self.r.state()["world"], age)
+        self.assertTrue(self.r.star(self.f.st["title"])); self.assertEqual(self.p.world()["starred"], []); self.assertEqual(b.l, [])
+
+    def test_star_only_the_song_the_page_showed(self):
+        b = self.starry(); self.r.step(); self.assertFalse(self.r.star("Something else")); self.assertFalse(self.r.star(None)); self.assertEqual(b.calls, [])
+
+    def test_a_starred_song_joins_the_liked_ones(self):
+        self.p.star([{"title": "Starred", "artist": "Artist2, Somebody", "spotify_uri": U % 77}, {"title": "x", "artist": "Not On The Map"}, {"title": "Show", "artist": ""}]); seen = set()
+        for _ in range(12): s = self.p.draw("s2", True); seen.add(s["t"]); self.p.heard("artist2", s["t"])
+        self.assertIn("Starred", seen); self.assertEqual(len(seen), 5)
+
+    def test_star_with_the_box_away(self):
+        b = self.starry(); self.r.step(); b.ask = lambda *a: (_ for _ in ()).throw(OSError("away")); self.r.once(); self.assertRaises(OSError, self.r.star, self.f.st["title"]); self.assertEqual(self.r.state()["playing"]["title"], self.f.st["title"])
+
+    def test_land_is_explored_by_hearing(self):
+        self.assertEqual(self.p.world()["heard"], []); age = self.p.age(); self.p.draw("s2", True); self.assertEqual(self.p.world()["heard"], []); self.p.heard("artist2", "Title2"); self.assertEqual(self.p.world()["heard"], ["s2"]); self.assertNotEqual(self.p.age(), age)
+
+    def test_an_expedition_is_the_whole_route_and_brings_other_songs(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.r.trips = route.Expeditions(d + "/e.json"); self.go(1, 2, 3); first = {s["id"]: s["t"] for s in self.r.songs}; self.end(); self.turn()
+            self.assertEqual(self.r.trip(), ["s1", "s2", "s3"]); self.assertTrue(self.r.trips.change("  Night   drive ", self.r.trip()))
+            for _ in range(2): self.end(); self.turn()
+            e = route.Expeditions(d + "/e.json").l; self.assertEqual([(x["name"], x["ids"]) for x in e], [("Night drive", ["s1", "s2", "s3"])])
+            self.r.replace([{"id": i} for i in e[0]["ids"]]); [None for _ in range(5) if self.r.look()]; self.assertTrue(all(s["t"] != first[s["id"]] for s in self.r.songs), self.r.songs); self.assertEqual(self.r.trip(), ["s1", "s2", "s3"])
+            self.r.trips.change("night DRIVE", ["s4"]); self.assertEqual(len(self.r.trips.l), 1); self.r.trips.change("Night drive"); self.assertEqual(route.Expeditions(d + "/e.json").l, []); self.assertFalse(self.r.trips.change("  ", ["s1"]))
+
+    def test_broken_expeditions_are_kept_aside(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + "/e.json", "w") as f: f.write("[{broken")
+            e = route.Expeditions(d + "/e.json"); e.change("New", ["s1"]); self.assertEqual(sorted(os.listdir(d)), ["e.json", "e.json.broken"])
+
     def test_parts_are_different_songs(self):
         t = packs.title
         self.assertNotEqual(t("The Power To Believe (Pt. II)"), t("The Power To Believe (Pt. III)")); self.assertNotEqual(t("Shine On - Part One"), t("Shine On - Part Two"))

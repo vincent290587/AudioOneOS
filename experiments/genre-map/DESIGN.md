@@ -44,6 +44,22 @@ whole route when it is changed, so several can be open.
 - **Famous / In between / Hidden** choose which discoveries are shown, by
   how much they are listened to.
 
+## Unexplored land, gold, expeditions (user)
+
+- **Land is pale until heard.** Every artist heard lets the colour in around
+  their towns, on the mainland and the islands alike. It isn't per country: a
+  spot shows where one has been. Heard means a song of theirs began on the box
+  since the memory was started (26 December 2026), also from Spotify's app;
+  liked artists aren't counted as heard. The hint of a country says how many.
+- **Gold rush.** The star beside the playing song is the box's own star
+  (`/api/star`), so it also lands in the box's list and its Spotify playlist.
+  Any starred song on the box turns its artist's town gold, and joins the liked
+  songs that town draws from. Likes given in Spotify's app aren't seen: the
+  box's Spotify link has no permission to read them.
+- **Expeditions** keep the towns of a route, played ones included, not the
+  songs: travelling one again draws others. It is added to the route like a
+  line. Kept on the box in `~/genre-map/expeditions.json`.
+
 ## From a line to towns
 
 - One song per 52 units of line in a country: 3 to 5 through the middle, 1 or 2

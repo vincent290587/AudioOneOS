@@ -31,6 +31,15 @@ def more(t):
 f.find, f.songs_of = find, more
 
 
+class Stars(route.Box):
+    l = []
+
+    def ask(self, path, body=None):
+        if path == "/api/star": Stars.l = [{"id": "1", "title": f.st["title"], "artist": f.st["artist"]}] + Stars.l
+        if path == "/api/unstar": Stars.l = [i for i in Stars.l if i["id"] != body["id"]]
+        return list(Stars.l)
+
+
 class Handler(route.Handler):
     down, page = False, 0
 
@@ -50,4 +59,5 @@ class Handler(route.Handler):
 if __name__ == "__main__":
     s = route.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler); s.daemon_threads = True; s.folder = sys.argv[2]
     s.route = route.Route(f, songs.Songs(f, T, None, random.Random(3)))
+    s.route.box = Stars()
     threading.Thread(target=s.route.run, daemon=True).start(); s.serve_forever()

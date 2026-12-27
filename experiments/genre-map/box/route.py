@@ -7,13 +7,14 @@ It keeps the route and hands Spotify one song at a time, shortly before the
 current one ends: Spotify's client can add to its queue but not take away,
 so everything not handed over yet can still be changed. It uses the
 installed audiolib's code to search Spotify and to follow its client."""
-import importlib.machinery, importlib.util, json, logging, os, re, subprocess, sys, threading, time
+import importlib.machinery, importlib.util, json, logging, os, re, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import songs
 
 AHEAD = 30          # hand the next song over this long before the end (s)
 CTL = "/usr/bin/soloist-ctl"
 MEMORY = os.path.expanduser("~/genre-map/memory.json")    # what was heard; stays over reboots
+EXPEDITIONS = os.path.expanduser("~/genre-map/expeditions.json")
 log = logging.getLogger("route")
 
 
@@ -93,6 +94,61 @@ class Client:
         return songs.sift(got, who) if who else []
 
 
+class Box:
+    """The box's own starred songs, through its own page's API."""
+
+    def __init__(self, url="http://127.0.0.1"):
+        self.url, self.items, self.told = url, [], 0.0
+
+    def ask(self, path, body=None):
+        r = urllib.request.Request(self.url + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(r, timeout=6) as f:
+            return json.loads(f.read() or b"null")
+
+    def look(self):
+        self.items = [i for i in self.ask("/api/starred") if isinstance(i, dict)]
+        return self.items
+
+    def entry(self, title, artist):
+        """The star of a song, if it has one."""
+        t, k = songs.title(title), who(artist)
+        return next((i for i in self.items if songs.title(i.get("title")) == t and who(i.get("artist")) == k), None) if t else None
+
+
+class Expeditions:
+    """Routes kept by name: the towns, not the songs, so that travelling one
+    again brings other songs."""
+
+    def __init__(self, file=None):
+        self.file, self.l, self.lock = file, [], threading.Lock()
+        try:
+            if file:
+                with open(file) as f:
+                    self.l = [{"name": str(e["name"]), "ids": [str(i) for i in e["ids"]], "at": int(e["at"])} for e in json.load(f)]
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.warning("%s can't be read: %s", file, e)
+            try:
+                os.replace(file, file + ".broken")      # saving mustn't write over it
+            except OSError:
+                pass
+
+    def change(self, name, ids=None):
+        """Keep the towns under a name, or without towns drop the name."""
+        name = " ".join(str(name).split())[:60]
+        if not name:
+            return False
+        with self.lock:
+            l = [e for e in self.l if e["name"].lower() != name.lower()]
+            if ids:
+                l = ([{"name": name, "ids": ids, "at": int(time.time())}] + l)[:100]
+            if self.file:
+                songs.write(self.file, json.dumps(l, ensure_ascii=False))
+            self.l = l
+        return True
+
+
 class Route:
     """The songs to come. Each has a state: new, found, missing, or handed
     (in Spotify's own queue, no longer ours to change)."""
@@ -102,6 +158,7 @@ class Route:
         self.songs, self.dropped, self.rev, self.note, self.wanted = [], [], 0, "", []
         self.playing, self.told, self.done = None, None, (None, None)
         self.eager, self.begun, self.later, self.fails, self.seen = False, [], 0.0, 0, None
+        self.trail, self.box, self.trips = [], None, Expeditions()     # trail: the towns of this route already behind us
         self.wake = threading.Event()
         if file and os.path.exists(file):
             try:
@@ -109,6 +166,7 @@ class Route:
                     d = json.load(f)
                 self.songs = [{k: s[k] for k in ("id", "a", "t", "uri", "img", "state")} for s in d["songs"] if s["id"] in pick.towns]
                 self.dropped, self.done = list(d["dropped"]), tuple(d["done"])
+                self.trail = [i for i in d.get("trail", []) if i in pick.towns]
             except (OSError, ValueError, KeyError, TypeError) as e:
                 log.warning("%s can't be read (%s): an empty route", file, e)
             self.rev = int(time.time())     # so that open pages look again
@@ -118,7 +176,7 @@ class Route:
         with self.lock:
             if not self.file or self.saved == self.rev:
                 return
-            d = {"songs": self.songs, "dropped": self.dropped, "done": self.done}
+            d = {"songs": self.songs, "dropped": self.dropped, "done": self.done, "trail": self.trail}
             songs.write(self.file, json.dumps(d))
             self.saved = self.rev
 
@@ -148,6 +206,8 @@ class Route:
                 # wanted again while still in Spotify's queue: not a second time
                 self.dropped.remove(back)
                 new = [back] + [x for x in new if x["id"] != back["id"]]
+            if new and not self.songs:          # a new route, not more of the last
+                self.trail = []
             self.songs, self.note = new, ""
             self.eager = self.eager and bool(new)
             self.rev += 1
@@ -313,6 +373,7 @@ class Route:
                 self.pick.heard(self.pick.towns[self.songs[i]["id"]]["k"], self.songs[i]["t"])
                 self.rev += 1
                 self.begun = self.begun[-20:] + [(self.songs[i]["id"], self.rev)]
+                self.trail = (self.trail + [self.songs[i]["id"]])[-200:]
                 self.songs = self.songs[i + 1:]
             elif uri and self.done[0] == uri:
                 self.playing = {**st, "id": self.done[1]}
@@ -330,10 +391,33 @@ class Route:
             if s and s["state"] == "found" and st.get("duration") and left < AHEAD:
                 self.hand(s)
 
+    def trip(self):
+        """The whole route: what is behind us and what is to come."""
+        with self.lock:
+            return list(dict.fromkeys(self.trail + [s["id"] for s in self.songs]))[:200]
+
+    def star(self, title):
+        """Star what plays, or take its star away. title: what the page
+        showed, in case another song has begun."""
+        p = self.playing or {}
+        if not self.box or not p.get("title") or p["title"] != title:
+            return False
+        e = self.box.entry(p["title"], p.get("artist"))
+        self.box.ask("/api/unstar" if e else "/api/star", {"id": e["id"]} if e else {})
+        self.pick.star(self.box.look())
+        return True
+
+    def stars(self):
+        """Now and then: songs are also starred on the box's own page."""
+        if self.box and time.monotonic() - self.box.told > 20:
+            self.box.told = time.monotonic()
+            self.pick.star(self.box.look())
+
     def state(self):
         with self.lock:
             p = self.playing or {}
-            return {"rev": self.rev, "note": self.note,
+            return {"world": self.pick.age(), "trips": [e["at"] for e in self.trips.l], "starred": bool(self.box and p.get("title") and self.box.entry(p["title"], p.get("artist"))),
+                    "rev": self.rev, "note": self.note,
                     "lately": self.pick.lately(),
                     "route": [{k: s[k] for k in ("id", "state", "t", "img")} for s in self.songs],
                     "playing": {k: p.get(k) for k in ("id", "title", "artist", "art", "uri", "status", "position", "duration", "active")}}
@@ -346,7 +430,7 @@ class Route:
 
     def once(self):
         """A failure of one doesn't keep the others from running."""
-        for f in (self.step, self.jump, self.save, self.pick.save):
+        for f in (self.step, self.jump, self.save, self.pick.save, self.stars):
             try:
                 f()
             except Exception as e:
@@ -394,6 +478,10 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 page = 0
             return self.answer(200, {**self.server.route.state(), "page": page})
+        if p == "/api/world":
+            return self.answer(200, self.server.route.pick.world())
+        if p == "/api/trips":
+            return self.answer(200, self.server.route.trips.l)
         if p == "/api/peek":
             return self.answer(200, self.server.route.peek(self.path.partition("?id=")[2]))
         p = "/index.html" if p == "/" else p
@@ -418,11 +506,20 @@ class Handler(BaseHTTPRequestHandler):
                 r.replace([s for s in body["songs"] if isinstance(s, dict)], rev if isinstance(rev, int) else None)
             elif self.path == "/api/next":
                 r.next()
+            elif self.path == "/api/star":
+                if not r.star(body.get("title")):
+                    return self.answer(409, {"error": "another song plays"})
+            elif self.path == "/api/trips":
+                if not r.trips.change(body.get("name") or "", None if body.get("drop") else r.trip()):
+                    return self.answer(400, {"error": "a name, please"})
             else:
                 return self.answer(404, {"error": "not here"})
             self.answer(200, r.state())
         except (ValueError, AttributeError):
             self.answer(400, {"error": "bad request"})
+        except OSError as e:
+            say("%s", e)
+            self.answer(502, {"error": "that didn't work"})
 
 
 def main():
@@ -434,6 +531,7 @@ def main():
     with open(os.path.join(folder, "towns.json")) as f:
         pick = songs.Songs(client, json.load(f), MEMORY)
     srv.folder, srv.route = folder, Route(client, pick, os.path.join(folder, "route.json"))
+    srv.route.box, srv.route.trips = Box(), Expeditions(EXPEDITIONS)
     threading.Thread(target=srv.route.run, daemon=True).start()
     log.info("the map is on port %d", port)
     srv.serve_forever()

@@ -4,7 +4,7 @@ Songs come like cards from a shuffled pack: at random, none twice until all
 were heard. A gold town draws from the songs the listener likes, and now and
 then (NEW) one by the same artist they haven't liked yet. A discovery opens
 with the song on the map, then draws from the artist's others on Spotify."""
-import json, logging, os, random, re, threading, time, unicodedata
+import json, logging, os, random, re, threading, time, unicodedata, zlib
 
 NEW = 0.25          # chance of a song not liked yet, once a liked one was heard
 RECENT = 3 * 86400  # an artist heard this lately gives way to others (s)
@@ -37,6 +37,7 @@ class Songs:
     def __init__(self, client, towns, file=None, rng=None):
         self.c, self.towns, self.file, self.rng = client, towns, file, rng or random.Random()
         self.lock, self.mem, self.changed = threading.RLock(), {}, False
+        self.stars = {}         # artist -> songs starred on the box
         self.by = {}
         for i, t in towns.items():
             self.by.setdefault(t["k"], []).append(i)
@@ -46,6 +47,34 @@ class Songs:
                     self.mem = {k: {**self.blank(), **m} for k, m in json.load(f).items()}
             except (OSError, ValueError, AttributeError, TypeError):
                 log.warning("%s can't be read: starting anew", file)
+
+    def liked(self, t):
+        """The liked songs of a town: from the list, and starred since."""
+        l = t.get("liked") or []
+        return l + [s for s in self.stars.get(t["k"], []) if all(title(s["t"]) != title(x["t"]) for x in l)]
+
+    def star(self, items):
+        """The box's starred songs, as it lists them."""
+        new = {}
+        for s in items:
+            k = key((s.get("artist") or "").split(",")[0])
+            if k in self.by and s.get("title"):
+                uri = s.get("spotify_uri") or ""
+                new.setdefault(k, []).append({"t": s["title"], "uri": uri if uri.startswith("spotify:track:") else "", "img": "", "id": s.get("id")})
+        with self.lock:
+            if new != self.stars:
+                self.stars = new
+
+    def world(self):
+        """What the map shows of the listener: the towns heard and starred."""
+        with self.lock:
+            ids = lambda ks: [i for k in ks for i in self.by.get(k, [])]
+            return {"heard": ids(k for k, m in self.mem.items() if m["at"]), "starred": ids(self.stars)}
+
+    def age(self):
+        """Changes when world() does."""
+        with self.lock:
+            return "%d.%s" % (sum(1 for m in self.mem.values() if m["at"]), zlib.crc32(" ".join(sorted(self.stars)).encode()))
 
     @staticmethod
     def blank():
@@ -61,9 +90,9 @@ class Songs:
         drawn for the artist's other towns, if they have any."""
         t = self.towns[i]
         used = set(m["heard"]) | set(m["gone"]) | {title(s["t"]) for x, s in m["next"].items() if x != i}
-        own = {title(s["t"]) for s in t.get("liked") or []}
+        own = {title(s["t"]) for s in self.liked(t)}
         liked, others = {}, {}
-        for s in t.get("liked") or []:
+        for s in self.liked(t):
             liked.setdefault(title(s["t"]), s)
         for s in ([] if t.get("own") else [t]) + (m["more"] or []):
             if title(s["t"]) not in own:
@@ -81,7 +110,7 @@ class Songs:
             if m["next"].get(i):
                 return m["next"][i]
             liked, others = self.pack(i, m)
-            opening = not t.get("liked") and others and title(others[0]["t"]) == title(t["t"])
+            opening = not self.liked(t) and others and title(others[0]["t"]) == title(t["t"])
             if opening:                                 # a discovery: the map's song first
                 return self.keep(i, m, others[0])
             if liked and (not m["heard"] or self.rng.random() >= NEW):
