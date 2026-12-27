@@ -1,5 +1,7 @@
 """audiohub: which source gets the output."""
 import configparser
+import os
+import subprocess
 import tempfile
 import unittest
 
@@ -104,6 +106,30 @@ class HubTest(unittest.TestCase):
     def test_rates(self):
         self.assertEqual(H.snap_rate(191000), 192000)
         self.assertIsNone(H.snap_rate(60000))
+
+
+class Lm75Test(unittest.TestCase):
+    """audiohub.init has the kernel look for the sensor once the PL is there."""
+
+    def wake(self, device=True, driver=False):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(d + "/bus/i2c/drivers/lm75")
+            if device:
+                os.makedirs(d + "/bus/i2c/devices/0-0049" + ("/driver" if driver else ""))
+            with open(common.path("audiohub", "audiohub.init")) as f:
+                text = f.read()
+            body = text[text.index("wake_lm75() {"):text.index('case "$1" in')]
+            subprocess.run(["sh", "-c", body + "wake_lm75"], env={**os.environ, "SYS": d}, check=True)
+            try:
+                with open(d + "/bus/i2c/drivers/lm75/bind") as f:
+                    return f.read()
+            except FileNotFoundError:
+                return None
+
+    def test_only_a_sensor_without_its_driver(self):
+        self.assertEqual(self.wake(), "0-0049\n")
+        self.assertIsNone(self.wake(driver=True))
+        self.assertIsNone(self.wake(device=False))
 
 
 if __name__ == "__main__":

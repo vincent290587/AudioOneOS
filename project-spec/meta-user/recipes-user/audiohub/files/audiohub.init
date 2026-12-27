@@ -67,9 +67,20 @@ load_fpga() {
 	sleep 2
 }
 
+# The board's temperature sensor (LM75, on I2C0) is wired through the PL. The
+# kernel looks for it 1.4 s after start, long before the PL is loaded, and
+# never again: have it look now. In the background: a sensor that doesn't
+# answer takes a second, and the sound mustn't wait for it.
+wake_lm75() {
+	D=${SYS:-/sys}/bus/i2c
+	[ -d $D/devices/0-0049 ] && [ ! -e $D/devices/0-0049/driver ] || return 0
+	echo 0-0049 > $D/drivers/lm75/bind
+}
+
 case "$1" in
 start)
 	load_fpga
+	wake_lm75 > /dev/null 2>&1 &
 	echo "Starting audiohub"
 	start-stop-daemon -S -b -m -p $PIDFILE -x /usr/bin/python3 -- $DAEMON
 	;;

@@ -525,8 +525,8 @@ integrity"):
   happened at a rate change ("acquired") or a glitch.
 - **Clock meters**: the CR45 and CR49 oscillators, counted over 1 s of
   FCLK0 (the PS crystal), with the extremes since start and the board
-  temperature (the LM75 when its driver is bound; on this board the Zynq
-  die sensor), so drift with temperature shows; and which clock the
+  temperature (the LM75, which audiohub.init wakes after loading the PL its
+  wires run through; else the Zynq die sensor), so drift with temperature shows; and which clock the
   TX runs from (the kernel's choice, from the route GPIO). The PS
   crystal is itself ~10 ppm off (see above), so the useful figure is
   `line_vs_cr45_ppm` / `line_vs_cr49_ppm`: the line's rate against the
