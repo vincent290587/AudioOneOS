@@ -506,7 +506,9 @@ class ApiTest(unittest.TestCase):
                 with open(f"{d}/{k}.m4a", "wb") as f:
                     f.write(bytes(range(100)))
             with open(d + "/index.json", "w") as f:
-                json.dump([dict(song, id="b", file="b.m4a", title="B"), dict(song, id="a", file="a.m4a")], f)
+                json.dump([dict(song, id="b", file="b.m4a", title="B"), dict(song, id="a", file="a.m4a", art="a.jpg")], f)
+            with open(d + "/a.jpg", "wb") as f:
+                f.write(b"jpeg")
             r, b = self.req("GET", "/api/kept/a/song?save=1")
             self.assertEqual((r.status, b, r.getheader("Content-Type")), (200, bytes(range(100)), "audio/mp4"))
             self.assertEqual(r.getheader("Content-Disposition"),
@@ -519,11 +521,16 @@ class ApiTest(unittest.TestCase):
                 r = c.getresponse()
                 self.assertEqual((r.status, r.read()), (code, bytes(want)), ask)
                 c.close()
-            for bad in ("a/art", "c/song", "../index.json", "a", "", "%2e%2e/song"):
+            self.assertEqual(self.req("GET", "/api/kept/a/art")[1], b"jpeg")
+            self.assertEqual(self.req("GET", "/api/cover?item=kept/a")[1], b"jpeg")
+            for bad in ("b/art", "c/song", "../index.json", "a", "", "%2e%2e/song"):
                 self.assertEqual(self.req("GET", "/api/kept/" + bad)[0].status, 404, bad)
             self.assertEqual(self.req("POST", "/api/play", {"kept": "a"})[0].status, 200)
             self.assertEqual(([x["id"] for x in p.queue], p.pos), (["kept/b", "kept/a"], 1))
             A.ET.fromstring("<x xmlns:dc='a' xmlns:upnp='b'>" + p.queue[1]["didl"] + "</x>")
+            shown = A.parse_didl('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
+                                 'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">' + p.queue[1]["didl"] + "</DIDL-Lite>")["items"][0]
+            self.assertEqual((shown["title"], shown["art"]), (song["title"], f"http://127.0.0.1:{self.srv.server_port}/api/kept/a/art"))
             self.assertEqual(self.req("GET", p.uri.split(str(self.srv.server_port))[1])[1], bytes(range(100)))
             self.assertEqual(self.req("POST", "/api/play", {"kept": "gone"})[0].status, 404)
 

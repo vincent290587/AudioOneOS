@@ -370,12 +370,13 @@ def kept_items(port):
               "bits": k["bits"], "mime": k["mime"], "duration": clock(k["seconds"]),
               "url": f"http://127.0.0.1:{port}/api/kept/{k['id']}/song"}
         it["didl"] = ('<item id="{0}" parentID="kept" restricted="1"><dc:title>{1}</dc:title>'
-                      '<upnp:artist>{2}</upnp:artist><upnp:album>{3}</upnp:album>'
+                      '<upnp:artist>{2}</upnp:artist><upnp:album>{3}</upnp:album>{9}'
                       '<upnp:class>object.item.audioItem.musicTrack</upnp:class>'
                       '<res protocolInfo="http-get:*:{4}:*" duration="{5}" sampleFrequency="{6}"{7}>{8}</res></item>'
                       ).format(it["id"], html.escape(it["title"]), html.escape(it["artist"]), html.escape(it["album"]),
                                it["mime"], it["duration"], it["rate"],
-                               f' bitsPerSample="{it["bits"]}"' if it["bits"] else "", it["url"])
+                               f' bitsPerSample="{it["bits"]}"' if it["bits"] else "", it["url"],
+                               f"<upnp:albumArtURI>http://127.0.0.1:{port}{it['art']}</upnp:albumArtURI>" if it["art"] else "")
         out.append(it)
     return out
 
@@ -1341,6 +1342,8 @@ class Player:
         cur = self.current
         if cur and cur.get("id") and out.get("track", {}).get("title") == cur["title"]:
             out["track"]["id"] = cur["id"]
+            if cur["id"].startswith("kept/"):       # the player knows it by a local address
+                out["track"]["art"] = cur["art"]
         sid = cur.get("radio") if cur and self.queue else None
         if not sid and out.get("track", {}).get("rate", 1) == 0:
             # a stream we didn't start (another controller, or audiolib
