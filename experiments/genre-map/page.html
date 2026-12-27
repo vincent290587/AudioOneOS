@@ -467,7 +467,7 @@ function add(s, last) { if (queue.includes(s) || s === now) return toast("Alread
 async function tune(h) { if (now.onAir === h.id) return toast(`${h.name} is on already. Next goes on with your route`); toast(`Starting ${h.name}${queue.length ? ". Your route waits: Next goes on with it" : ""}`); if (await box("/api/radio", { id: h.id }) === false) toast(`${h.name} didn't start`); }
 function go(o) { from = { ...marker() }; glide = now.g.chart === o.g.chart ? 0 : 1; now = o; }
 async function next() { if (LIVE) { if (!queue.length && rivers[0]) await add(rivers[0].s); return box("/api/next", {}); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
-function surprise(g) { const l = fresh(g); if (!l.length && g.island) return toast(g.coming && !g.songs.known.length ? "No names yet. The box looks for them twice a day" : `You have had everybody of ${g.name}`); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l)); }
+function surprise(g) { const l = fresh(g); if (!l.length && g.island) return toast(g.coming && !g.songs.known.length ? "No names yet. The box looks for them twice a day" : `You have had everybody of ${g.name}`); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l), true); }
 // Songs along a line: one for every 52 units in a country (a straight way through
 // the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20), also on
 // islands, whatever their size.
@@ -540,7 +540,7 @@ function place(h, x, y) { const t = $("tip");
 cv.onpointerup = e => { if (lift(e)) return; const d = down; down = null; cv.classList.remove("pan"); if (!d) return; if (route) { const l = route; route = null; needs = true; if (PHONE) pencil(false); return follow(l); }
   if (PHONE) { if (!d.moved) return tap(e.clientX, e.clientY); if (d.v && e.timeStamp - d.at < 60) want = bound({ z: cam.z, x: cam.x - d.v[0] * 170 / scale(), y: cam.y - d.v[1] * 170 / scale() }); return; } // it glides on a little
   if (d.moved || d.pan) return;
-  const h = hit(e.clientX, e.clientY); if (!h || recent.includes(h)) return; if (h.ferry) sail(h.ferry); else if (h.place) surprise(h.place); else if (h.radio && LIVE) tune(h); else if (h.radio) change(() => { played.add(now); go(h); }, `Listening to ${h.name}`); else if (queue.includes(h)) { remove(h); hover = null; $("tip").style.display = "none"; } else add(h, rivers.some(q => q.s === h)); };
+  const h = hit(e.clientX, e.clientY); if (!h || recent.includes(h)) return; if (h.ferry) sail(h.ferry); else if (h.place) surprise(h.place); else if (h.radio && LIVE) tune(h); else if (h.radio) change(() => { played.add(now); go(h); }, `Listening to ${h.name}`); else if (queue.includes(h)) { remove(h); hover = null; $("tip").style.display = "none"; } else add(h, true); };
 cv.onpointercancel = e => { lift(e); down = route = null; needs = true; };
 cv.onpointerleave = () => { if (PHONE) return; hover = null; $("tip").style.display = "none"; needs = true; };
 cv.oncontextmenu = e => e.preventDefault();
@@ -565,7 +565,7 @@ function tap(x, y) {
 function card(h) {
   if (hover !== h) return; const on = queue.includes(h), b = document.createElement("div"), done = f => () => { sheet(); f(); }; $("card").innerHTML = `<div class="text">${about(h)}</div>`; b.className = "do";
   if (h.place) b.append(press("Surprise me", done(() => surprise(h.place)), true)); else if (h.radio) b.append(press("Listen", done(() => LIVE ? tune(h) : change(() => { played.add(now); go(h); }, `Listening to ${h.name}`)), true));
-  else if (on) b.append(press(h.sent ? "Skip it" : "Take it off", done(() => remove(h)), true)); else if (!recent.includes(h)) { b.append(press(queue.length ? "Play next" : "Add to the route", done(() => add(h, false)), true)); if (queue.length) b.append(press("At the end", done(() => add(h, true)))); }
+  else if (on) b.append(press(h.sent ? "Skip it" : "Take it off", done(() => remove(h)), true)); else if (!recent.includes(h)) { b.append(press("Add to the route", done(() => add(h, true)), true)); if (queue.length) b.append(press("Play next", done(() => add(h, false)))); }
   $("card").append(b); sheet("card");
   if (h.x !== undefined && !want) { const low = sy(h.y) - ($("card").getBoundingClientRect().top - 40); if (low > 0) want = bound({ z: cam.z, x: cam.x, y: cam.y + low / scale() }); } // not under the card
 }

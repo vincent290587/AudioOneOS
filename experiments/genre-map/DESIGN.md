@@ -90,6 +90,8 @@ whole route when it is changed, so several can be open.
   exp(-distance / 22)). Gold towns count as 34 units further, because the map is
   for discoveries; artists heard in the last 3 days as 70 further.
 - An artist comes once per line, even with several towns.
+- A click on an artist or a country adds a song at the end of the route (user),
+  as a line does. On a phone the card can also play it next.
 - A click on a song of the route takes it off (user), on the map as in the bar,
   with Undo.
 - **Two to stay, two next door** (user): the dotted lines' suggestions. There was a
@@ -164,7 +166,7 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   `?phone` in the address, to try it on a PC.
 - **One finger moves the map, two zoom.** Before, moving drew a route: 200 songs in
   one evening. Drawing has a button, for one line at a time.
-- **A tap shows a card** and its buttons (play next, at the end, take it off,
+- **A tap shows a card** and its buttons (add to the route, play next, take it off,
   listen, surprise me), since there is no pointing without touching. It takes
   the nearest town within a finger's width.
 - **The route is a list** under "songs to come"; a tap on one goes to its town.
