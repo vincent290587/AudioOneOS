@@ -24,15 +24,21 @@ for x in json.loads(u.urlopen(BOX + "/api/recent", timeout=10).read()):
     rec.append({"t": x["title"], "a": x["artist"], "g": g, "img": p})
 js = lambda v: json.dumps(v, ensure_ascii=False).replace("</", "<\\/")
 songs = [{"id": "s%d" % i, **{k: s[k] for k in ("g", "b", "t", "a", "al", "y", "c")}} for i, s in enumerate(json.load(open("songs.json")))]
-h = open("page.html").read().replace("/*SONGS*/[]", js(songs)).replace("/*RECENT*/[]", js(rec))
+h = open("page.html").read().replace("/*RECENT*/[]", js(rec))
 # python3 build.py [FESTIVALS.txt OUT_FOLDER]: another list of festivals, without touching index.html
 FEST, OUT = (sys.argv[1], sys.argv[2] + "/") if len(sys.argv) > 2 else ("festivals.txt", "")
 S = json.load(open("similar.json")); L = json.load(open("layout.json"))
-kin = {t: [k for k, v in sorted(S[t].items(), key=lambda z: -z[1])[:4] if v > .03] for t in S}
+# the countries that touch, and how related they are
+near = lambda a, z: ((a[0] - z[0]) ** 2 + (a[1] - z[1]) ** 2) ** .5 < 1.02
+doors = {t: [[k, round(.03 + S[t].get(k, 0), 3)] for k in L["g"] if k != t and near(L["g"][t], L["g"][k])] for t in L["g"]}
+# how near your taste somebody is, 0 to 1
+TASTE = json.load(open("taste.json"))["near"] if os.path.exists("taste.json") else {}
+most = max((v[0] for v in TASTE.values()), default=1)
+like = lambda k: round((TASTE.get(k, (0,))[0] / most) ** .5, 2)
 mid = lambda a: "m-" + (re.sub(r"[\W_]+", "-", a.lower()).strip("-") or a.encode().hex())
 mine = json.load(open("mine.json"))["placed"] if os.path.exists("mine.json") else []
 h = h.replace("MINE = /*MINE*/[]", "MINE = " + js([{"id": mid(m["a"]), **{k: m[k] for k in ("a", "n", "g", "sure", "t", "uri", "img")}} for m in mine]))
-h = h.replace('/*LAYOUT*/{"alt":[],"g":{}}', js(L)).replace("/*KIN*/{}", js(kin))
+h = h.replace('/*LAYOUT*/{"alt":[],"g":{}}', js(L)).replace("/*DOORS*/{}", js(doors))
 # the towns for the box: which songs each can play (towns.json, out of git)
 sys.path.insert(0, "box"); sys.dont_write_bytecode = True
 from songs import key as artist
@@ -61,9 +67,9 @@ for name, y, l, _ in wanted(FEST):
         o = known.get(k, {})
         towns[i] = {"k": k, "own": True, "a": o.get("a", a), "t": o.get("t", ""), "uri": o.get("uri", ""), "img": o.get("img", ""), "liked": liked.get(k, [])}
         if n := nights.get(name, {}).get(y, {}).get(artist(a)): towns[i]["night"] = n
-        ts.append({"id": i, "a": towns[i]["a"], "t": towns[i]["t"], "img": towns[i]["img"], "mine": k in liked, "n": len(liked.get(k, [])), "home": k in known})
+        ts.append({"id": i, "a": towns[i]["a"], "t": towns[i]["t"], "img": towns[i]["img"], "mine": k in liked, "n": len(liked.get(k, [])), "home": k in known, "f": like(k)})
     f["years"].append({"y": y, "towns": sorted(ts, key=lambda t: (-t["n"], not t["home"]))})
-h = h.replace("/*FESTIVALS*/[]", js(fests))
+h = h.replace("/*SONGS*/[]", js([{**s, "f": like(key(s["a"]))} for s in songs])).replace("/*FESTIVALS*/[]", js(fests))
 open(OUT + "index.html", "w").write(h)
 json.dump([{"festival": f["name"], "year": y["y"]} for f in fests for y in f["years"] if y.get("coming")], open(OUT + "coming.json", "w"))
 json.dump(towns, open(OUT + "towns.json", "w"), ensure_ascii=False)

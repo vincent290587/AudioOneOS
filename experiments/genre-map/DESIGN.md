@@ -92,6 +92,10 @@ whole route when it is changed, so several can be open.
 - An artist comes once per line, even with several towns.
 - A click on a song of the route takes it off (user), on the map as in the bar,
   with Undo.
+- **Two to stay, two next door** (user): the dotted lines' suggestions. There was a
+  third kind, "Far away": pure chance, a line across the whole map, and never in
+  view when zoomed in. Until then all of them were chance; now they go by taste
+  and by what was heard (details in `GUIDE.md`), and don't change under your eyes.
 - A new line is added to the route, it doesn't replace it (user).
 
 ## From a town to a song

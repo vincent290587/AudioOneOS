@@ -191,24 +191,25 @@ was frozen, and countries added since got a free place by hand.
 
 Within a country, places mean nothing: towns are spread so that names have room.
 
-## The rivers: three ways on
+## The rivers: four ways on
 
 The red dashed lines from the end of your route (or from what plays, without a
 route) are suggestions, each to one town:
 
 | Label | Where it leads |
 |---|---|
-| Stay | the same country |
-| Next door | one of its closest kin, at most four, by likeness: not always a neighbour on the map |
-| Far away | a country beyond the 18 nearest |
+| Stay (two) | the same country; on an island the same year |
+| Next door: ... (two) | two countries that touch this one, the more related ones more often; on an island other years. A country with one neighbour also gets the nearest other |
 
-Within that it is chance. They take towns of the level you chose (Famous, In
-between, Hidden) that haven't played on this page and aren't on the route, if
-possible not close to each other. If a country has none left, a nearby one steps
-in. They are drawn again whenever the route or the song changes. A click makes it
-the last song of the route; Next on an empty route takes "Stay". On an
-archipelago they stay among its islands: "Stay" is the same year, the other two
-are other years.
+Each is an artist not heard on the box yet, of the level you chose (Famous, In
+between, Hidden), by chance among the four nearest your taste (`taste.json`).
+One in five is one of your own artists you haven't played on the box. When a
+country has nobody left, the other levels are tried, then those not heard in the
+last three days.
+
+They stay as they are until you take one or your route ends in another place. A
+click makes it the last song of the route; Next on an empty route takes the
+first "Stay".
 
 The thin **blue rivers** on the land are decoration. They run downhill from a
 country's hills to the nearest coast, in about half of the countries.

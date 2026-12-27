@@ -85,7 +85,7 @@
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
 <script>
 "use strict";
-const KIN = /*KIN*/{}, SONGS = /*SONGS*/[], RECENT = /*RECENT*/[], MINE = /*MINE*/[], FESTIVALS = /*FESTIVALS*/[];
+const DOORS = /*DOORS*/{}, SONGS = /*SONGS*/[], RECENT = /*RECENT*/[], MINE = /*MINE*/[], FESTIVALS = /*FESTIVALS*/[];
 const PHONE = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 620 || /[?&]phone\b/.test(location.search), BAR = PHONE ? 76 : 92; if (PHONE) document.documentElement.classList.add("phone");
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -166,11 +166,28 @@ const pic = src => { let i = images[src]; if (!i) { i = images[src] = new Image(
 const fresh = g => { const l = [...g.songs[band], ...g.mine.filter(s => s.settler)].filter(s => !played.has(s) && !queue.includes(s) && !s.missing && s !== now); return l; };
 const any = l => l[Math.floor(Math.random() * l.length)];
 const near = g => g.chart.g.filter(q => q !== g).sort((a, b) => Math.hypot(a.x - g.x, a.y - g.y) - Math.hypot(b.x - g.x, b.y - g.y));
-const kin = g => (KIN[g.id] || []).map(i => by[i]).filter(Boolean);
+/* The dotted lines: two artists to stay with, two in countries next door. Not
+   heard here yet, near your taste (f, from taste.json), one in five your own.
+   They stay as they are until the end of the route is another. */
+const FOUR = 4, OWN = .2;
+const doors = g => g.island ? near(g).filter(q => q.songs.known.length).map(q => [q, 1 / Math.hypot(q.x - g.x, q.y - g.y)]) : (DOORS[g.id] || []).map(([id, w]) => [by[id], w]).filter(d => d[0]);
+function offer(g, taken) {
+  const who = new Set([...taken, now, ...queue].map(s => plain(s.a || ""))), open = l => l.filter(s => !s.missing && !s.gone && s !== now.town && !who.has(plain(s.a)) && !played.has(s)), apart = l => { const f = l.filter(s => [...taken, now, ...queue.slice(-1)].every(o => Math.hypot(o.x - s.x, o.y - s.y) > 85)); return f.length ? f : l; };
+  const own = open(g.mine.filter(s => s.own && !s.heard)); if (own.length && Math.random() < OWN) return any(apart(own));
+  const came = g.mine.filter(s => s.settler), levels = [band, ...["known", "between", "deep"].filter(b => b !== band)].map(b => open([...g.songs[b], ...came]));
+  for (const l of levels) { const f = l.filter(s => !s.heard).sort((a, b) => (b.settler ? .6 : b.f || 0) - (a.settler ? .6 : a.f || 0)); if (f.length) return any(apart(f.slice(0, FOUR))); }
+  for (const l of [open(g.mine.filter(s => !s.heard)), levels.flat().filter(s => !s.lately), levels.flat()]) if (l.length) return any(apart(l)); // all heard: those of the last days last
+}
 function chooseRivers() {
-  const g = (queue.length ? queue[queue.length - 1] : now).g, n = near(g), pick = gs => { for (const q of gs) { const all = fresh(q).filter(s => !rivers.some(r => r.s === s)), end = queue[queue.length - 1] || now, f2 = all.filter(s => [end, now, ...rivers.map(r => r.s)].every(o => Math.hypot(o.x - s.x, o.y - s.y) > 85)), f = f2.length ? f2 : all; if (f.length) return any(f); } };
-  rivers = []; const mix = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  for (const [label, gs] of [["Stay", [g, ...n]], ["Next door", mix(kin(g)).concat(n)], ["Far away", mix(n.length > 18 ? n.slice(18) : n.slice(1))]]) { const s = pick(gs); if (s) rivers.push({ label, s }); }
+  const end = queue[queue.length - 1] || now, g = end.g, from = [end.id || end.uri || end.t, g.id, band].join(); if (from !== chooseRivers.from) rivers = []; chooseRivers.from = from;
+  rivers = rivers.filter(r => !queue.includes(r.s) && r.s !== now.town && !r.s.missing && !r.s.gone && (!r.s.heard || !r.fresh));
+  const add = (label, q, at) => { const s = offer(q, rivers.map(r => r.s)); if (s) rivers.splice(at, 0, { label, s, fresh: !s.heard }); return !!s; };
+  for (let n = rivers.filter(r => r.label === "Stay").length; n < 2 && add("Stay", g, n); n++);
+  let l = doors(g).filter(([q]) => !rivers.some(r => r.s.g === q)); const spare = g.island ? [] : near(g).filter(q => !l.some(d => d[0] === q) && !rivers.some(r => r.s.g === q));
+  while (rivers.filter(r => r.label !== "Stay").length < 2) {
+    let q; if (l.length) { let x = Math.random() * l.reduce((a, d) => a + d[1], 0); q = (l.find(d => (x -= d[1]) <= 0) || l[0])[0]; l = l.filter(d => d[0] !== q); } else q = spare.shift(); // a peninsula: the nearest instead
+    if (!q) break; add(`Next door: ${q.short || q.name}`, q, rivers.length);
+  }
 }
 
 /* ---------------------------------------------------- the ground, WebGL -- */
@@ -297,7 +314,8 @@ function draw(T) {
   for (const g of G) { const f = clamp(16.5 * Math.pow(scale() / .68, .62), 12.5, 36), sp = f * .11, l = (g.short || g.name).toUpperCase().split(/ (?=\S+$)/), w = Math.max(...l.map(t => wide(t, `700 ${f}px ${SANS}`) + sp * t.length)), h = f * .56 * l.length; g.label = [f, sp, l]; busyAt.push([sx(g.x) - w / 2 - 3, sy(g.y) - h, sx(g.x) + w / 2 + 3, sy(g.y) + h]); }
   if (Z() < 1.9) for (const b of letters) busyAt.push(b);
   for (const q of queue) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7]);
-  for (const q of rivers) { const w = Math.max(wide(cut(q.s.a, 22), `700 14px ${SANS}`), wide(q.label, `600 14px ${SANS}`) + 16) / 2 + 3; busyAt.push([sx(q.s.x) - w, sy(q.s.y) - 11, sx(q.s.x) + w, sy(q.s.y) + 52]); }
+  for (const q of rivers) { const w = Math.max(wide(cut(q.s.a, 22), `700 14px ${SANS}`), wide(q.label, `600 14px ${SANS}`) + 16) / 2 + 3; const x = sx(q.s.x), y = sy(q.s.y), under = [x - w, y - 11, x + w, y + 52], over = [x - w, y - 52, x + w, y + 11], hits = b => busyAt.filter(o => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3])).length;
+    q.up = hits(over) < hits(under); q.box = q.up ? over : under; busyAt.push(q.box); } // not over a country's name
   for (const q of RADIO) { const k = mastSize(); busyAt.push([sx(q.x) - k * .75, sy(q.y) - k, sx(q.x) + k * .75, sy(q.y) + k]); if (Z() > 1.7) { const w = wide(q.name, `italic 700 14px ${SANS}`) / 2 + 2; busyAt.push([sx(q.x) - w, sy(q.y) + k, sx(q.x) + w, sy(q.y) + k + 18]); } }
   for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), far = 46 + 14 * scale(), f = `italic 700 15px ${SANS}`, w = wide(p.ferry.name, f), ex = clamp(x + p.dx * (far + w / 2 * Math.abs(p.dx)), Math.min(x, w / 2 + 10), Math.max(x, VW - w / 2 - 10)), ey = Math.abs(ex - x) < w / 2 + 24 && Math.abs(p.dy * far) < 32 ? y + 34 : y + p.dy * far; p.end = [ex, ey]; busyAt.push([x - 21, y - 21, x + 21, y + 21], [ex - w / 2 - 6, ey - 11, ex + w / 2 + 6, ey + 11]); }
   const off = s => hot.has(s) || queue.includes(s) || s === now;
@@ -327,7 +345,7 @@ function draw(T) {
   // three ways on
   const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#b01e28b0"; c.lineDashOffset = -T / 60; leg(end, q.s, .16); c.setLineDash([]); c.lineDashOffset = 0; }
   if (!route) for (const q of rivers) { const x = sx(q.s.x), y = sy(q.s.y); c.fillStyle = q.s.mine ? GOLD : "#8a5a4b"; c.strokeStyle = "#b01e28"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, q.s === hover ? 9 : 7, 0, 7); c.fill(); c.stroke();
-    const w = wide(q.label, `600 14px ${SANS}`) + 16; c.fillStyle = "#b01e28"; c.fillRect(x - w / 2, y + 13, w, 20); text(q.label, x, y + 23, `600 14px ${SANS}`, 0, null, "#fff"); text(cut(q.s.a, 22), x, y + 43, `700 14px ${SANS}`, 0, "#fffaf0c0"); }
+    const w = wide(q.label, `600 14px ${SANS}`) + 16, t = q.up ? y - 33 : y + 13; c.fillStyle = "#b01e28"; c.fillRect(x - w / 2, t, w, 20); text(q.label, x, t + 10, `600 14px ${SANS}`, 0, null, "#fff"); text(cut(q.s.a, 22), x, q.up ? y - 43 : y + 43, `700 14px ${SANS}`, 0, "#fffaf0c0"); }
   const rq = r * onRoute(); queue.forEach((s, i) => { cover(s, rq, "#b01e28"); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
   if (PHONE && hover && hover.g && !hover.place) { c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.arc(sx(hover.x), sy(hover.y), queue.includes(hover) ? rq * .8 : 13, 0, 7); c.stroke(); }
   else if (queue.includes(hover)) { const x = sx(hover.x), y = sy(hover.y); cover(hover, rq, "#b01e28"); c.fillStyle = "#35251eb8"; c.fillRect(x - rq / 2, y - rq / 2, rq, rq); text("×", x, y, `${rq / 2}px ${SANS}`, 0, null, "#fff"); } // as in the bar
@@ -477,7 +495,7 @@ function follow(line) {
 const onRoute = () => queue.length > 14 && Z() < 2.2 ? .72 : 1.1; // the size of a cover on the route
 function hit(px, py) {
   const r = size(), inside = (o, k) => Math.abs(sx(o.x) - px) < r * k / 2 && Math.abs(sy(o.y) - py) < r * k / 2;
-  for (const s of [...queue].reverse()) if (inside(s, onRoute())) return s; for (const q of rivers) if (Math.abs(sx(q.s.x) - px) < 36 && py > sy(q.s.y) - 12 && py < sy(q.s.y) + 51) return q.s;
+  for (const s of [...queue].reverse()) if (inside(s, onRoute())) return s; for (const q of rivers) if (q.box && px > q.box[0] && px < q.box[2] && py > q.box[1] && py < q.box[3]) return q.s;
   for (const p of PORTS) if (p.from === chart && p.end && (Math.hypot(sx(p.x) - px, sy(p.y) - py) < 21 || Math.abs(p.end[0] - px) < 70 && Math.abs(p.end[1] - py) < 13)) return p;
   for (const q of RADIO) if (Math.abs(sx(q.x) - px) < Math.max(PHONE ? 20 : 0, mastSize() * .8) && Math.abs(sy(q.y) - py) < Math.max(PHONE ? 20 : 0, mastSize() * 1.05)) return q;
   for (const q of [...recent]) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 9) return q;
