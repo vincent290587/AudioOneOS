@@ -160,6 +160,35 @@ class Review(unittest.TestCase):
         import subprocess, sys
         r = subprocess.run([sys.executable, "-B", "-c", "import route, subprocess, time; p = subprocess.Popen(['sleep', '60']); route.leave(); time.sleep(.1); print(p.poll())"], capture_output=True, text=True, timeout=20); self.assertIn(r.stdout.strip(), ("-15", "0"), r.stderr)
 
+    # -- radio --
+
+    def tuned(self):
+        b = self.starry(); b.on, ask = None, b.ask
+        def more(path, body=None):
+            if path == "/api/play": b.on = body["radio"]; self.f.st["status"] = "paused"; return {}
+            if path == "/api/status": return {"state": "PLAYING", "radio": {"id": b.on, "name": "FIP Jazz", "now": {"title": "So What", "artist": "Miles Davis"}}} if b.on else {"state": "STOPPED"}
+            return ask(path, body)
+        b.ask = more; return b
+
+    def test_a_station_plays_and_the_route_waits(self):
+        b = self.tuned(); self.go(1, 2); self.assertTrue(self.r.tune("fipjazz")); before = self.ids()
+        for _ in range(30): self.t[0] += 1; self.r.once()
+        p = self.r.state()["playing"]; self.assertEqual((p["radio"], p["title"], p["station"]), ("fipjazz", "So What", "FIP Jazz")); self.assertEqual(self.ids(), before); self.assertEqual(self.f.q, []); self.assertEqual(self.p.world()["heard"], [])
+        self.r.next(); b.on = None; self.assertFalse(self.r.state()["playing"]["radio"])
+        for _ in range(12): self.t[0] += 1; self.r.once()
+        self.assertEqual((self.r.state()["playing"]["id"], self.r.state()["playing"]["radio"]), ("s1", None))
+
+    def test_a_station_started_or_stopped_elsewhere(self):
+        b = self.tuned(); self.f.st["status"] = "paused"; self.t[0] += 9; self.r.once(); self.assertIsNone(self.r.state()["playing"]["radio"]); b.on = "fip"; self.t[0] += 9; self.r.once(); self.assertEqual(self.r.state()["playing"]["radio"], "fip"); b.on = None; self.t[0] += 9; self.r.once(); self.assertIsNone(self.r.state()["playing"]["radio"])
+
+    def test_radio_isnt_asked_about_while_spotify_plays(self):
+        b = self.tuned(); asked = []; ask = b.ask; b.ask = lambda p, body=None: (asked.append(p), ask(p, body))[1]
+        for _ in range(60): self.t[0] += 1; self.r.once()
+        self.assertNotIn("/api/status", asked)
+
+    def test_odd_stations_are_refused(self):
+        self.tuned(); [self.assertFalse(self.r.tune(x)) for x in (None, "", "../x", "a b", {"a": 1}, "x" * 50)]
+
     def test_parts_are_different_songs(self):
         t = packs.title
         self.assertNotEqual(t("The Power To Believe (Pt. II)"), t("The Power To Believe (Pt. III)")); self.assertNotEqual(t("Shine On - Part One"), t("Shine On - Part Two"))

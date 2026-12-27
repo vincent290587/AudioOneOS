@@ -96,7 +96,7 @@ class Client:
 
 
 class Box:
-    """The box's own starred songs, through its own page's API."""
+    """The box's own starred songs and radios, through its own page's API."""
 
     def __init__(self, url="http://127.0.0.1"):
         self.url, self.items, self.told = url, [], 0.0
@@ -109,6 +109,21 @@ class Box:
     def look(self):
         self.items = [i for i in self.ask("/api/starred") if isinstance(i, dict)]
         return self.items
+
+    def tune(self, station):
+        """Start a station. The box pauses Spotify for it, and stops it when
+        Spotify plays again."""
+        self.ask("/api/play", {"radio": station})
+
+    def air(self):
+        """The station that plays and its song, or None."""
+        d = self.ask("/api/status")
+        r = d.get("radio")
+        if not r or d.get("state") not in ("PLAYING", "TRANSITIONING"):
+            return None
+        n = r.get("now") or {}
+        return {"radio": r["id"], "station": r["name"], "title": n.get("title") or r["name"], "artist": n.get("artist") or "", "art": n.get("art") or "",
+                "uri": "radio:%s:%s" % (r["id"], n.get("title") or ""), "status": "playing", "active": True}
 
     def entry(self, title, artist):
         """The star of a song, if it has one."""
@@ -159,6 +174,7 @@ class Route:
         self.songs, self.dropped, self.rev, self.note, self.wanted = [], [], 0, "", []
         self.playing, self.told, self.done = None, None, (None, None)
         self.eager, self.begun, self.later, self.fails, self.seen = False, [], 0.0, 0, None
+        self.air, self.air_at = None, 0.0       # the station that plays, when to look again
         self.trail, self.box, self.trips = [], None, Expeditions()     # trail: the towns of this route already behind us
         self.wake = threading.Event()
         if file and os.path.exists(file):
@@ -215,7 +231,8 @@ class Route:
         self.wake.set()
 
     def next(self):
-        """Go on to the route's next song now."""
+        """Go on to the route's next song now, also from a station."""
+        self.air, self.air_at = None, time.monotonic() + 8     # Spotify takes over
         st = self.c.now()
         going = st.get("active") and st.get("status") == "playing"
         with self.lock:
@@ -397,10 +414,30 @@ class Route:
         with self.lock:
             return list(dict.fromkeys(self.trail + [s["id"] for s in self.songs]))[:200]
 
+    def tune(self, station):
+        """Listen to a station. The route waits where it is."""
+        if not self.box or not isinstance(station, str) or not re.fullmatch(r"\w{1,40}", station):
+            return False
+        self.box.tune(station)
+        self.eager = False
+        self.air = {"radio": station, "station": "", "title": "", "artist": "", "art": "", "uri": "radio:" + station, "status": "playing", "active": True}
+        self.air_at = time.monotonic() + 2
+        self.rev += 1
+        return True
+
+    def listen(self):
+        """Is a station on? Not asked while Spotify plays here."""
+        p = self.playing or {}
+        if p.get("active") and p.get("status") == "playing" and not self.air:
+            return
+        if self.box and time.monotonic() >= self.air_at:
+            self.air_at = time.monotonic() + 4
+            self.air = self.box.air()
+
     def star(self, title):
         """Star what plays, or take its star away. title: what the page
         showed, in case another song has begun."""
-        p = self.playing or {}
+        p = self.air or self.playing or {}
         if not self.box or not p.get("title") or p["title"] != title:
             return False
         e = self.box.entry(p["title"], p.get("artist"))
@@ -416,12 +453,12 @@ class Route:
 
     def state(self):
         with self.lock:
-            p = self.playing or {}
+            p = self.air or self.playing or {}
             return {"world": self.pick.age(), "trips": [e["at"] for e in self.trips.l], "starred": bool(self.box and p.get("title") and self.box.entry(p["title"], p.get("artist"))),
                     "rev": self.rev, "note": self.note,
                     "lately": self.pick.lately(),
                     "route": [{k: s[k] for k in ("id", "state", "t", "img", "night")} for s in self.songs],
-                    "playing": {k: p.get(k) for k in ("id", "title", "artist", "art", "uri", "status", "position", "duration", "active", "night")}}
+                    "playing": {k: p.get(k) for k in ("id", "title", "artist", "art", "uri", "status", "position", "duration", "active", "night", "radio", "station")}}
 
     def run(self):
         threading.Thread(target=self.finder, daemon=True).start()
@@ -431,7 +468,7 @@ class Route:
 
     def once(self):
         """A failure of one doesn't keep the others from running."""
-        for f in (self.step, self.jump, self.save, self.pick.save, self.stars):
+        for f in (self.step, self.jump, self.save, self.pick.save, self.listen, self.stars):
             try:
                 f()
             except Exception as e:
@@ -507,6 +544,9 @@ class Handler(BaseHTTPRequestHandler):
                 r.replace([s for s in body["songs"] if isinstance(s, dict)], rev if isinstance(rev, int) else None)
             elif self.path == "/api/next":
                 r.next()
+            elif self.path == "/api/radio":
+                if not r.tune(body.get("id")):
+                    return self.answer(400, {"error": "no such station"})
             elif self.path == "/api/star":
                 if not r.star(body.get("title")):
                     return self.answer(409, {"error": "another song plays"})

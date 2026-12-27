@@ -105,6 +105,9 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   recognised by title and artist, and else by having left the queue.
 - **Pages can be a moment behind.** They send the state they last saw; what
   began since isn't added again.
+- **A mast starts its station** (user), through the box's own library page. The
+  box pauses Spotify for it, the marker goes to the mast, and the route waits;
+  Next goes on with it and ends the station. Radio songs don't colour the land.
 - **Failures**: no answer from Spotify leaves the route as it is and tries
   again, less and less often. A question it refuses is put aside and the next
   song is looked for.
@@ -181,9 +184,8 @@ we know.
 
 - No pause button (user): pausing is done in Spotify's app or on the box. A
   route drawn while paused in a song's last second starts one song late.
-- With another source playing (AirPlay, CD, radio) the route waits. What Next
+- With AirPlay or a CD playing the route waits. What Next
   does then hasn't been tried.
-- Radios on the map aren't connected.
 - 167 liked artists have no known genre and aren't on the map. Songs liked since
   the list was made aren't gold.
 - An artist is one place, though some belong in several.

@@ -32,9 +32,15 @@ f.find, f.songs_of = find, more
 
 
 class Stars(route.Box):
-    l = []
+    l, on = [], None
 
     def ask(self, path, body=None):
+        if path == "/api/play":
+            if body["radio"] == "fipmetal": raise OSError("no such station")
+            Stars.on = body["radio"]; f.st["status"] = "paused"; return {"ok": True}
+        if path == "/api/status":
+            if f.st["status"] == "playing": Stars.on = None     # Spotify took over
+            return {"state": "PLAYING", "radio": {"id": Stars.on, "name": "The " + Stars.on, "now": {"title": "On <i>air", "artist": "Somebody", "art": ""}}} if Stars.on else {"state": "STOPPED"}
         if path == "/api/star": Stars.l = [{"id": "1", "title": f.st["title"], "artist": f.st["artist"]}] + Stars.l
         if path == "/api/unstar": Stars.l = [i for i in Stars.l if i["id"] != body["id"]]
         return list(Stars.l)
