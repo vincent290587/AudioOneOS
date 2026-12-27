@@ -20,8 +20,10 @@ genres. To add one, give it a free cell there (x, y, next number, colour), then
 sent out, and for `mine.py` the names of your artists, without an account. To show the last
 songs, write `places.json` ({"title": "genre"}).
 
-For festival islands, write `festivals.txt` as in `festivals.example.txt`. To
-try one without touching the map: `build.py festivals.example.txt FOLDER`.
+For festivals, write `festivals.txt` with a line for each, "# Lowlands: 2018
+2025" on one line, then `festivals.py` once and `build.py`. A festival it doesn't
+know is written out as in `festivals.example.txt`. To try a list without touching
+the map: `build.py LIST FOLDER`.
 
 ## Playing on the box (trial)
 

@@ -39,6 +39,8 @@ whole route when it is changed, so several can be open.
   page must give the same coast: change both or neither.
 - **A town is an artist** (user), not a song. Gold: an artist of the user's
   liked songs. Brown: a discovery.
+- **Covers only for the songs of the route** (user). Every town got one when
+  zooming in at first; it cluttered the view. Zooming in now shows more names.
 - **Famous / In between / Hidden** choose which discoveries are shown, by
   how much they are listened to.
 
@@ -113,21 +115,35 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 Neither replaces an evening on the box: the pretend Spotify only has the quirks
 we know.
 
-## Festival islands (prototype)
+## Festivals: archipelagos and ferries (user)
 
-`festivals.txt` holds "# Name Year" and the artists below it; see
-`festivals.example.txt`. `build.py` makes an island of each, in the widest water
-left; the mainland doesn't move. Islands come in the file's order: add new ones
-at the end, or the earlier ones move. Artists that aren't on the map are looked
-up on Spotify by name alone, which can find a namesake.
-
-A list by hand, because open sources are patchy: Wikipedia has a page per year
-for Glastonbury, but only headliners for the French festivals I tried, and
-MusicBrainz's search gave few names.
+- **One archipelago per festival, one island per year the user was there.** Each
+  has a chart of its own, reached by ferry from a harbour on the mainland's
+  coast. Twelve islands around the mainland were tried first: they looked like
+  genres and used up the sea.
+- **All charts lie on one plane**, 10000 units apart, so a town is still an x and
+  a y and a route can cross the water. A line is drawn in one chart; the route
+  goes on over the harbours.
+- **An island's size follows its line-up**, so towns are equally dense
+  everywhere. A line gives as many songs as in a country, whatever the size.
+- **Three islands in a row, by year.** A later year comes at the end and moves
+  nothing; the charts before it stay as they are.
+- **An artist has a town on every island they played**, and at home. Pointing at
+  one shows the others. All share one memory, and wait with different songs.
+- Gold means the same as everywhere: an artist of the user's liked songs.
+- `festivals.txt` (out of git) says which festivals and years; `festivals.py`
+  gets the line-ups from Wikipedia (`lineups.json`): it has a list per year for
+  Down The Rabbit Hole, Lowlands and Rock en Seine. Other festivals can be
+  written out by hand, see `festivals.example.txt`. The lists are as complete as
+  Wikipedia is, and may include comedy or talks.
+- Artists that aren't on the map are looked up on Spotify by name alone, which
+  can find a namesake.
 
 ## Known limits
 
 - The trial service has to be started again after a reboot.
+- No pause button (user): pausing is done in Spotify's app or on the box. A
+  route drawn while paused in a song's last second starts one song late.
 - With another source playing (AirPlay, CD, radio) the route waits. What Next
   does then hasn't been tried.
 - Radios on the map aren't connected.

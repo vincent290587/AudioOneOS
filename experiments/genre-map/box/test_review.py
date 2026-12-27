@@ -78,9 +78,6 @@ class Review(unittest.TestCase):
         self.r.replace(songs(1, 2)); self.r.next(); self.r.once(); self.assertNotIn(("next",), self.f.said); self.r.look(); self.r.once(); self.r.once(); self.assertEqual(self.r.state()["playing"]["id"], "s1"); self.assertEqual(self.f.said.count(("next",)), 1)
         self.r.replace(songs(3)); self.r.next(); self.r.replace([]); self.r.once(); self.assertEqual(self.f.said.count(("next",)), 1)       # changed their mind
 
-    def test_route_drawn_while_paused_at_the_very_end(self):
-        self.f.st.update(status="paused", position=199.5); self.go(1, 2); self.assertEqual(self.f.q, []); self.r.resume(); self.assertEqual(self.f.q, [U % 1]); self.assertEqual(self.f.said[-1], ("play",))
-
     def test_parts_are_different_songs(self):
         t = packs.title
         self.assertNotEqual(t("The Power To Believe (Pt. II)"), t("The Power To Believe (Pt. III)")); self.assertNotEqual(t("Shine On - Part One"), t("Shine On - Part Two"))

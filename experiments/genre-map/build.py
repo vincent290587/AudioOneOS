@@ -42,22 +42,34 @@ for x in json.load(open("liked.json")) if os.path.exists("liked.json") else []:
     liked.setdefault(key(x["a"][0]), []).append({"t": x["t"], "uri": x["uri"], "img": x["img"]})
 towns = {s["id"]: {"k": key(s["a"]), "a": s["a"], "t": s["t"], "uri": "", "img": f"covers/{s['c']}.jpg", "liked": liked.get(key(s["a"]), [])} for s in songs}
 towns.update({mid(m["a"]): {"k": key(m["a"]), "own": True, "a": m["a"], "t": m["t"], "uri": m["uri"], "img": m["img"], "liked": liked[key(m["a"])]} for m in mine})
-# festival islands: "# Name Year", then the artists, one per line or between semicolons
+# festivals: "# Name: 2017 2019" takes the line-ups from lineups.json (festivals.py);
+# "# Name 2023" is followed by the artists, one per line or between semicolons
 fests, known = [], {}
 for t in towns.values():
     if t["k"] not in known or t["liked"] and not known[t["k"]]["liked"]: known[t["k"]] = t
+isles = []
 for line in open(FEST, encoding="utf-8") if os.path.exists(FEST) else []:
     line = line.strip()
-    if line.startswith("#"): fests.append({"name": line.lstrip("# "), "towns": []}); continue
-    for a in filter(None, (x.strip() for x in line.split(";"))):
-        if not fests: sys.exit(f"{FEST}: the first line must be a festival, '# Name Year'")
-        f, k = fests[-1], key(a); i = "f-" + artist(f["name"]) + "-" + artist(a)
+    if m := re.match(r"#\s*(.+?):\s*([\d ]+)$", line):
+        lineups = json.load(open("lineups.json"))
+        for y in m[2].split(): isles.append((m[1], y, lineups[m[1]][y]))
+    elif m := re.match(r"#\s*(.+?)\s+(\d{4})$", line): isles.append((m[1], m[2], []))
+    elif line.startswith("#"): sys.exit(f"{FEST}: '{line}' has no year")
+    elif line and not isles: sys.exit(f"{FEST}: the first line must be a festival, '# Name 2023'")
+    elif line: isles[-1][2].extend(filter(None, (x.strip() for x in line.split(";"))))
+for name, y, l in isles:
+    f = next((f for f in fests if f["name"] == name), None)
+    if not f: fests.append(f := {"name": name, "years": []})
+    ts = []
+    for a in l:
+        k = key(a); i = "f-" + artist(name) + y + "-" + artist(a)
         if i in towns: continue
         o = known.get(k, {})
         towns[i] = {"k": k, "own": True, "a": o.get("a", a), "t": o.get("t", ""), "uri": o.get("uri", ""), "img": o.get("img", ""), "liked": liked.get(k, [])}
-        f["towns"].append({"id": i, "a": towns[i]["a"], "t": towns[i]["t"], "img": towns[i]["img"], "mine": k in liked})
+        ts.append({"id": i, "a": towns[i]["a"], "t": towns[i]["t"], "img": towns[i]["img"], "mine": k in liked, "n": len(liked.get(k, [])), "home": k in known})
+    f["years"].append({"y": y, "towns": sorted(ts, key=lambda t: (-t["n"], not t["home"]))})
 h = h.replace("/*FESTIVALS*/[]", js(fests))
 open(OUT + "index.html", "w").write(h)
 json.dump(towns, open(OUT + "towns.json", "w"), ensure_ascii=False)
-for f in fests: print(f["name"] + ":", len(f["towns"]), "artists,", sum(t["mine"] for t in f["towns"]), "of yours,", sum(not t["t"] for t in f["towns"]), "new to the map")
-print(len(songs), "songs,", len(mine), "artists of yours,", len(rec), "recent")
+for f in fests:
+    for y in f["years"]: print(f["name"], y["y"] + ":", len(y["towns"]), "artists,", sum(t["mine"] for t in y["towns"]), "of yours,", sum(not t["home"] for t in y["towns"]), "new to the map")

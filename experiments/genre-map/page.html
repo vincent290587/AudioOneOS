@@ -10,7 +10,9 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sea); color: var(--ink);
     font: 16px/1.35 "Minion Pro", "Palatino Linotype", Palatino, P052, "URW Palladio L", "Book Antiqua", Georgia, serif; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
-  #ground { pointer-events: none; }
+  canvas { transition: opacity .24s; } #ground { pointer-events: none; }
+  #ferry { left: 16px; top: 16px; } #ferry button { padding: 10px 16px; } #fame[hidden], #ferry[hidden] { display: none; }
+  @media (prefers-reduced-motion: reduce) { canvas { transition: none; } }
   canvas:focus-visible { outline: none; } canvas.over { cursor: pointer; } canvas.pan { cursor: grabbing; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
   button:focus-visible { outline: 3px solid var(--route); outline-offset: 2px; }
@@ -26,7 +28,6 @@
   #now img, .noart { width: 64px; height: 64px; object-fit: cover; border-radius: 2px; flex: none; background: var(--ink); }
   .txt { min-width: 0; } .txt b, .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .txt span { color: var(--soft); font-size: 14px; }
-  #hold { flex: none; height: 40px; width: 44px; border: 1px solid var(--edge); border-radius: 2px; font-size: 13px; }
   .q.gone img { filter: grayscale(1); opacity: .35; } .q.sent { outline: 3px solid #e0a21a; }
   #skip { flex: none; background: var(--ink); color: #fff; height: 40px; padding: 0 16px; border-radius: 2px; }
   #queue { display: flex; gap: 8px; overflow-x: auto; flex: 1; height: 100%; align-items: center; scrollbar-width: thin; }
@@ -39,7 +40,6 @@
   #legend { left: 16px; bottom: 108px; padding: 5px 14px 5px 4px; pointer-events: none; }
   #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--ink); background: #e0a21a; margin: 0 7px 0 10px; } #legend i.d { background: #8a5a4b; margin-left: 18px; }
   #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 8px 12px; border-radius: 3px; max-width: 300px; display: none; }
-  #tip img { width: 92px; height: 92px; object-fit: cover; float: left; margin: -2px 12px 0 -6px; border-radius: 2px; } #tip b { display: block; } #tip span { color: #ffffffc4; font-size: 14px; }
   #toast { position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 8px 9px 16px; border-radius: 3px; opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; }
   #toast.on { opacity: 1; pointer-events: auto; } #toast button { text-decoration: underline; padding: 4px 8px; }
   #toast span { padding-right: 8px; }
@@ -54,10 +54,11 @@
 </div>
 <div id="zoom" class="panel"><button id="here">Where I am</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button></div>
 <div id="bar" class="panel">
-  <div id="now"></div><button id="hold" hidden aria-label="Pause">❚❚</button><button id="skip">Next</button>
+  <div id="now"></div><button id="skip">Next</button>
   <div id="queue"></div><button id="clear" hidden>Clear</button>
 </div>
 <div id="legend" class="panel"><i></i>Your artists<i class="d"></i>Discoveries</div>
+<div id="ferry" class="panel" hidden><button>← Ferry to the mainland</button></div>
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
 <script>
 "use strict";
@@ -85,10 +86,11 @@ const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 66826526
 const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), s = t => t * t * (3 - 2 * t), u = s(x - i), v = s(y - j), a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
 const fbm = (x, y) => noise(x, y) * .55 + noise(x * 2.1 + 9, y * 2.1) * .28 + noise(x * 4.3, y * 4.3 + 5) * .17;
 const ragged = (x, y) => [x + (fbm(x / 95, y / 95) - .5) * 95 + (fbm(x / 17, y / 17) - .5) * 17, y + (fbm(x / 95 + 40, y / 95 + 17) - .5) * 95 + (fbm(x / 17 + 7, y / 17 + 3) - .5) * 17];
+const CHARTS = [], FAR = 10000, chartAt = x => CHARTS[x < FAR / 2 ? 0 : Math.round((x - 2000) / FAR)] || CHARTS[0];
 function where(x, y) { // the genre at a point, and how far inland it is (< 0: sea)
   const [wx, wy] = ragged(x, y);
   let g = null, g2 = null, d1 = 1e9, d2 = 1e9, land = 0;
-  for (const q of G) { const d = Math.hypot(wx - (q.ax ?? q.x), wy - (q.ay ?? q.y)) / q.r; if (d < d1) { d2 = d1; g2 = g; d1 = d; g = q; } else if (d < d2) { d2 = d; g2 = q; } land += Math.exp(-d * d * 2.1); }
+  for (const q of CHARTS.length ? chartAt(x).g : G) { const d = Math.hypot(wx - (q.ax ?? q.x), wy - (q.ay ?? q.y)) / q.r; if (d < d1) { d2 = d1; g2 = g; d1 = d; g = q; } else if (d < d2) { d2 = d; g2 = q; } land += Math.exp(-d * d * 2.1); }
   return { g, land: land - .34, border: (d2 - d1) * g.r, front: g2 && g2.alt !== g.alt };
 }
 // pull a spot towards its genre's name until it is on that genre's land
@@ -107,31 +109,43 @@ G.forEach(g => { const gi = g.i, l = MINE.filter(m => m.g === g.id && !settled.h
     for (let k = 0; k < 26; k++) { const a = hash(gi * 97 + k, g.mine.length) * 6.283, d = g.r * (.3 + .78 * Math.sqrt(hash(k + 311, g.mine.length + gi * 53))), o = settle({ g, x: g.x + Math.cos(a) * d * 1.05, y: g.y + Math.sin(a) * d * .95 }); if (Math.abs(o.y - g.y) < 22 && Math.abs(o.x - g.x) < 70) continue;
       let room = 1e9; for (const q of g.mine) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); for (const q of all) room = Math.min(room, 1.2 * Math.hypot(q.x - o.x, q.y - o.y)); if (!best || room > best[0]) best = [room, o]; }
     if (best) g.mine.push({ ...m, g, x: best[1].x, y: best[1].y, mine: true, own: true }); } });
-/* Festival islands: each in the widest water left, with its line-up as towns.
-   They come after everything else, so that nothing on the mainland moves. */
-FESTIVALS.forEach((f, n) => { const r = clamp(64 + f.towns.length * 1.5, 74, 112); let best = null;
-  for (let y = 95; y < H - 110; y += 15) for (let x = LEFT + 100; x < W - 100; x += 15) { let room = Math.min(x - LEFT, W - x, y + 25, H - y) - r * .72; for (const q of G) room = Math.min(room, Math.hypot(q.x - x, q.y - y) - (q.r + r) * .74); if (!best || room > best[0]) best = [room, x, y]; }
-  if (!best || best[0] < 12 || G.length >= 64) return console.warn("No sea left for " + f.name);
-  const [, x, y] = best, [ax, ay] = ragged(x, y), g = { id: "f:" + f.name, i: 60 + n, tint: [3, 6, 5, 2, 1, 4][n % 6], name: f.name, x, y, ax, ay, r, alt: false, island: true, mine: [] }; g.css = `rgb(${LANDS[g.tint].map(v => Math.round(v * .72))})`; G.push(g); by[g.id] = g;
-  const l = []; for (const m of f.towns) { let spot = null;
-    for (let k = 0; k < 40; k++) { const a = hash(g.i * 97 + k, l.length) * 6.283, d = r * (.25 + .6 * Math.sqrt(hash(k + 311, l.length + g.i * 53))), o = settle({ g, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d * .9 }); if (where(o.x, o.y).land < .03) continue; let room = Math.abs(o.y - y) < 20 && Math.abs(o.x - x) < 60 ? 0 : 1e9; for (const q of l) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); if (!spot || room > spot[0]) spot = [room, o]; }
-    if (spot) l.push({ ...m, g, x: spot[1].x, y: spot[1].y }); }
-  g.songs = { known: l, between: l, deep: l }; });
+/* Charts: the mainland, and an archipelago per festival with an island per
+   year. They lie far apart on one plane, so that a place is still x and y;
+   the ferries go from one to another. */
+CHARTS.push({ l: LEFT, r: W, t: 0, b: H, name: "Mainland", g: G.slice() });
+FESTIVALS.forEach((f, n) => { const X = FAR * (n + 1), ch = { name: f.name, g: [], n: n + 1 }, end = []; CHARTS.push(ch); let bottom = 0;
+  f.years.forEach((q, i) => { // three in a row, by year: a later year comes at the end and moves nothing
+    const r = Math.max(95, 19.3 * Math.sqrt(q.towns.length)), row = Math.floor(i / 3), x = X + (end[row] ??= row % 2 * 170) + r * .76, y = 270 + row * 500 + [0, 45, -15][i % 3], [ax, ay] = ragged(x, y);
+    end[row] += r * 1.52 + 135; bottom = Math.max(bottom, y + r * .8);
+    const g = { id: "f:" + f.name + q.y, i: 60 + n * 12 + i, tint: [3, 6, 5, 2, 1, 4][(i + n) % 6], name: f.name + " " + q.y, short: q.y, x, y, ax, ay, r, alt: false, island: true, chart: ch, mine: [] }; g.css = `rgb(${LANDS[g.tint].map(v => Math.round(v * .72))})`; ch.g.push(g); });
+  const w0 = Math.max(...end) - 135, h = bottom + 90, w = Math.max(w0 + 260, h * 1.86), m = X + w0 / 2; Object.assign(ch, { l: m - w / 2, r: m + w / 2, t: 0, b: h });
+  ch.g.forEach((g, i) => { G.push(g); by[g.id] = g; const l = f.years[i].towns; let spots = [];
+    for (let d = Math.sqrt(1.9 * g.r * g.r / l.length); spots.length < l.length && d > 4; d *= .94) { spots = []; // evenly spread, ever closer until all fit
+      for (let k = 0; ; k++) { const a = k * 2.39996 + i, q = d * .564 * Math.sqrt(k + .5); if (q > g.r * 1.15) break; const x = g.x + Math.cos(a) * q, y = g.y + Math.sin(a) * q; if (Math.abs(y - g.y) < 17 && Math.abs(x - g.x) < 44) continue; const p = where(x, y); if (p.g === g && p.land > .05) spots.push([x, y]); } }
+    spots = spots.map((p, k) => [hash(k, g.i), p]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+    const t = l.slice(0, spots.length).map((m, k) => ({ ...m, g, x: spots[k][0], y: spots[k][1] })); g.songs = { known: t, between: t, deep: t }; }); });
+G.forEach(g => { g.chart = g.chart || CHARTS[0]; });
+/* The harbours: one for each festival on the mainland's coast, one on each archipelago. */
+const PORTS = []; CHARTS.slice(1).forEach((ch, n) => {
+  const [x0, y0, dx, dy] = [[934, 1150, .5, .85], [2040, 560, 1, -.1], [215, 400, -.5, -.85], [1240, 1120, 0, 1], [1290, 330, 0, -1]][n % 5]; let best = null;
+  for (let y = y0 - 130; y <= y0 + 130; y += 5) for (let x = x0 - 130; x <= x0 + 130; x += 5) { const d = Math.hypot(x - x0, y - y0); if ((!best || d < best[0]) && Math.abs(where(x, y).land + .03) < .025) best = [d, x, y]; }
+  const [, x, y] = best || [0, x0, y0]; PORTS.push({ ferry: ch, from: CHARTS[0], x, y, dx, dy }, { ferry: CHARTS[0], from: ch, x: ch.l + (ch.r - ch.l) * .075, y: ch.b * .6, dx: 0, dy: 1 }); });
+const port = (a, b) => PORTS.find(p => p.from === a && p.ferry === b) || PORTS.find(p => p.from === a);
 const recent = RECENT.slice(0, 6).map((r, i) => { const g = by[r.g], a = i * 2.1 + 1; return { ...r, g, x: g.x + Math.cos(a) * g.r * .3, y: g.y + 24 + Math.abs(Math.sin(a)) * g.r * .28 }; });
 
 /* --------------------------------------------------------- state -- */
 let band = "between", queue = [], now = recent[0] || { t: "Nothing yet", a: "Click a town or draw a route", g: by["alternative rock"], x: by["alternative rock"].x, y: by["alternative rock"].y + 40 }, played = new Set(), hover = null, rivers = [], undo = null, busy = false;
-let cam = { x: (LEFT + W) / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
+let chart = CHARTS[0], cam = { x: (LEFT + W) / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
 const images = {};
 const pic = src => { let i = images[src]; if (!i) { i = images[src] = new Image(); i.onload = () => needs = true; i.src = src; } return i.complete && i.naturalWidth ? i : null; };
 const fresh = g => { const l = g.songs[band].filter(s => !played.has(s) && !queue.includes(s) && !s.missing && s !== now); return l; };
 const any = l => l[Math.floor(Math.random() * l.length)];
-const near = g => G.filter(q => q !== g).sort((a, b) => Math.hypot(a.x - g.x, a.y - g.y) - Math.hypot(b.x - g.x, b.y - g.y));
+const near = g => g.chart.g.filter(q => q !== g).sort((a, b) => Math.hypot(a.x - g.x, a.y - g.y) - Math.hypot(b.x - g.x, b.y - g.y));
 const kin = g => (KIN[g.id] || []).map(i => by[i]).filter(Boolean);
 function chooseRivers() {
   const g = (queue.length ? queue[queue.length - 1] : now).g, n = near(g), pick = gs => { for (const q of gs) { const all = fresh(q).filter(s => !rivers.some(r => r.s === s)), end = queue[queue.length - 1] || now, f2 = all.filter(s => [end, now, ...rivers.map(r => r.s)].every(o => Math.hypot(o.x - s.x, o.y - s.y) > 85)), f = f2.length ? f2 : all; if (f.length) return any(f); } };
   rivers = []; const mix = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  for (const [label, gs] of [["Stay", [g, ...n]], ["Next door", mix(kin(g)).concat(n)], ["Far away", mix(n.slice(18))]]) { const s = pick(gs); if (s) rivers.push({ label, s }); }
+  for (const [label, gs] of [["Stay", [g, ...n]], ["Next door", mix(kin(g)).concat(n)], ["Far away", mix(n.length > 18 ? n.slice(18) : n.slice(1))]]) { const s = pick(gs); if (s) rivers.push({ label, s }); }
 }
 
 /* ---------------------------------------------------- the ground, WebGL -- */
@@ -170,11 +184,12 @@ function initGround() {
   if (!gl) return console.warn("This browser can't draw the map's land (WebGL 2 is missing).");
   const q = gl.createProgram(), add = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x)); gl.attachShader(q, x); };
   add(gl.VERTEX_SHADER, `#version 300 es\nvoid main(){ gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.); }`); add(gl.FRAGMENT_SHADER, FRAG); gl.linkProgram(q); gl.useProgram(q); const u = n => gl.getUniformLocation(q, n);
-  gl.uniform4fv(u("uG"), G.flatMap(g => [g.ax ?? g.x, g.ay ?? g.y, g.r, g.tint])); gl.uniform1fv(u("uAlt"), G.map(g => +g.alt)); gl.uniform3fv(u("uLand"), LANDS.flat().map(v => v / 255)); gl.uniform1i(u("uN"), G.length);
-  ground = { cam: u("uCam"), mid: u("uMid"), scale: u("uScale") };
+  gl.uniform3fv(u("uLand"), LANDS.flat().map(v => v / 255));
+  ground = { G: u("uG"), alt: u("uAlt"), n: u("uN"), cam: u("uCam"), mid: u("uMid"), scale: u("uScale") };
 }
 function drawGround() {
   if (!ground) return; const key = [cam.x, cam.y, cam.z, VW, VH].join(); if (key === shown) return; shown = key;
+  if (ground.chart !== chart) { ground.chart = chart; const l = chart.g; gl.uniform4fv(ground.G, l.flatMap(g => [g.ax ?? g.x, g.ay ?? g.y, g.r, g.tint])); gl.uniform1fv(ground.alt, l.map(g => +g.alt)); gl.uniform1i(ground.n, l.length); }
   gl.viewport(0, 0, gv.width, gv.height); gl.uniform2f(ground.cam, cam.x, cam.y); gl.uniform2f(ground.mid, gv.width / 2, gv.height - (VH - 92) / 2 * gdpr); gl.uniform1f(ground.scale, scale() * gdpr); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 // rivers run from the hills down to the nearest coast
@@ -187,11 +202,12 @@ const WATERS = (() => { const c = []; for (let y = 150; y < H - 50; y += 22) for
 
 /* ------------------------------------------------------------ drawing -- */
 const cv = $("map"), c = cv.getContext("2d"); let VW, VH, dpr, gdpr = 1;
-const base = () => Math.min(VW / (W - LEFT), (VH - 92) / H) * 1.02, scale = () => base() * cam.z;
+const base = () => Math.min(VW / (chart.r - chart.l), (VH - 92) / (chart.b - chart.t)) * 1.02, scale = () => base() * cam.z;
 const sx = x => (x - cam.x) * scale() + VW / 2, sy = y => (y - cam.y) * scale() + (VH - 92) / 2;
 const wx = x => (x - VW / 2) / scale() + cam.x, wy = y => (y - (VH - 92) / 2) / scale() + cam.y;
 const size = () => clamp(32 * Math.pow(cam.z, .85) * Math.sqrt(base() / .72) * .86, 20, 96);
-const near2 = () => cam.z >= 2.2, shownSongs = g => g.songs[band];
+// covers only for the songs of the route: on every town they cluttered the view
+const shownSongs = g => g.songs[band];
 function cover(o, r, ring) {
   const x = sx(o.x), y = sy(o.y); if (x < -r || y < -r || x > VW + r || y > VH) return;
   c.save(); c.shadowColor = "#35251e66"; c.shadowBlur = 7; c.shadowOffsetY = 2; c.fillStyle = "#fff"; c.fillRect(x - r / 2 - 2, y - r / 2 - 2, r + 4, r + 4); c.restore();
@@ -202,20 +218,18 @@ function curve(a, b, bend) { const mx = (a[0] + b[0]) / 2 + (a[1] - b[1]) * bend
 function text(s, x, y, font, spacing = 0, halo = "#ffffffa0", ink = "#35251e") { c.font = font; c.letterSpacing = spacing + "px"; c.textAlign = "center"; c.textBaseline = "middle"; if (halo) { c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = halo; c.strokeText(s, x + spacing / 2, y); } c.fillStyle = ink; c.fillText(s, x + spacing / 2, y); c.letterSpacing = "0px"; }
 const SANS = '"Minion Pro","Palatino Linotype",Palatino,P052,"URW Palladio L","Book Antiqua",Georgia,serif', INK = "#35251e", GOLD = "#e0a21a", g0 = s => s.g.mine.indexOf(s) > 5;
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
-function caption(o, r) { const x = sx(o.x), y = sy(o.y) + r / 2 + 13; if (x < -99 || x > VW + 99 || y < 0 || y > VH) return; text(cut(o.a, 20), x, y, `600 13px ${SANS}`); text(cut(what(o).t, 22), x, y + 16, `13px ${SANS}`); }
 const widths = {}; function wide(s, f) { const k = f + s; if (widths[k] === undefined) { c.font = f; widths[k] = c.measureText(s).width; } return widths[k]; }
 let towns = [], letters = [];
 // the continent's name, spaced wide between two rows of countries
 const altAt = (() => { const l = ["alternative rock", "indie rock", "shoegaze", "grunge", "britpop", "madchester"].map(i => by[i]).filter(Boolean); return l.length ? { x: l.reduce((a, g) => a + g.x, 0) / l.length, y: l.reduce((a, g) => a + g.y, 0) / l.length } : null; })();
 function continent() {
-  letters = []; const a = clamp((2.1 - cam.z) / .6, 0, 1); if (!altAt || !a) return; const s = "ALTERNATIVE", w = 690 * scale(); const f = 50 * scale(); c.save(); c.globalAlpha = a * .8; c.font = `italic ${f}px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#7a2e2a";
+  letters = []; if (chart !== CHARTS[0]) return; const a = clamp((2.1 - cam.z) / .6, 0, 1); if (!altAt || !a) return; const s = "ALTERNATIVE", w = 690 * scale(); const f = 50 * scale(); c.save(); c.globalAlpha = a * .8; c.font = `italic ${f}px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#7a2e2a";
   for (let i = 0; i < s.length; i++) { const t = i / (s.length - 1) - .5; const lx = sx(altAt.x) + t * w, ly = sy(altAt.y) + (t * t * 4 - .4) * 22 * scale(); letters.push([lx - f * .38, ly - f * .36, lx + f * .38, ly + f * .36]); c.save(); c.translate(lx, ly); c.rotate(t * .13); c.fillText(s[i], 0, 0); c.restore(); } c.restore(); }
-const around = (s, r) => { const x = sx(s.x), y = sy(s.y), t = cam.z > 2.8; return [x - r / 2 - (t ? 14 : 3), y - r / 2 - 5, x + r / 2 + (t ? 14 : 3), y + r / 2 + (t ? 36 : 5)]; };
-function seal(s, r) { const x = sx(s.x) + r / 2, y = sy(s.y) - r / 2; c.fillStyle = GOLD; c.strokeStyle = "#fffaf0"; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 6.5, 0, 7); c.fill(); c.stroke(); }
 function marker() { if (glide >= 1 || !from) return now; const t = glide * glide * (3 - 2 * glide); return { x: from.x + (now.x - from.x) * t, y: from.y + (now.y - from.y) * t }; }
 function draw(T) {
   drawGround(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, VW, VH); c.imageSmoothingQuality = "high"; c.lineCap = c.lineJoin = "round";
   c.strokeStyle = "#7fb0c4"; for (const l of RIVERS) { const n = l.length; for (let i = 0; i < n - 1; i += 6) { c.lineWidth = (.5 + 1.1 * i / n) * Math.sqrt(cam.z); c.beginPath(); for (let k = i; k <= Math.min(n - 1, i + 6); k++) c[k > i ? "lineTo" : "moveTo"](sx(l[k][0]), sy(l[k][1])); c.stroke(); } }
+  if (chart !== CHARTS[0]) text(chart.name.toUpperCase(), sx((chart.l + chart.r) / 2), sy(46), `italic ${clamp(34 * scale(), 20, 60)}px ${SANS}`, 8, null, "#75665c");
   for (const q of WATERS) text(q.name, sx(q.x), sy(q.y), `italic ${clamp(15 * Math.sqrt(cam.z), 14, 26)}px ${SANS}`, 3, null, "#75665c");
   continent();
   // where you have been
@@ -225,18 +239,14 @@ function draw(T) {
   const r = size(), hot = new Set(rivers.map(q => q.s)), busyAt = []; towns = [];
   const free = b => busyAt.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
   // the countries first, so that no town writes over them
-  for (const g of G) { const f = clamp(16.5 * Math.pow(scale() / .68, .62), 12.5, 36), sp = f * .11, l = g.name.toUpperCase().split(/ (?=\S+$)/), w = Math.max(...l.map(t => wide(t, `700 ${f}px ${SANS}`) + sp * t.length)), h = f * .56 * l.length; g.label = [f, sp, l]; busyAt.push([sx(g.x) - w / 2 - 3, sy(g.y) - h, sx(g.x) + w / 2 + 3, sy(g.y) + h]); }
+  for (const g of G) { const f = clamp(16.5 * Math.pow(scale() / .68, .62), 12.5, 36), sp = f * .11, l = (g.short || g.name).toUpperCase().split(/ (?=\S+$)/), w = Math.max(...l.map(t => wide(t, `700 ${f}px ${SANS}`) + sp * t.length)), h = f * .56 * l.length; g.label = [f, sp, l]; busyAt.push([sx(g.x) - w / 2 - 3, sy(g.y) - h, sx(g.x) + w / 2 + 3, sy(g.y) + h]); }
   if (cam.z < 1.9) for (const b of letters) busyAt.push(b);
-  for (const q of [...rivers.map(q => q.s), ...queue]) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7 + (hot.has(q) ? 24 : 0)]);
+  for (const q of queue) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7]);
+  for (const q of rivers) { const w = Math.max(wide(cut(q.s.a, 22), `700 14px ${SANS}`), wide(q.label, `600 14px ${SANS}`) + 16) / 2 + 3; busyAt.push([sx(q.s.x) - w, sy(q.s.y) - 11, sx(q.s.x) + w, sy(q.s.y) + 52]); }
   for (const q of RADIO) busyAt.push([sx(q.x) - 14, sy(q.y) - 9, sx(q.x) + 14, sy(q.y) + 9]);
+  for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), far = 46 + 14 * scale(), f = `italic 700 15px ${SANS}`, w = wide(p.ferry.name, f), ex = clamp(x + p.dx * (far + w / 2 * Math.abs(p.dx)), Math.min(x, w / 2 + 10), Math.max(x, VW - w / 2 - 10)), ey = y + p.dy * far; p.box = [Math.min(x - 16, ex - w / 2 - 6), Math.min(y - 16, ey - 11), Math.max(x + 16, ex + w / 2 + 6), Math.max(y + 16, ey + 11)]; p.end = [ex, ey]; busyAt.push([x - 16, y - 16, x + 16, y + 16], [ex - w / 2 - 6, ey - 11, ex + w / 2 + 6, ey + 11]); }
   const off = s => hot.has(s) || queue.includes(s) || s === now;
-  if (near2()) { for (const g of G) if (!g.island) for (const s of shownSongs(g)) if (!off(s)) { c.globalAlpha = played.has(s) ? .35 : 1; cover(s, r); if (cam.z > 2.8) caption(s, r); if (s.mine) seal(s, r); c.globalAlpha = 1; busyAt.push(around(s, r)); }
-    for (const g of G) if (Math.abs(sx(g.x) - VW / 2) < VW / 2 + g.r * 1.4 * scale() && Math.abs(sy(g.y) - VH / 2) < VH / 2 + g.r * 1.4 * scale()) for (const s of g.island ? g.songs.known : g.mine) { if (off(s)) continue; const b = around(s, r * .84), x = sx(s.x), y = sy(s.y); if (x < -r || y < -r || x > VW + r || y > VH) continue; c.globalAlpha = played.has(s) ? .35 : 1;
-      if (what(s).img && free(b)) { cover(s, r * .84); if (cam.z > 2.8) caption(s, r * .84); if (s.mine) seal(s, r * .84); busyAt.push(b); towns.push({ s, x, y, box: [x - r * .42, y - r * .42, x + r * .42, y + r * .42] }); }
-      else if (free([x - 5, y - 5, x + 5, y + 5])) { c.fillStyle = s.mine ? GOLD : "#8a5a4b"; c.strokeStyle = INK; c.lineWidth = .8; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill(); c.stroke(); busyAt.push([x - 5, y - 5, x + 5, y + 5]); const f = `13px ${SANS}`, n = cut(s.a, 22), w = wide(n, f); let put = null; for (const bx of [x + 7, x - 8 - w]) { const b2 = [bx - 1, y - 7, bx + w + 1, y + 7]; if (free(b2)) { put = b2; break; } }
-        if (put) { busyAt.push(put); c.font = f; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = INK; c.fillText(n, put[0] + 1, y); } towns.push({ s, x, y, box: put }); }
-      c.globalAlpha = 1; } }
-  else { const fs = clamp(11.5 * Math.pow(cam.z, .35), 11.5, 15);
+  { const fs = clamp(11.5 * Math.pow(cam.z, .35), 11.5, 15);
     const order = []; for (let i = 0; i < 400; i++) { let any2 = false; for (const g of G) { const d = shownSongs(g)[i], m = g.mine[i]; if (i < 2 && m) order.push([m, 0]); if (d) order.push([d, i === 0]); if (i >= 2 && m) order.push([m, 0]); any2 = any2 || d || m; } if (!any2) break; }
     for (const [s, cap] of order) { if (off(s)) continue; const x = sx(s.x), y = sy(s.y); if (x < -80 || y < -20 || x > VW + 80 || y > VH) continue;
       const f = `${cap ? 700 : 400} ${fs + (cap ? 1 : 0)}px ${SANS}`, n = cut(s.a, 22), w = wide(n, f), k = cap ? 4 : s.mine ? 3.6 : 2.6; let put = null;
@@ -246,15 +256,22 @@ function draw(T) {
       busyAt.push([x - k, y - k, x + k, y + k]); if (put) { busyAt.push(put); c.font = f; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = INK; c.fillText(n, put[0] + 1, y + (put[1] + fs * .5 - y)); }
       c.globalAlpha = 1; towns.push({ s, x, y, box: put }); } }
   for (const q of RADIO) { const x = sx(q.x), y = sy(q.y), k = clamp(r * .2, 5, 11); c.strokeStyle = c.fillStyle = "#23566b"; c.lineWidth = 1.6; c.beginPath(); c.arc(x, y, k * .4, 0, 7); c.fill(); for (const m of [1, 1.7]) for (const a of [0, Math.PI]) { c.beginPath(); c.arc(x, y, k * m, a - .7, a + .7); c.stroke(); } if (cam.z > 1.7 || q === hover) text(q.name, x, y + k + 11, `italic 700 14px ${SANS}`, 0, "#ffffffa0", "#23566b"); }
-  for (const g of G) g.label[2].forEach((t, i, l) => text(t, sx(g.x), sy(g.y) + (i - (l.length - 1) / 2) * g.label[0] * 1.06, `700 ${g.label[0]}px ${SANS}`, g.label[1], near2() ? "#fffaf0b0" : null));
+  for (const g of G) g.label[2].forEach((t, i, l) => text(t, sx(g.x), sy(g.y) + (i - (l.length - 1) / 2) * g.label[0] * 1.06, `700 ${g.label[0]}px ${SANS}`, g.label[1], null));
+  // the ferries
+  for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), [ex, ey] = p.end, on = p === hover; c.strokeStyle = "#23566b"; c.lineWidth = 2; c.setLineDash([3, 5]); c.beginPath(); c.moveTo(x, y); c.lineTo(ex, ey); c.stroke(); c.setLineDash([]);
+    c.fillStyle = on ? "#b01e28" : "#23566b"; c.beginPath(); c.arc(x, y, 14, 0, 7); c.fill(); c.strokeStyle = "#fffaf0"; c.lineWidth = 2; c.stroke(); c.fillStyle = "#fffaf0"; c.beginPath(); c.moveTo(x - 8, y + 2); c.lineTo(x + 8, y + 2); c.lineTo(x + 5, y + 7); c.lineTo(x - 5, y + 7); c.closePath(); c.moveTo(x - 1, y); c.lineTo(x - 1, y - 9); c.lineTo(x + 6, y); c.closePath(); c.fill();
+    text(p.ferry.name, ex, ey, `italic 700 15px ${SANS}`, 0, "#f6f1e7", on ? "#b01e28" : "#23566b"); }
+  // an artist's other years, while you point at them
+  if (hover && hover.g && hover.g.island) { c.strokeStyle = "#35251e"; c.lineWidth = 1.6; c.setLineDash([2, 6]); for (const g of chart.g) for (const s of g.songs.known) if (s !== hover && plain(s.a) === plain(hover.a)) { curve([sx(hover.x), sy(hover.y)], [sx(s.x), sy(s.y)], .14); c.stroke(); c.beginPath(); c.arc(sx(s.x), sy(s.y), 9, 0, 7); c.setLineDash([]); c.stroke(); c.setLineDash([2, 6]); } c.setLineDash([]); }
   // the route: now, then the queue
   const pts = [now, ...queue]; c.lineWidth = 4; c.strokeStyle = "#b01e28";
-  for (let i = 0; i < pts.length - 1; i++) { curve([sx(pts[i].x), sy(pts[i].y)], [sx(pts[i + 1].x), sy(pts[i + 1].y)], .08); c.stroke(); }
+  const leg = (a, b, bend) => { const A = a.g.chart, B = b.g.chart, l = A === B ? A === chart ? [[a, b]] : [] : A === chart ? [[a, port(A, B)]] : B === chart ? [[port(B, A), b]] : []; for (const [p, q] of l) { curve([sx(p.x), sy(p.y)], [sx(q.x), sy(q.y)], bend); c.stroke(); } };
+  for (let i = 0; i < pts.length - 1; i++) leg(pts[i], pts[i + 1], .08);
   // three ways on
-  const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#b01e28b0"; curve([sx(end.x), sy(end.y)], [sx(q.s.x), sy(q.s.y)], .16); c.lineDashOffset = -T / 60; c.stroke(); c.setLineDash([]); }
-  if (!route) for (const q of rivers) { cover(q.s, r * 1.25, "#b01e28"); const y = sy(q.s.y) + r * .625 + 17; c.font = `600 14px ${SANS}`; const w = c.measureText(q.label).width + 16; c.fillStyle = "#b01e28"; c.fillRect(sx(q.s.x) - w / 2, y - 11, w, 22); text(q.label, sx(q.s.x), y, `600 14px ${SANS}`, 0, null, "#fff"); }
-  const rq = r * (queue.length > 14 && !near2() ? .72 : 1.1); queue.forEach((s, i) => { cover(s, rq, "#b01e28"); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
-  if (near2() && hover && hover.g && !hover.radio && hover.t) cover(hover, r * 1.45, "#35251e");
+  const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#b01e28b0"; c.lineDashOffset = -T / 60; leg(end, q.s, .16); c.setLineDash([]); c.lineDashOffset = 0; }
+  if (!route) for (const q of rivers) { const x = sx(q.s.x), y = sy(q.s.y); c.fillStyle = q.s.mine ? GOLD : "#8a5a4b"; c.strokeStyle = "#b01e28"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, q.s === hover ? 9 : 7, 0, 7); c.fill(); c.stroke();
+    const w = wide(q.label, `600 14px ${SANS}`) + 16; c.fillStyle = "#b01e28"; c.fillRect(x - w / 2, y + 13, w, 20); text(q.label, x, y + 23, `600 14px ${SANS}`, 0, null, "#fff"); text(cut(q.s.a, 22), x, y + 43, `700 14px ${SANS}`, 0, "#fffaf0c0"); }
+  const rq = r * (queue.length > 14 && cam.z < 2.2 ? .72 : 1.1); queue.forEach((s, i) => { cover(s, rq, "#b01e28"); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
   // you are here
   const m = marker(), x = sx(m.x), y = sy(m.y), p = still ? .4 : T / 1600 % 1; c.strokeStyle = `rgba(176,30,40,${1 - p})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 12 + p * 34, 0, 7); c.stroke();
   c.fillStyle = "#fff"; c.beginPath(); c.arc(x, y, 13, 0, 7); c.fill(); c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
@@ -269,7 +286,12 @@ function tick(T) {
   requestAnimationFrame(tick);
 }
 function resize() { dpr = Math.min(2, devicePixelRatio || 1); VW = innerWidth; VH = innerHeight; cv.width = VW * dpr; cv.height = VH * dpr; gdpr = Math.min(dpr, 1.5); gv.width = VW * gdpr; gv.height = VH * gdpr; shown = ""; needs = true; }
-const bound = o => { o.z = clamp(o.z, 1, 8); const hx = Math.min((W - LEFT) / 2, VW / 2 / (base() * o.z)), hy = Math.min(H / 2, (VH - 92) / 2 / (base() * o.z)); o.x = clamp(o.x, LEFT + hx, W - hx); o.y = clamp(o.y, hy, H - hy); return o; };
+const bound = o => { o.z = clamp(o.z, 1, 8); const { l, r, t, b } = chart, hx = Math.min((r - l) / 2, VW / 2 / (base() * o.z)), hy = Math.min((b - t) / 2, (VH - 92) / 2 / (base() * o.z)); o.x = clamp(o.x, l + hx, r - hx); o.y = clamp(o.y, t + hy, b - hy); return o; };
+// the ferry: another chart, in a short fade
+function sail(to, then) {
+  const f = () => { chart = to; hover = null; want = null; cam = bound({ x: (to.l + to.r) / 2, y: (to.t + to.b) / 2, z: 1 }); if (then) want = bound({ ...then }); const home = to === CHARTS[0]; $("fame").hidden = !home; $("ferry").hidden = home; for (const e of [cv, gv]) e.style.opacity = 1; shown = ""; draw(lastT); }; // drawn at once: clicks go by the towns last drawn
+  $("tip").style.display = "none"; if (to === chart) return then && (want = bound({ ...then })); if (still) return f(); for (const e of [cv, gv]) e.style.opacity = 0; setTimeout(f, 260);
+}
 function zoomAt(k, px = VW / 2, py = (VH - 92) / 2) { const o = want || { ...cam }, ax = wx(px), ay = wy(py), z = clamp(o.z * k, 1, 8), q = base() * z; want = bound({ z, x: ax - (px - VW / 2) / q, y: ay - (py - (VH - 92) / 2) / q }); }
 
 /* ------------------------------------------- the box: only when it serves the page -- */
@@ -292,7 +314,7 @@ function take(st) {
   if (st.page && take.page && st.page !== take.page && !route) return location.reload(); take.page = st.page || take.page;
   const p = st.playing || {}; let fresh2 = false;
   if (p.title && p.uri !== heard.uri) { const o = spot(p); if (o.town) begun.add(o.town); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
-  if (p.title && (p.status !== heard.status || p.active !== heard.active)) fresh2 = true; heard = p;
+  heard = p;
   if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length) toast(`Not on Spotify: ${lost.map(s => s.a).join(", ")}`); fresh2 = true; }
   if (st.note && st.note !== take.note) toast(st.note); take.note = st.note; if (fresh2) { chooseRivers(); bar(); }
 }
@@ -302,7 +324,6 @@ if (LIVE) { setInterval(() => { if (!document.hidden) box("/api/state"); }, 1500
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
 function bar() {
   $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.lost ? "Not on the map" : esc(now.g.name)}</span></div>`;
-  if (LIVE) { const on = heard.active && heard.status === "playing"; $("hold").hidden = !heard.title; $("hold").textContent = on ? "❚❚" : "▶"; $("hold").setAttribute("aria-label", on ? "Pause" : "Play"); }
   $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click a cover, click a genre for a surprise, or drag across the map to draw a route.</div>`;
   queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${what(s).t}`); $("queue").append(b); });
   $("clear").hidden = !queue.length; needs = true;
@@ -311,13 +332,13 @@ let toastT = 0;
 function toast(s, can) { $("toast").children[0].textContent = s; $("toast").children[1].hidden = !can; $("toast").classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.remove("on"), 5000); }
 function change(f, say) { const old = [now, [...queue], new Set(played)]; begun = new Set(); f(); undo = () => { if (LIVE) queue = old[1].filter(s => !begun.has(s)); // not what has played since
     else [now, queue, played] = old; glide = 1; chooseRivers(); bar(); push(); }; chooseRivers(); bar(); toast(say, true); return push(); }
-function add(s, last) { if (queue.includes(s) || s === now) return toast("Already on your route"); change(() => last ? queue.push(s) : queue.unshift(s), `${last && queue.length ? "At the end of the route" : "Next"}: ${LIVE && !s.pick ? s.a : `${what(s).t}, ${s.a}`}`); }
-function go(o) { from = { ...marker() }; now = o; glide = 0; }
-function next() { if (LIVE) { if (!queue.length && rivers[0]) add(rivers[0].s); return box("/api/next", {}); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
+function add(s, last) { if (queue.includes(s) || s === now) return toast("Already on your route"); return change(() => last ? queue.push(s) : queue.unshift(s), `${last && queue.length ? "At the end of the route" : "Next"}: ${LIVE && !s.pick ? s.a : `${what(s).t}, ${s.a}`}`); }
+function go(o) { from = { ...marker() }; glide = now.g.chart === o.g.chart ? 0 : 1; now = o; }
+async function next() { if (LIVE) { if (!queue.length && rivers[0]) await add(rivers[0].s); return box("/api/next", {}); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
 function surprise(g) { const l = fresh(g); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l)); }
 // Songs along a line: one for every 52 units in a country (a straight way through
-// the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20). An
-// island is smaller: twice as many.
+// the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20), also on
+// islands, whatever their size.
 const EVERY = 52, MOST = 20;
 // one of the four towns nearest to a point, the nearer the likelier: the same line twice isn't the same route
 function chance(l, far) {
@@ -331,7 +352,7 @@ function follow(line) {
   // a border is ragged: a short slip across it doesn't cut a stretch in two
   for (let i = 1; i < runs.length - 1; i++) if (runs[i].len < 14 && runs[i - 1].g === runs[i + 1].g) { const a = runs[i - 1], b = runs[i + 1]; a.len += runs[i].len + b.len; a.p.push(...runs[i].p, ...b.p); runs.splice(i, 2); i--; }
   const out = [], per = new Map();
-  for (const r of runs) { if (!r.g || r.len < 18) continue; const n = Math.min(Math.max(1, Math.round(r.len / (r.g.island ? EVERY / 2 : EVERY))), MOST - (per.get(r.g) || 0));
+  for (const r of runs) { if (!r.g || r.len < 18) continue; const n = Math.min(Math.max(1, Math.round(r.len / (r.g.island ? EVERY * r.g.r / 122 : EVERY))), MOST - (per.get(r.g) || 0));
     for (let k = 0; k < n; k++) { const [x, y] = r.p[Math.min(r.p.length - 1, Math.floor((k + .5) / n * r.p.length))], open = l => l.filter(s => !out.some(o => o === s || plain(o.a) === plain(s.a)) && !queue.includes(s) && s !== now && s !== now.town && !s.missing), far = s => Math.hypot(s.x - x, s.y - y) + (s.own ? 34 : 0) + (s.lately || played.has(s) ? 70 : 0);
       let l = open([...r.g.songs[band], ...r.g.mine]); if (!l.length) l = open(Object.values(r.g.songs).flat()); // this level is used up: the others
       const s = chance(l, far); if (!s) break; out.push(s); per.set(r.g, (per.get(r.g) || 0) + 1); } }
@@ -343,10 +364,11 @@ function follow(line) {
 /* ------------------------------------------------------------ pointer -- */
 function hit(px, py) {
   const r = size(), inside = (o, k) => Math.abs(sx(o.x) - px) < r * k / 2 && Math.abs(sy(o.y) - py) < r * k / 2;
-  for (const s of queue) if (inside(s, 1.1)) return s; for (const q of rivers) if (inside(q.s, 1.25)) return q.s;
+  for (const s of queue) if (inside(s, 1.1)) return s; for (const q of rivers) if (Math.abs(sx(q.s.x) - px) < 36 && py > sy(q.s.y) - 12 && py < sy(q.s.y) + 51) return q.s;
+  for (const p of PORTS) if (p.from === chart && p.end && (Math.hypot(sx(p.x) - px, sy(p.y) - py) < 18 || Math.abs(p.end[0] - px) < 70 && Math.abs(p.end[1] - py) < 13)) return p;
   for (const q of RADIO) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 16) return q;
   for (const q of [...recent]) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 9) return q;
-  let best = null; { for (const t of towns) if (Math.hypot(t.x - px, t.y - py) < 9 || t.box && px > t.box[0] && px < t.box[2] && py > t.box[1] - 1 && py < t.box[3] + 1) return t.s; } if (near2()) for (const g of G) if (!g.island) for (const s of shownSongs(g)) if (inside(s, 1.05)) best = s; if (best) return best;
+  for (const t of towns) if (Math.hypot(t.x - px, t.y - py) < 9 || t.box && px > t.box[0] && px < t.box[2] && py > t.box[1] - 1 && py < t.box[3] + 1) return t.s;
   const p = where(wx(px), wy(py)); return p.land > 0 ? { place: p.g } : null;
 }
 let down = null, space = false;
@@ -364,13 +386,13 @@ let peekT = 0, asked = null;
 async function peek(h, again) { asked = h; try { const r = await (await fetch("/api/peek?id=" + encodeURIComponent(h.id))).json(); if (r.t) { h.pick = { t: r.t, img: r.img, liked: r.liked }; h.vague = false; needs = true; } else if (!again) { h.vague = true; h.pick = null; setTimeout(() => peek(h, true), 2500); } if (hover === h) hint(h); } catch (e) {} setTimeout(() => { if (asked === h) asked = null; }, 4000); }
 function hint(h) {
   const t = $("tip"), w = what(h);
-  t.innerHTML = h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `${w.img ? `<img alt="" src="${esc(w.img)}">` : ""}<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${h.place.name}</b><span>Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
 }
 function place(h, x, y) { const t = $("tip");
-  t.style.display = "block"; const b = t.getBoundingClientRect(), o = h.place || h.radio || !near2() ? 18 : 18 + size() * .5; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
+  t.style.display = "block"; const b = t.getBoundingClientRect(), o = queue.includes(h) ? 18 + size() * .5 : 18; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
 };
 cv.onpointerup = e => { const d = down; down = null; cv.classList.remove("pan"); if (!d) return; if (route) { const l = route; route = null; needs = true; return follow(l); } if (d.moved || d.pan) return;
-  const h = hit(e.clientX, e.clientY); if (!h || recent.includes(h)) return; if (h.place) surprise(h.place); else if (h.radio && LIVE) toast("Radios aren't connected in this trial"); else if (h.radio) change(() => { played.add(now); go(h); }, `Listening to ${h.name}`); else add(h, rivers.some(q => q.s === h)); };
+  const h = hit(e.clientX, e.clientY); if (!h || recent.includes(h)) return; if (h.ferry) sail(h.ferry); else if (h.place) surprise(h.place); else if (h.radio && LIVE) toast("Radios aren't connected in this trial"); else if (h.radio) change(() => { played.add(now); go(h); }, `Listening to ${h.name}`); else add(h, rivers.some(q => q.s === h)); };
 cv.onpointercancel = () => { down = route = null; needs = true; };
 cv.onpointerleave = () => { hover = null; $("tip").style.display = "none"; needs = true; };
 cv.oncontextmenu = e => e.preventDefault();
@@ -380,8 +402,8 @@ addEventListener("keydown", e => { if (e.target.tagName === "BUTTON" && (e.key =
   if (e.key === "+" || e.key === "=") zoomAt(1.4); if (e.key === "-") zoomAt(1 / 1.4); if (e.key === "Escape") { down = route = null; needs = true; } });
 addEventListener("keyup", e => { if (e.key === " ") space = false; });
 document.querySelectorAll("#fame button").forEach(b => { const s = () => document.querySelectorAll("#fame button").forEach(x => x.setAttribute("aria-pressed", x.dataset.b === band)); s(); b.onclick = () => { band = b.dataset.b; s(); chooseRivers(); needs = true; }; });
-$("in").onclick = () => zoomAt(1.6); $("out").onclick = () => zoomAt(1 / 1.6); $("here").onclick = () => want = bound({ x: now.x, y: now.y, z: 2.4 });
-$("skip").onclick = next; $("hold").onclick = () => box(heard.active && heard.status === "playing" ? "/api/pause" : "/api/resume", {}); $("clear").onclick = () => change(() => queue = [], "Route cleared"); $("toast").children[1].onclick = () => { if (undo) undo(); undo = null; $("toast").classList.remove("on"); };
+$("in").onclick = () => zoomAt(1.6); $("out").onclick = () => zoomAt(1 / 1.6); $("here").onclick = () => sail(now.g.chart, { x: now.x, y: now.y, z: 2.4 }); $("ferry").firstElementChild.onclick = () => sail(CHARTS[0]);
+$("skip").onclick = next; $("clear").onclick = () => change(() => queue = [], "Route cleared"); $("toast").children[1].onclick = () => { if (undo) undo(); undo = null; $("toast").classList.remove("on"); };
 addEventListener("resize", resize); initGround(); resize(); chooseRivers(); bar(); requestAnimationFrame(tick);
 </script>
 </body>

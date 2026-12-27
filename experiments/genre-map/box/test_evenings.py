@@ -98,7 +98,7 @@ def evening(seed, hours=6):
         elif x < .008: w.down = w.t + g.choice([5, 60, 200])
         elif x < .0085: w.ctl("next"); ready = w.t                # in Spotify's own app
         elif x < .0088: w.q.append(w.context()); ready = w.t       # a song queued there
-        if not w.on and g.random() < .02: r.resume()
+        if not w.on and g.random() < .02: w.on = True; ready = w.t     # in Spotify's app: near a song's end there is no time to hand over
         on = {s["uri"] for s in r.songs}
         for d in r.dropped: removed.setdefault(d["uri"], w.t)
         for u in list(removed):

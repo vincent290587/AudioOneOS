@@ -29,15 +29,6 @@ def more(t):
 
 
 f.find, f.songs_of = find, more
-ctl = f.ctl
-
-
-def control(*a):
-    if a[0] == "pause": f.st["status"] = "paused"
-    return ctl(*a)
-
-
-f.ctl = control
 
 
 class Handler(route.Handler):
