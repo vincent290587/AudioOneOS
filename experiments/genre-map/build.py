@@ -40,8 +40,10 @@ key = lambda s: artist(s.split(",")[0])
 liked = {}
 for x in json.load(open("liked.json")) if os.path.exists("liked.json") else []:
     liked.setdefault(key(x["a"][0]), []).append({"t": x["t"], "uri": x["uri"], "img": x["img"]})
-towns = {s["id"]: {"k": key(s["a"]), "a": s["a"], "t": s["t"], "uri": "", "img": f"covers/{s['c']}.jpg", "liked": liked.get(key(s["a"]), [])} for s in songs}
-towns.update({mid(m["a"]): {"k": key(m["a"]), "own": True, "a": m["a"], "t": m["t"], "uri": m["uri"], "img": m["img"], "liked": liked[key(m["a"])]} for m in mine})
+aid = {"s%d" % i: s["aid"] for i, s in enumerate(json.load(open("songs.json")))}
+mb = json.load(open("mine_tags.json")) if os.path.exists("mine_tags.json") else {}
+towns = {s["id"]: {"k": key(s["a"]), "a": s["a"], "t": s["t"], "uri": "", "img": f"covers/{s['c']}.jpg", "g": s["g"], "mb": aid[s["id"]], "liked": liked.get(key(s["a"]), [])} for s in songs}
+towns.update({mid(m["a"]): {"k": key(m["a"]), "own": True, "a": m["a"], "t": m["t"], "uri": m["uri"], "img": m["img"], "g": m["g"], "mb": (mb.get(m["a"]) or {}).get("mbid"), "liked": liked[key(m["a"])]} for m in mine})
 # festivals: see festivals.py for how the list is written
 fests, known = [], {}
 for t in towns.values():

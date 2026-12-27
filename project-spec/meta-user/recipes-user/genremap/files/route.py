@@ -9,13 +9,14 @@ so everything not handed over yet can still be changed. It uses the
 installed audiolib's code to search Spotify and to follow its client."""
 import importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import songs
+import living, songs
 
 AHEAD = 30          # hand the next song over this long before the end (s)
 CTL = "/usr/bin/soloist-ctl"
 MEMORY = os.path.expanduser("~/genre-map/memory.json")    # what was heard; stays over reboots
 EXPEDITIONS = os.path.expanduser("~/genre-map/expeditions.json")
 ROUTE = os.path.expanduser("~/genre-map/route.json")
+SETTLERS = os.path.expanduser("~/genre-map/settlers.json")
 log = logging.getLogger("route")
 
 
@@ -174,6 +175,7 @@ class Route:
         self.songs, self.dropped, self.rev, self.note, self.wanted = [], [], 0, "", []
         self.playing, self.told, self.done = None, None, (None, None)
         self.eager, self.begun, self.later, self.fails, self.seen = False, [], 0.0, 0, None
+        self.settlers, self.last = None, None   # last: the town that plays, how far, how long
         self.air, self.air_at = None, 0.0       # the station that plays, when to look again
         self.trail, self.box, self.trips = [], None, Expeditions()     # trail: the towns of this route already behind us
         self.wake = threading.Event()
@@ -395,6 +397,13 @@ class Route:
                 self.songs = self.songs[i + 1:]
             elif uri and self.done[0] == uri:
                 self.playing = {**st, "id": self.done[1], "night": len(self.done) > 2 and self.done[2]}
+            now = self.playing.get("id") if st.get("active") else None
+            if self.last and uri and uri != self.last[1]:
+                if self.settlers and self.last[0]:
+                    self.settlers.heard(self.last[0], self.last[2], self.last[3])
+                self.last = None
+            if now and st.get("position") is not None:
+                self.last = (now, uri, st["position"], st.get("duration") or 0)
             if st.get("status") != "playing" or not st.get("active"):
                 return
             s = self.ready()
@@ -614,8 +623,12 @@ def main():
     was = os.stat(towns).st_mtime_ns
     with open(towns) as f:
         pick = songs.Songs(client, json.load(f), MEMORY)
+    # before the route: it may lead to a settler
+    settlers = living.Settlers(pick, living.Taste(os.path.join(folder, "taste.json")), {t["g"] for t in pick.towns.values() if t.get("g")}, SETTLERS)
     srv.folder, srv.route = folder, Route(client, pick, ROUTE)
     srv.route.box, srv.route.trips = Box(), Expeditions(EXPEDITIONS)
+    srv.route.settlers = settlers
+    threading.Thread(target=settlers.run, args=(srv.route.box,), daemon=True).start()
     threading.Thread(target=srv.route.run, daemon=True).start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log.info("the map is on port %d", port)

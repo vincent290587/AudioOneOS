@@ -38,6 +38,7 @@ class Songs:
         self.c, self.towns, self.file, self.rng = client, towns, file, rng or random.Random()
         self.lock, self.mem, self.changed = threading.RLock(), {}, False
         self.stars = {}         # artist -> songs starred on the box
+        self.new = {}           # towns founded since the map was made (living.py)
         self.by = {}
         for i, t in towns.items():
             self.by.setdefault(t["k"], []).append(i)
@@ -47,6 +48,18 @@ class Songs:
                     self.mem = {k: {**self.blank(), **m} for k, m in json.load(f).items()}
             except (OSError, ValueError, AttributeError, TypeError):
                 log.warning("%s can't be read: starting anew", file)
+
+    def settle(self, i, t):
+        """A new town, or a change to one."""
+        with self.lock:
+            self.towns[i], self.new[i] = t, t
+            if i not in self.by.setdefault(t["k"], []):
+                self.by[t["k"]].append(i)
+
+    def found(self, k, more):
+        """An artist's songs, looked up already."""
+        with self.lock:
+            self.of(k)["more"], self.changed = more, True
 
     def liked(self, t):
         """The liked songs of a town: from the list, and starred since."""
@@ -69,12 +82,13 @@ class Songs:
         """What the map shows of the listener: the towns heard and starred."""
         with self.lock:
             ids = lambda ks: [i for k in ks for i in self.by.get(k, [])]
-            return {"heard": ids(k for k, m in self.mem.items() if m["at"]), "starred": ids(self.stars)}
+            return {"heard": ids(k for k, m in self.mem.items() if m["at"]), "starred": ids(self.stars),
+                    "new": [{"id": i, **{x: t[x] for x in ("a", "g", "t", "img", "why", "at", "gone") if x in t}} for i, t in self.new.items()]}
 
     def age(self):
         """Changes when world() does."""
         with self.lock:
-            return "%d.%s" % (sum(1 for m in self.mem.values() if m["at"]), zlib.crc32(" ".join(sorted(self.stars)).encode()))
+            return "%d.%d.%d.%s" % (sum(1 for m in self.mem.values() if m["at"]), len(self.new), sum(1 for t in self.new.values() if t.get("gone")), zlib.crc32(" ".join(sorted(self.stars)).encode()))
 
     @staticmethod
     def blank():

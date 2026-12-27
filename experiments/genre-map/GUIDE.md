@@ -98,6 +98,16 @@ it was: city, country code and month(s), as on setlist.fm:
 Then `python3 setlists.py`, `python3 build.py`, `./send.sh`. New festivals go at the
 end of the file. There are places for five harbours on the coast.
 
+## The settlers' taste
+
+New artists come by themselves when you star songs. How well they suit you
+depends on `taste.json`: whom the listeners of your artists also love. Make it
+anew when your liked songs have changed much; it asks only about artists it
+doesn't know yet, and the first time takes an hour or more:
+
+    python3 taste.py
+    ./send.sh
+
 ## Something else
 
 - **Newly liked artists** (gold towns): star a song on the box, or read the

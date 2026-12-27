@@ -3,12 +3,13 @@ DESCRIPTION = "Serves the map on port 8099 and plays the routes drawn on it. \
 Only the program is here: the map itself (page, towns, covers) holds the \
 listener's own artists and is put in ~petalinux/genre-map/site by \
 experiments/genre-map/send.sh. Why it works as it does: DESIGN.md there."
-PR = "r0"
+PR = "r1"
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
 SRC_URI = "file://route.py \
            file://songs.py \
+           file://living.py \
            file://genremap.init \
           "
 
@@ -24,6 +25,7 @@ do_install() {
     install -d ${D}${datadir}/genremap ${D}${sysconfdir}/init.d
     install -m 0755 ${S}/route.py ${D}${datadir}/genremap/route.py
     install -m 0644 ${S}/songs.py ${D}${datadir}/genremap/songs.py
+    install -m 0644 ${S}/living.py ${D}${datadir}/genremap/living.py
     install -m 0755 ${S}/genremap.init ${D}${sysconfdir}/init.d/genremap
 }
 

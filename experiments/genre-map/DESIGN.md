@@ -60,6 +60,27 @@ whole route when it is changed, so several can be open.
   songs: travelling one again draws others. It is added to the route like a
   line. Kept on the box in `~/genre-map/expeditions.json`.
 
+## Settlers (user): the map grows
+
+- **A star brings up to three new artists**, about one a day, seven a week at most
+  (user). A star that hasn't brought anybody yet goes first, the same day.
+- **Who comes**: of the hundred artists whom the star's listeners also love
+  (ListenBrainz), those not on the mainland. Four things count: how close they
+  are to the star, how many of your own artists they are close to (`taste.py`),
+  whether their genre is near the star's, and how famous they are: at 12,000
+  listeners the chance is halved. Without the last two, King Crimson brought
+  Gorillaz and James Blake brought Beyoncé. Among the best four it is chance.
+- **Where**: the country their tags say (as in `GUIDE.md`), else the star's. The
+  roomiest spot; nobody moves. The page finds it from the order they came in,
+  so every page finds the same.
+- **A red ring** until they were heard; the hint says for whom they came. They
+  open with the song Spotify lists first, and count as discoveries.
+- **Three skips in a row** (under 30 s) and they leave for good, unless starred.
+- All this happens on the box (`living.py`), which sends artists' names and ids
+  to ListenBrainz and MusicBrainz, nothing about the listener. Kept in
+  `~/genre-map/settlers.json`. An artist who is on a newly built map is no longer
+  a settler.
+
 ## From a line to towns
 
 - One song per 52 units of line in a country: 3 to 5 through the middle, 1 or 2
@@ -133,12 +154,13 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   site.
 - Out of git: listening history (`liked.json`, `mine.json`, `places.json`),
   `festivals.txt`, and the covers, which aren't ours.
-- What was heard stays on the box: `~/genre-map/memory.json`. Files are written
+- What was heard stays on the box: `~/genre-map/memory.json`. `kin.json`, `near.json`
+  and `taste.json` (who is near your artists) are out of git too. Files are written
   whole or not at all.
 
 ## Tests
 
-    cd box; python3 -B -m unittest test_route test_review test_evenings
+    cd box; python3 -B -m unittest test_route test_review test_living test_evenings
     cd tests; for i in 1 2 3 4; do node test_page.mjs $i/4 & done; wait
 
 - `test_route.py`, `test_review.py`: the rules above, one by one.

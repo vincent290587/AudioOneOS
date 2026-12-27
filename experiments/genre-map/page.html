@@ -42,7 +42,7 @@
   #empty { color: var(--soft); max-width: 46em; }
   #clear { flex: none; text-decoration: underline; padding: 8px; }
   #legend { left: 16px; bottom: 108px; padding: 5px 14px 5px 4px; pointer-events: none; }
-  #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--ink); background: #e0a21a; margin: 0 7px 0 10px; } #legend i.d { background: #8a5a4b; margin-left: 18px; }
+  #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--ink); background: #e0a21a; margin: 0 7px 0 10px; } #legend i.d, #legend i.n { background: #8a5a4b; margin-left: 18px; } #legend i.n { outline: 1.5px solid #b01e28; outline-offset: 2px; }
   #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 8px 12px; border-radius: 3px; max-width: 300px; display: none; }
   #tip b { display: block; } #tip span { color: #ffffffc4; font-size: 14px; }
   #toast { position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 8px 9px 16px; border-radius: 3px; opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; }
@@ -62,7 +62,7 @@
   <div id="now"></div><button id="star" hidden aria-pressed="false">☆</button><button id="skip">Next</button>
   <div id="queue"></div><button id="clear" hidden>Clear</button>
 </div>
-<div id="legend" class="panel"><i></i>Your artists<i class="d"></i>Discoveries</div>
+<div id="legend" class="panel"><i></i>Your artists<i class="d"></i>Discoveries<span id="newcomer" hidden><i class="n"></i>Newcomers</span></div>
 <div id="ferry" class="panel" hidden><button>← Ferry to the mainland</button><a href="https://www.setlist.fm/" target="_blank" rel="noopener">Concert songs from setlist.fm</a></div>
 <div id="trips" class="panel" hidden><form id="save"><input id="name" maxlength="60" placeholder="Name this route" aria-label="Name this route"><button>Save</button></form><p id="none">Draw a route, give it a name, and travel it again another day with other songs.</p><div id="list"></div></div>
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
@@ -144,7 +144,7 @@ let band = "between", queue = [], now = recent[0] || { t: "Nothing yet", a: "Cli
 let chart = CHARTS[0], cam = { x: (LEFT + W) / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
 const images = {};
 const pic = src => { let i = images[src]; if (!i) { i = images[src] = new Image(); i.onload = () => needs = true; i.src = src; } return i.complete && i.naturalWidth ? i : null; };
-const fresh = g => { const l = g.songs[band].filter(s => !played.has(s) && !queue.includes(s) && !s.missing && s !== now); return l; };
+const fresh = g => { const l = [...g.songs[band], ...g.mine.filter(s => s.settler)].filter(s => !played.has(s) && !queue.includes(s) && !s.missing && s !== now); return l; };
 const any = l => l[Math.floor(Math.random() * l.length)];
 const near = g => g.chart.g.filter(q => q !== g).sort((a, b) => Math.hypot(a.x - g.x, a.y - g.y) - Math.hypot(b.x - g.x, b.y - g.y));
 const kin = g => (KIN[g.id] || []).map(i => by[i]).filter(Boolean);
@@ -279,12 +279,13 @@ function draw(T) {
   for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), far = 46 + 14 * scale(), f = `italic 700 15px ${SANS}`, w = wide(p.ferry.name, f), ex = clamp(x + p.dx * (far + w / 2 * Math.abs(p.dx)), Math.min(x, w / 2 + 10), Math.max(x, VW - w / 2 - 10)), ey = Math.abs(ex - x) < w / 2 + 24 && Math.abs(p.dy * far) < 32 ? y + 34 : y + p.dy * far; p.end = [ex, ey]; busyAt.push([x - 21, y - 21, x + 21, y + 21], [ex - w / 2 - 6, ey - 11, ex + w / 2 + 6, ey + 11]); }
   const off = s => hot.has(s) || queue.includes(s) || s === now;
   { const fs = clamp(11.5 * Math.pow(cam.z, .35), 11.5, 15);
-    const order = []; for (let i = 0; i < 400; i++) { let any2 = false; for (const g of G) { const d = shownSongs(g)[i], m = g.mine[i]; if (i < 2 && m) order.push([m, 0]); if (d) order.push([d, i === 0]); if (i >= 2 && m) order.push([m, 0]); any2 = any2 || d || m; } if (!any2) break; }
+    const order = G.flatMap(g => g.mine.filter(s => s.settler && !s.heard).map(s => [s, 0])); for (let i = 0; i < 400; i++) { let any2 = false; for (const g of G) { const d = shownSongs(g)[i], m0 = g.mine[i], m = m0 && m0.settler && !m0.heard ? null : m0; if (i < 2 && m) order.push([m, 0]); if (d) order.push([d, i === 0]); if (i >= 2 && m) order.push([m, 0]); any2 = any2 || d || m0; } if (!any2) break; }
     for (const [s, cap] of order) { if (off(s)) continue; const x = sx(s.x), y = sy(s.y); if (x < -80 || y < -20 || x > VW + 80 || y > VH) continue;
       const f = `${cap ? 700 : 400} ${fs + (cap ? 1 : 0)}px ${SANS}`, n = cut(s.a, 22), w = wide(n, f), k = cap ? 4 : s.mine ? 3.6 : 2.6; let put = null;
       if (!free([x - k, y - k, x + k, y + k])) continue; if (s.own && cam.z < 1.35 && s.n < 2 && g0(s)) continue;
       for (const [bx, by2] of [[x + k + 3, y - fs * .5], [x - k - 3 - w, y - fs * .5], [x - w / 2, y - k - fs * 1.05], [x - w / 2, y + k + 1]]) { const b = [bx - 1, by2, bx + w + 1, by2 + fs]; if (free(b)) { put = b; break; } }
       c.globalAlpha = played.has(s) ? .4 : 1; c.beginPath(); if (cap) { c.fillStyle = s.mine ? GOLD : "#7c3a30"; c.rect(x - 4, y - 4, 8, 8); } else { c.fillStyle = s.mine ? GOLD : "#8a5a4b"; c.arc(x, y, s.mine ? 3.6 : 2.7, 0, 7); } c.fill(); c.lineWidth = .8; c.strokeStyle = INK; c.stroke();
+      if (s.settler && !s.heard) { c.lineWidth = 1.5; c.strokeStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 6.5, 0, 7); c.stroke(); }
       busyAt.push([x - k, y - k, x + k, y + k]); if (put) { busyAt.push(put); c.font = f; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = INK; c.fillText(n, put[0] + 1, y + (put[1] + fs * .5 - y)); }
       c.globalAlpha = 1; towns.push({ s, x, y, box: put }); } }
   for (const q of RADIO) { const x = sx(q.x), y = sy(q.y), k = mastSize(); mast(x, y, k, "#f6f1e7c0", 3); mast(x, y, k, q === hover || q.id === now.onAir ? "#b01e28" : "#23566b", 0); if (cam.z > 1.7 || q === hover) text(q.name, x, y + k * 1.02 + 9, `italic 700 14px ${SANS}`, 0, "#ffffffa0", "#23566b"); }
@@ -329,13 +330,13 @@ function sail(to, then) {
 function zoomAt(k, px = VW / 2, py = (VH - 92) / 2) { const o = want || { ...cam }, ax = wx(px), ay = wy(py), z = clamp(o.z * k, 1, 8), q = base() * z; want = bound({ z, x: ax - (px - VW / 2) / q, y: ay - (py - (VH - 92) / 2) / q }); }
 
 /* ------------------------------------------- the box: only when it serves the page -- */
-const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0, seen = -1, begun = new Set(), heard = {}, offline = 0;
+const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0, seen = -1, begun = new Set(), heard = {}, loaded = false, offline = 0;
 SONGS.forEach(s => ALL.set(s.id, s)); G.forEach(g => { g.mine.forEach(m => ALL.set(m.id, m)); if (g.island) g.songs.known.forEach(s => ALL.set(s.id, s)); });
 // a town is an artist: `pick` is the song the box drew for it, `lately` that the artist was heard in the last days
 const what = s => s.pick || s;
 async function box(path, body) { let bad = false;
   const mine = body ? ++sent : sent;
-  try { const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) } : { signal: AbortSignal.timeout(5000) }); if (!r.ok) throw Error(r.status); const st = await r.json(); if (offline > 2) toast("The box answers again"); offline = 0; if (mine === sent) take(st); }
+  try { const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) } : { signal: AbortSignal.timeout(5000) }); if (!r.ok) throw Error(r.status); const st = await r.json(); if (offline > 2) toast("The box answers again"); offline = 0; if (st.world !== take.world) { take.world = st.world; await explore(); } loaded = true; if (mine === sent) take(st); }
   catch (e) { if (body) seen = -1; bad = true; if (++offline === 3) toast("The box doesn't answer"); }
   return !bad;
 }
@@ -355,15 +356,25 @@ function take(st) {
   if ((p.title || p.radio) && p.uri !== heard.uri) { const o = spot(p); if (o.town) begun.add(o.town); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
   heard = p;
   if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i); queue = st.route.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img, night: r.night } : null; s.missing = r.state === "missing"; s.sent = r.state === "handed"; s.search = r.state === "new"; } return s; }).filter(Boolean); const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length) toast(`Not on Spotify: ${lost.map(s => s.a).join(", ")}`); fresh2 = true; }
-  if (st.world !== take.world) { take.world = st.world; explore(); }
   if (String(st.trips) !== take.trips) { take.trips = String(st.trips); listTrips(); }
   if (st.starred !== take.starred || fresh2) { take.starred = st.starred; $("star").hidden = !p.title; $("star").textContent = st.starred ? "★" : "☆"; $("star").setAttribute("aria-pressed", !!st.starred); $("star").title = st.starred ? "Take the star away" : "Star this song: its artist's town turns gold"; }
   if (st.note && st.note !== take.note) toast(st.note); take.note = st.note; if (fresh2) { chooseRivers(); bar(); }
 }
 // the land heard so far, and the towns gone gold
 async function explore() {
-  try { const w = await (await fetch("/api/world")).json(), h = new Set(w.heard), g = new Set(w.starred), old = [...ALL.values()].filter(s => s.mine).length; for (const [i, s] of ALL) { s.first ??= !!s.mine; s.heard = h.has(i); s.mine = s.first || g.has(i); }
+  try { const w = await (await fetch("/api/world", { signal: AbortSignal.timeout(5000) })).json(); (w.new || []).forEach(settler); const h = new Set(w.heard), g = new Set(w.starred), old = [...ALL.values()].filter(s => s.mine).length; for (const [i, s] of ALL) { s.first ??= !!s.mine; s.heard = h.has(i); s.mine = s.first || g.has(i); }
     if (explore.done && [...ALL.values()].filter(s => s.mine).length > old) toast("A town turned gold"); explore.done = true; fog.on = true; fog.stale = true; shown = ""; needs = true; } catch (e) { take.world = null; }
+}
+// An artist who came since the map was made. The place goes by the order they
+// came in, those who left included, so that every page finds the same one.
+const code = s => [...s].reduce((h, c) => Math.imul(h, 31) + c.codePointAt(0) | 0, 7);
+function settler(n) {
+  const g = by[n.g], old = ALL.get(n.id); if (!g) return; g.came = g.came || [];
+  if (old) { if (n.gone && !old.gone) { old.gone = true; g.mine.splice(g.mine.indexOf(old), 1); if (hover === old) hover = null; } return; }
+  let best = null; const h = code(n.id), all = [...g.came, ...g.mine, ...Object.values(g.songs).flat()];
+  for (let k = 0; k < 40; k++) { const a = hash(h, k) * 6.283, d = g.r * (.28 + .75 * Math.sqrt(hash(k + 311, h))), o = settle({ g, x: g.x + Math.cos(a) * d * 1.05, y: g.y + Math.sin(a) * d * .95 }); if (Math.abs(o.y - g.y) < 22 && Math.abs(o.x - g.x) < 70) continue;
+    let room = 1e9; for (const q of all) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); if (!best || room > best[0]) best = [room, o]; }
+  if (!best) return; const s = { ...n, g, x: best[1].x, y: best[1].y, n: 0, settler: true, mine: false }; g.came.push(s); ALL.set(s.id, s); if (s.gone) return; g.mine.push(s); $("newcomer").hidden = false; if (explore.done) toast(`${s.a} settled in ${g.name}`);
 }
 /* Expeditions: routes kept by name. The box keeps the towns; the songs are drawn anew. */
 let trips = [], shownTrip = null;
@@ -376,7 +387,7 @@ function travel(e, l) { const more = l.filter(s => !queue.includes(s) && s !== n
 if (LIVE) { $("trip").hidden = false; $("trip").onclick = () => { $("trips").hidden = !$("trips").hidden; $("trip").setAttribute("aria-expanded", !$("trips").hidden); };
   $("save").onsubmit = async e => { e.preventDefault(); const n = $("name").value.trim(); if (!queue.length) return toast("Draw a route first"); if (!n) return $("name").focus(); if (trips.some(t => t.name.toLowerCase() === n.toLowerCase()) && $("save").dataset.sure !== n) { $("save").dataset.sure = n; return toast(`${n} exists. Save again to replace it`); } delete $("save").dataset.sure; await box("/api/trips", { name: n }); if (!offline) { $("name").value = ""; toast(`Saved: ${n}`); } };
   $("star").onclick = () => box("/api/star", { title: heard.title }); }
-if (LIVE) { setInterval(() => { if (!document.hidden) box("/api/state"); }, 1500); addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
+if (LIVE) { box("/api/state"); setInterval(() => { if (!document.hidden) box("/api/state"); }, 1500); addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
 
 /* ------------------------------------------------------------ playing -- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
@@ -388,7 +399,7 @@ function bar() {
 }
 let toastT = 0;
 function toast(s, can) { $("toast").children[0].textContent = s; $("toast").children[1].hidden = !can; $("toast").classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.remove("on"), 5000); }
-function change(f, say) { const old = [now, [...queue], new Set(played)]; begun = new Set(); f(); undo = () => { if (LIVE) queue = old[1].filter(s => !begun.has(s)); // not what has played since
+function change(f, say) { if (LIVE && !loaded) return toast("One moment: the box hasn't answered yet"); const old = [now, [...queue], new Set(played)]; begun = new Set(); f(); undo = () => { if (LIVE) queue = old[1].filter(s => !begun.has(s)); // not what has played since
     else [now, queue, played] = old; glide = 1; chooseRivers(); bar(); push(); }; chooseRivers(); bar(); toast(say, true); return push(); }
 function remove(s) { const i = queue.indexOf(s); if (i >= 0) return change(() => queue.splice(i, 1), `Removed: ${what(s).t ? what(s).t + ", " : ""}${s.a}`); }
 function add(s, last) { if (queue.includes(s) || s === now) return toast("Already on your route"); return change(() => last ? queue.push(s) : queue.unshift(s), `${last && queue.length ? "At the end of the route" : "Next"}: ${LIVE && !s.pick ? s.a : `${what(s).t}, ${s.a}`}`); }
@@ -448,7 +459,7 @@ async function peek(h, again) { asked = h; try { const r = await (await fetch("/
 const tally = g => { const l = new Map(); for (const s of ALL.values()) if (s.g === g) l.set(plain(s.a), l.get(plain(s.a)) || s.heard); return `${[...l.values()].filter(Boolean).length} of ${l.size} artists heard`; };
 function hint(h) {
   const t = $("tip"), w = what(h);
-  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>${now.onAir === h.id ? `On air${now.a ? ": " + esc(now.t) + ", " + esc(now.a) : ""}` : "Radio. Click to listen now"}</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>Played here in ${h.g.short}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${queue.includes(h) ? `<br><span>${h.sent ? "Up next. Click to skip it" : "On your route. Click to remove it"}</span>` : ""}`;
+  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>${now.onAir === h.id ? `On air${now.a ? ": " + esc(now.t) + ", " + esc(now.a) : ""}` : "Radio. Click to listen now"}</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${h.settler ? `<br><span>Settled here because you starred ${esc(h.why)}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>Played here in ${h.g.short}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${queue.includes(h) ? `<br><span>${h.sent ? "Up next. Click to skip it" : "On your route. Click to remove it"}</span>` : ""}`;
 }
 function place(h, x, y) { const t = $("tip");
   t.style.display = "block"; const b = t.getBoundingClientRect(), o = queue.includes(h) ? 18 + size() * .5 : 18; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";

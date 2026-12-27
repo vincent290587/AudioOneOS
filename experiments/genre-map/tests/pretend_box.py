@@ -46,6 +46,19 @@ class Stars(route.Box):
         return list(Stars.l)
 
 
+S = [0]
+
+
+def settle(who):
+    """Somebody settles in dub, for the first artist there."""
+    S[0] += 1; i = "n-new%d" % S[0]; songs_of_new = [{"t": "%s song %d" % (who, n), "uri": uri(who + str(n)), "img": ""} for n in range(4)]
+    for x in songs_of_new: f.names[x["uri"]] = (x["t"], who)
+    P[0].found("new%d" % S[0], songs_of_new); P[0].settle(i, {"k": "new%d" % S[0], "a": who, "g": "dub", "t": songs_of_new[0]["t"], "uri": songs_of_new[0]["uri"], "img": "", "liked": [], "why": "King <b>Tubby", "from": "x", "at": 1.8e9 + S[0]})
+
+
+P = [None]
+
+
 class Handler(route.Handler):
     down, page = False, 0
 
@@ -57,6 +70,8 @@ class Handler(route.Handler):
     def do_POST(self):
         if self.path == "/test/end": f.st["position"] = 199; self.server.route.step(); f.start(f.q.pop(0) if f.q else "x"); self.server.route.step(); return self.answer(200, {})
         if self.path in ("/test/down", "/test/up"): Handler.down = self.path == "/test/down"; return self.answer(200, {})
+        if self.path == "/test/settle": settle("Newcomer %d" % (S[0] + 1)); return self.answer(200, {})
+        if self.path == "/test/leave": t = P[0].new["n-new%d" % S[0]]; t["gone"] = True; return self.answer(200, {})
         if self.path == "/test/touch": Handler.page += 1; return self.answer(200, {})
         if Handler.down: self.connection.close(); return
         super().do_POST()
@@ -64,6 +79,6 @@ class Handler(route.Handler):
 
 if __name__ == "__main__":
     s = route.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler); s.daemon_threads = True; s.folder = sys.argv[2]
-    s.route = route.Route(f, songs.Songs(f, T, None, random.Random(3)))
+    P[0] = songs.Songs(f, T, None, random.Random(3)); s.route = route.Route(f, P[0])
     s.route.box = Stars()
     threading.Thread(target=s.route.run, daemon=True).start(); s.serve_forever()
