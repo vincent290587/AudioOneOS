@@ -4,9 +4,14 @@ the ones you starred.
 A star brings up to three of them, one a day or so, seven a week at most.
 They are chosen among those whom the star's listeners also love: the nearer to
 your other artists the better, the more famous the worse. Who is skipped three
-times in a row leaves for good."""
-import json, logging, math, os, random, re, threading, time, urllib.error, urllib.parse, urllib.request
-import songs
+times in a row leaves for good.
+
+Training: a festival to come. Its island fills as the line-up is announced;
+training chooses artists of a line-up you haven't heard, nearest your taste
+first, with the songs they play live these days."""
+import json, logging, os, random, re, threading, time, urllib.error, urllib.parse, urllib.request
+from collections import Counter
+import lineups, songs
 
 WEEK, PER_STAR, SKIPS = 7, 3, 3
 DAY = 20 * 3600             # a "day" between two arrivals
@@ -22,8 +27,14 @@ class Web:
     def ask(self, url, body=None):
         r = urllib.request.Request(url, None if body is None else json.dumps(body).encode(),
                                    {"User-Agent": "genre-map-experiment/0.3", "Content-Type": "application/json", "Accept": "application/json"})
-        with urllib.request.urlopen(r, timeout=40) as f:
-            return json.loads(f.read() or b"null")
+        for n in (2, 5, None):
+            try:
+                with urllib.request.urlopen(r, timeout=40) as f:
+                    return json.loads(f.read() or b"null")
+            except urllib.error.HTTPError as e:
+                if e.code not in (429, 503) or not n:
+                    raise
+            time.sleep(n)
 
     def who(self, name):
         """The artist's id, or None: nobody, or it isn't clear who."""
@@ -40,6 +51,20 @@ class Web:
         """id -> {tag: votes}"""
         r = self.ask(LB + "/metadata/artist/?" + urllib.parse.urlencode({"artist_mbids": ",".join(mbids), "inc": "tag"}))
         return {x.get("artist_mbid"): {t["tag"].lower(): t.get("count") or 0 for t in ((x.get("tag") or {}).get("artist") or []) if t.get("tag")} for x in r or []}
+
+    def page(self, lang, title):
+        """A Wikipedia page's text, or None if there is none."""
+        r = self.ask("https://%s.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&format=json&formatversion=2&titles=%s" % (lang, urllib.parse.quote(title)))
+        p = r["query"]["pages"][0]
+        return p["revisions"][0]["slots"]["main"]["content"] if p.get("revisions") else None
+
+    def concerts(self, mbid, key):
+        """The titles of each of the artist's last concerts, from setlist.fm."""
+        r = urllib.request.Request("https://api.setlist.fm/rest/1.0/search/setlists?" + urllib.parse.urlencode({"artistMbid": mbid, "p": 1}),
+                                   headers={"x-api-key": key, "Accept": "application/json", "User-Agent": "genre-map-experiment/0.3"})
+        with urllib.request.urlopen(r, timeout=20) as f:
+            l = json.loads(f.read()).get("setlist") or []
+        return [[x["name"].split(" / ")[0].strip() for p in (c.get("sets") or {}).get("set", []) for x in p.get("song", []) if x.get("name") and not x.get("tape")] for c in l]
 
     def users(self, mbids):
         """id -> how many people listen to them"""
@@ -214,3 +239,138 @@ class Settlers:
             except Exception:
                 log.exception("settlers")
                 self.wait = time.time() + 3600
+
+
+class Training:
+    """The festivals to come (coming.json, from the PC) and the training for
+    any of the islands."""
+    HOURS, MANY = 12, 8
+
+    def __init__(self, pick, plan=None, file=None, key=None, web=None, rng=None):
+        self.pick, self.file, self.key, self.web, self.rng = pick, file, key, web or Web(), rng or random.Random()
+        self.lock, self.taste, self.plan, self.d = threading.RLock(), Taste(), [], {}
+        try:
+            if plan:
+                with open(plan) as f:
+                    self.plan = [(str(x["festival"]), str(x["year"])) for x in json.load(f) if x["festival"] in lineups.PAGES]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.warning("%s: %s", plan, e)
+        try:
+            if file:
+                with open(file) as f:
+                    self.d = {i: dict(t) for i, t in json.load(f).items()}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError, TypeError) as e:
+            log.warning("%s can't be read: %s", file, e)
+            self.d = {}
+        isles = {self.isle(*p) for p in self.plan}
+        for i, t in self.d.items():         # an island the new map has itself isn't ours any more
+            if t.get("isle") in isles and i not in pick.towns:
+                pick.settle(i, t)
+
+    @staticmethod
+    def isle(festival, year):
+        return "f:" + festival + year       # as in page.html
+
+    def save(self):
+        if self.file:
+            songs.write(self.file, json.dumps(self.d, ensure_ascii=False))
+
+    # -- line-ups --
+
+    def look(self, festival, year):
+        """Read the line-up again. Returns (come, gone)."""
+        pages = {t: w for lang, t in lineups.titles(festival, year) for w in [self.web.page(lang, t)] if w}
+        return self.update(festival, year, lineups.lineup(festival, year, pages))
+
+    def update(self, festival, year, names):
+        """names: {key: name}, all of the line-up as it is now."""
+        isle, pre = self.isle(festival, year), "f-" + songs.key(festival) + year + "-"
+        come, gone = [], []
+        with self.lock:
+            ours = {t["k"]: (i, t) for i, t in self.d.items() if t["isle"] == isle}
+            here = [k for k, (i, t) in ours.items() if not t.get("gone")]
+            # a page that lost most of its names is being edited, or read badly
+            whole = len(names) >= len(here) * .7
+            for k, a in names.items():
+                if k in ours:
+                    i, t = ours[k]
+                    t["missed"] = 0
+                    if t.pop("gone", None):
+                        come.append(a)
+                    continue
+                known = next((t for t in self.pick.towns.values() if t["k"] == k and t.get("liked")), None) or next((t for t in self.pick.towns.values() if t["k"] == k), {})
+                i = pre + k
+                self.d[i] = {"k": k, "own": True, "a": known.get("a", a), "isle": isle, "t": known.get("t", ""), "uri": known.get("uri", ""), "img": known.get("img", ""),
+                             "mb": known.get("mb"), "liked": known.get("liked") or [], "at": int(time.time()), "missed": 0}
+                come.append(a)
+            for k in here if whole else []:
+                i, t = ours[k]
+                if k not in names:
+                    t["missed"] = t.get("missed", 0) + 1
+                    if t["missed"] >= 2:        # not there twice: cancelled
+                        t["gone"] = True
+                        gone.append(t["a"])
+            for i, t in self.d.items():
+                if t["isle"] == isle:
+                    self.pick.settle(i, t)
+            self.save()
+        if come or gone:
+            log.info("%s %s: %d new, %d gone", festival, year, len(come), len(gone))
+        return come, gone
+
+    def run(self):
+        time.sleep(90)
+        while True:
+            for p in self.plan:
+                try:
+                    self.look(*p)
+                except Exception as e:      # tomorrow is another day
+                    log.warning("line-up of %s %s: %r", p[0], p[1], e)
+                time.sleep(5)
+            time.sleep(self.HOURS * 3600)
+
+    # -- training --
+
+    def choose(self, ids, on=()):
+        """Some of the island's artists nobody has heard here yet: two of your
+        own at most, the others by taste, with a little chance."""
+        with self.pick.lock:
+            l = [(i, self.pick.towns[i]) for i in dict.fromkeys(ids) if i in self.pick.towns and i not in on]
+            heard = {k for k, m in self.pick.mem.items() if m["at"]}
+            l = [(i, t) for i, t in l if not t.get("gone") and t["k"] not in heard]
+            yours = [i for i, t in l if self.pick.liked(t)]
+        near = lambda t: (self.taste.near.get(t["k"], (0, 0))[0] / self.taste.most) ** .5
+        mine = set(self.rng.sample(yours, min(2, len(yours))))
+        rest = sorted(((i, near(t) + self.rng.random() * .25) for i, t in l if i not in yours), key=lambda x: -x[1])[:self.MANY - len(mine)]
+        got = [i for i, _ in rest] + sorted(mine)
+        for i in yours:                     # the island has nobody else left
+            if len(got) < self.MANY and i not in got:
+                got.append(i)
+        self.rng.shuffle(got)
+        return got
+
+    def live(self, i):
+        """What an artist of a festival to come plays in concert these days."""
+        t = self.d.get(i)
+        if not t or time.time() - t.get("asked", 0) < 20 * 86400 or not self.key or not os.path.exists(self.key):
+            return
+        try:
+            with open(self.key) as f:
+                key = f.read().strip()
+            t["mb"] = t.get("mb") or self.web.who(t["a"])
+            n, names = Counter(), {}
+            for c in self.web.concerts(t["mb"], key) if t["mb"] else []:
+                for x in {songs.title(s): s for s in c}.items():
+                    n[x[0]] += 1
+                    names.setdefault(*x)
+            if n:
+                t["live"] = [names[x] for x, _ in n.most_common(8)]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.warning("concerts of %s: %s", t["a"], e)
+            t["asked"] = time.time() - 19 * 86400      # again tomorrow
+            return
+        t["asked"] = time.time()
+        with self.lock:
+            self.save()

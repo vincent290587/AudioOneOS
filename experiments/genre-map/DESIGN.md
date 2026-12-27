@@ -202,6 +202,24 @@ we know.
 - Artists that aren't on the map are looked up on Spotify by name alone, which
   can find a namesake.
 
+## Festival training (user)
+
+- **"2027?" in `festivals.txt` is a festival to come.** Its island is there from the
+  start, sized for 150 artists, and fills as the line-up is announced.
+- **The box looks itself**, twice a day, because line-ups change several times
+  (user): `lineups.py` reads the same Wikipedia pages as `festivals.py`. A name
+  that is missing twice in a row is cancelled; a page that suddenly lost a third
+  of its names is taken for a page being edited.
+- **A name gets a spot by itself**, not by its rank, so nobody moves when others
+  come or go. An island to come has no influence on its neighbours' coasts.
+- **Train** puts eight artists on the route that weren't heard here yet: two of
+  your own at most, the others by taste (`taste.json`) with a little chance. It
+  works for every year. Progress is the colour of the land, and the count.
+- **What they play**: for a festival to come the songs an artist played most in
+  the last twenty concerts, from setlist.fm ("From their concerts these days").
+  That needs the user's key on the box, sent only with `send.sh --key`; without
+  it, the song Spotify lists first. For past years: the concert itself.
+
 ## Known limits
 
 - No pause button (user): pausing is done in Spotify's app or on the box. A

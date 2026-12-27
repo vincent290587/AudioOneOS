@@ -86,4 +86,46 @@ class Settling(unittest.TestCase):
         s = self.make(); self.web.kin = lambda m: (_ for _ in ()).throw(OSError("away")); self.assertIsNone(s.tick({"star": "Star"}, T0)); del self.web.kin; self.assertIsNone(s.tick({"star": "Star"}, T0 + 60)); self.assertTrue(s.tick({"star": "Star"}, T0 + 1900))
 
 
+
+class Training(unittest.TestCase):
+    N = {packs.key(a): a for a in ("Foals", "Wet Leg", "CMAT", "The Cure", "Blur", "Air")}
+
+    def make(self, file=None, plan=True, key=None):
+        self.dir = tempfile.TemporaryDirectory(); self.addCleanup(self.dir.cleanup); f = self.dir.name + "/coming.json"
+        with open(f, "w") as x: json.dump([{"festival": "Lowlands", "year": "2027"}] if plan else [], x)
+        T = {"m-foals": {"k": "foals", "a": "Foals", "own": True, "g": "indie rock", "t": "My Number", "uri": U % 1, "img": "i", "mb": "id-foals", "liked": [{"t": "My Number", "uri": U % 1, "img": "i"}]}, "s1": {"k": "cure", "a": "The Cure", "g": "new wave", "t": "Lullaby", "uri": "", "img": "", "liked": []}}
+        self.c = Client(); self.p = packs.Songs(self.c, T, rng=random.Random(1)); self.web = Web({}); self.t = living.Training(self.p, f, file, key, self.web, random.Random(1)); return self.t
+
+    def test_a_line_up_grows_and_shrinks(self):
+        t = self.make(); n = dict(list(self.N.items())[:3]); self.assertEqual(sorted(t.update("Lowlands", "2027", n)[0]), ["CMAT", "Foals", "Wet Leg"]); self.assertEqual(t.update("Lowlands", "2027", self.N)[0], ["The Cure", "Blur", "Air"]); self.assertEqual(t.update("Lowlands", "2027", self.N), ([], []))
+        less = {k: a for k, a in self.N.items() if a != "Blur"}; self.assertEqual(t.update("Lowlands", "2027", less), ([], [])); self.assertEqual(t.update("Lowlands", "2027", less), ([], ["Blur"])); self.assertEqual(t.update("Lowlands", "2027", self.N), (["Blur"], []))
+
+    def test_a_page_being_edited_clears_nothing(self):
+        t = self.make(); t.update("Lowlands", "2027", self.N)
+        for _ in range(5): self.assertEqual(t.update("Lowlands", "2027", {}), ([], [])); t.update("Lowlands", "2027", dict(list(self.N.items())[:2]))
+        self.assertEqual(sum(bool(x.get("gone")) for x in t.d.values()), 0)
+
+    def test_your_artists_come_with_what_is_known_of_them(self):
+        t = self.make(); t.update("Lowlands", "2027", self.N); x = self.p.towns["f-lowlands2027-foals"]; self.assertEqual((x["liked"][0]["t"], x["mb"], x["isle"]), ("My Number", "id-foals", "f:Lowlands2027")); self.assertTrue(self.p.draw("f-lowlands2027-wetleg", True))
+
+    def test_kept_and_given_up_to_a_new_map(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = d + "/f.json"; self.make(f).update("Lowlands", "2027", self.N); self.make(f); self.assertEqual(len(self.p.world()["new"]), 6); self.make(f, plan=False); self.assertEqual(self.p.world()["new"], [])
+
+    def test_the_pages_are_read(self):
+        t = self.make(); self.web.page = lambda lang, title: {"Lowlands 2027": "== Artiesten ==\n=== Muziek ===\n{{Kolommen lijst| breedte=8| aantal=3|style=min-width:12em;| inhoud=\n* [[Foals]]\n* [[Chalk (band)|Chalk]]\n* <s>[[Blur]]</s>\n* [[Wet Leg]] (geannuleerd)\n}}\n== Externe link =="}.get(title); self.assertEqual(sorted(t.look("Lowlands", "2027")[0]), ["Chalk", "Foals"]); self.web.page = lambda *a: None; self.assertEqual(t.look("Lowlands", "2027"), ([], []))
+
+    def test_training_takes_the_unheard_nearest_first(self):
+        t = self.make(); names = {"a%d" % n: "A%d" % n for n in range(30)}; t.update("Lowlands", "2027", {**names, "foals": "Foals"}); t.taste.near = {"a%d" % n: [n + 1, 0] for n in range(30)}; t.taste.most = 30; ids = list(t.d); self.p.heard("a29", "x"); seen = []
+        for _ in range(40): got = t.choose(ids, {"f-lowlands2027-a28"}); seen += got; self.assertEqual(len(got), 8); self.assertEqual(len(set(got)), 8); self.assertNotIn("f-lowlands2027-a29", got); self.assertNotIn("f-lowlands2027-a28", got); self.assertIn("f-lowlands2027-foals", got)
+        self.assertGreater(seen.count("f-lowlands2027-a27"), 30); self.assertLess(seen.count("f-lowlands2027-a2"), 5); [self.p.heard(k, "x") for k in [*names, "foals"]]; self.assertEqual(t.choose(ids), []); self.assertEqual(t.choose(["nonsense"]), [])
+
+    def test_songs_they_play_live(self):
+        with tempfile.TemporaryDirectory() as d:
+            k = d + "/key"; t = self.make(key=k); t.update("Lowlands", "2027", self.N); i = "f-lowlands2027-wetleg"; asked = []; self.web.concerts = lambda mb, key: asked.append((mb, key)) or [["Wet Dream", "Chaise Longue"], ["Chaise Longue"], []]; t.live(i); self.assertEqual(asked, [])      # no key
+            with open(k, "w") as f: f.write("secret\n")
+            t.live(i); t.live(i); self.assertEqual(asked, [("id-wetleg", "secret")]); s = self.p.draw(i, True); self.assertEqual((s["night"], s["t"] in ("Wet Dream", "Chaise Longue")), ("live", True)); t.live("m-foals"); self.assertEqual(len(asked), 1)
+            self.web.concerts = lambda *a: (_ for _ in ()).throw(OSError("away")); t.live("f-lowlands2027-blur"); self.assertTrue(self.p.draw("f-lowlands2027-blur", True))
+
+
 if __name__ == "__main__": unittest.main()

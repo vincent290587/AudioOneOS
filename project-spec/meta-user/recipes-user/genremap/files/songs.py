@@ -83,7 +83,7 @@ class Songs:
         with self.lock:
             ids = lambda ks: [i for k in ks for i in self.by.get(k, [])]
             return {"heard": ids(k for k, m in self.mem.items() if m["at"]), "starred": ids(self.stars),
-                    "new": [{"id": i, **{x: t[x] for x in ("a", "g", "t", "img", "why", "at", "gone") if x in t}} for i, t in self.new.items()]}
+                    "new": [{"id": i, **{x: t[x] for x in ("a", "g", "isle", "t", "img", "why", "at", "gone") if x in t}} for i, t in self.new.items()]}
 
     def age(self):
         """Changes when world() does."""
@@ -117,11 +117,12 @@ class Songs:
     def night(self, i, m):
         """What is left of the songs the artist played on this island."""
         t = self.towns[i]
-        if not t.get("night"):
+        first = t.get("night") or t.get("live")         # or what they play these days, before a festival
+        if not first:
             return []
         used = set(m["heard"]) | set(m["gone"]) | {title(s["t"]) for x, s in m["next"].items() if x != i}
         known = {title(s["t"]): s for s in (m["more"] or []) + self.liked(t)}
-        return [{"t": n, "uri": known.get(title(n), {}).get("uri", ""), "img": known.get(title(n), {}).get("img", ""), "night": True} for n in t["night"] if title(n) not in used]
+        return [{"t": n, "uri": known.get(title(n), {}).get("uri", ""), "img": known.get(title(n), {}).get("img", ""), "night": True if t.get("night") else "live"} for n in first if title(n) not in used]
 
     def draw(self, i, ask, concert=True):
         """The town's next song, the same until it was heard. ask: may look

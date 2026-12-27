@@ -53,6 +53,7 @@ from festivals import wanted
 for name, y, l, _ in wanted(FEST):
     f = next((f for f in fests if f["name"] == name), None)
     if not f: fests.append(f := {"name": name, "years": []})
+    if y.endswith("?"): f["years"].append({"y": y[:-1], "towns": [], "coming": 150}); continue
     ts = []
     for a in l:
         k = key(a); i = "f-" + artist(name) + y + "-" + artist(a)
@@ -64,6 +65,7 @@ for name, y, l, _ in wanted(FEST):
     f["years"].append({"y": y, "towns": sorted(ts, key=lambda t: (-t["n"], not t["home"]))})
 h = h.replace("/*FESTIVALS*/[]", js(fests))
 open(OUT + "index.html", "w").write(h)
+json.dump([{"festival": f["name"], "year": y["y"]} for f in fests for y in f["years"] if y.get("coming")], open(OUT + "coming.json", "w"))
 json.dump(towns, open(OUT + "towns.json", "w"), ensure_ascii=False)
 for f in fests:
     for y in f["years"]: print(f["name"], y["y"] + ":", len(y["towns"]), "artists,", sum(t["mine"] for t in y["towns"]), "of yours,", sum(not t["home"] for t in y["towns"]), "new to the map")

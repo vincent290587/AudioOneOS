@@ -72,20 +72,26 @@ songs of its artists.
 
 ### A festival still to come
 
-Its line-up may be on Wikipedia already: try the steps above. If `build.py` says
-there is no line-up, write the artists yourself, on lines of their own or with
-semicolons between them:
+For the three festivals, add the year with a question mark at the end of the line:
 
-    # Lowlands 2027
-    Foals; Fontaines D.C.; Wet Leg
-    IDLES
+    # Lowlands: 2018 2025 2027?
 
-Then `python3 build.py` and `./send.sh`. Add names as they are announced; the
-island grows, so its towns move.
+Then `python3 build.py` and `./send.sh`. The island is empty at first. The box looks
+for names on Wikipedia twice a day, adds them, and takes cancelled ones away.
+"Train for 2027" on the ferry's panel puts artists you haven't heard on your
+route. To hear what they play in concert these days, give the box your
+setlist.fm key once: `./send.sh --key`.
 
-**After the festival**, a week or two later: `python3 setlists.py`, `build.py`,
-`./send.sh`, and the towns play what was played there. Once Wikipedia has the full
-list you can replace your lines by the year on the festival's own line.
+**After the festival**, a week or two later, take the question mark away and get
+the final line-up and what was played there:
+
+    python3 festivals.py
+    python3 setlists.py
+    python3 build.py
+    ./send.sh
+
+The towns get their final places then. Didn't go after all? Take the year out of
+the line.
 
 ### Any other festival
 
@@ -94,6 +100,8 @@ it was: city, country code and month(s), as on setlist.fm:
 
     # Pinkpop 2019 @ Landgraaf NL 6
     The Cure; Mumford & Sons; Fleetwood Mac; Miles Kane
+
+One still to come works too: add the names as they are announced.
 
 Then `python3 setlists.py`, `python3 build.py`, `./send.sh`. New festivals go at the
 end of the file. There are places for five harbours on the coast.

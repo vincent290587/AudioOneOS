@@ -10,6 +10,7 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 SRC_URI = "file://route.py \
            file://songs.py \
            file://living.py \
+           file://lineups.py \
            file://genremap.init \
           "
 
@@ -26,6 +27,7 @@ do_install() {
     install -m 0755 ${S}/route.py ${D}${datadir}/genremap/route.py
     install -m 0644 ${S}/songs.py ${D}${datadir}/genremap/songs.py
     install -m 0644 ${S}/living.py ${D}${datadir}/genremap/living.py
+    install -m 0644 ${S}/lineups.py ${D}${datadir}/genremap/lineups.py
     install -m 0755 ${S}/genremap.init ${D}${sysconfdir}/init.d/genremap
 }
 

@@ -16,6 +16,8 @@ CTL = "/usr/bin/soloist-ctl"
 MEMORY = os.path.expanduser("~/genre-map/memory.json")    # what was heard; stays over reboots
 EXPEDITIONS = os.path.expanduser("~/genre-map/expeditions.json")
 ROUTE = os.path.expanduser("~/genre-map/route.json")
+COMING = os.path.expanduser("~/genre-map/festivals.json")
+SETLISTFM = os.path.expanduser("~/genre-map/setlistfm.key")
 SETTLERS = os.path.expanduser("~/genre-map/settlers.json")
 log = logging.getLogger("route")
 
@@ -175,6 +177,7 @@ class Route:
         self.songs, self.dropped, self.rev, self.note, self.wanted = [], [], 0, "", []
         self.playing, self.told, self.done = None, None, (None, None)
         self.eager, self.begun, self.later, self.fails, self.seen = False, [], 0.0, 0, None
+        self.training = None
         self.settlers, self.last = None, None   # last: the town that plays, how far, how long
         self.air, self.air_at = None, 0.0       # the station that plays, when to look again
         self.trail, self.box, self.trips = [], None, Expeditions()     # trail: the towns of this route already behind us
@@ -183,7 +186,7 @@ class Route:
             try:
                 with open(file) as f:
                     d = json.load(f)
-                self.songs = [{**{k: s[k] for k in ("id", "a", "t", "uri", "img", "state")}, "night": bool(s.get("night"))} for s in d["songs"] if s["id"] in pick.towns]
+                self.songs = [{**{k: s[k] for k in ("id", "a", "t", "uri", "img", "state")}, "night": s.get("night") or False} for s in d["songs"] if s["id"] in pick.towns]
                 self.dropped, self.done = list(d["dropped"]), tuple(d["done"])
                 self.trail = [i for i in d.get("trail", []) if i in pick.towns]
             except (OSError, ValueError, KeyError, TypeError) as e:
@@ -316,6 +319,8 @@ class Route:
             return False
         p, town = None, self.pick.towns[i]
         try:
+            if self.training:
+                self.training.live(i)
             for n in range(6):          # the first may not be there: another
                 p = self.pick.draw(i, True, concert=n < 3)      # a concert Spotify lacks: any song
                 if not p or p.get("uri") or not s:
@@ -344,7 +349,7 @@ class Route:
             return True
         if s:
             with self.lock:
-                s.update({k: (p or {}).get(k, "") for k in ("t", "uri", "img")}, state="found" if p and p.get("uri") else "missing", night=bool(p and p.get("night")))
+                s.update({k: (p or {}).get(k, "") for k in ("t", "uri", "img")}, state="found" if p and p.get("uri") else "missing", night=(p or {}).get("night") or False)
                 self.note = ""
                 self.rev += 1
         return True
@@ -360,7 +365,7 @@ class Route:
                     self.wanted = self.wanted[-5:] + [i]
                 self.wake.set()
                 return {"id": i, "later": True}
-        return {"id": i, "t": p["t"], "img": p.get("img", ""), "night": bool(p.get("night")), "liked": any(songs.title(x["t"]) == songs.title(p["t"]) for x in self.pick.towns[i].get("liked") or [])}
+        return {"id": i, "t": p["t"], "img": p.get("img", ""), "night": p.get("night") or False, "liked": any(songs.title(x["t"]) == songs.title(p["t"]) for x in self.pick.towns[i].get("liked") or [])}
 
     def step(self):
         """Once a second: follow what plays, hand over in time."""
@@ -553,6 +558,10 @@ class Handler(BaseHTTPRequestHandler):
                 r.replace([s for s in body["songs"] if isinstance(s, dict)], rev if isinstance(rev, int) else None)
             elif self.path == "/api/next":
                 r.next()
+            elif self.path == "/api/train" and r.training and isinstance(body.get("ids"), list):
+                with r.lock:
+                    on = {s["id"] for s in r.songs}
+                return self.answer(200, {"ids": r.training.choose([str(i) for i in body["ids"][:600]], on)})
             elif self.path == "/api/radio":
                 if not r.tune(body.get("id")):
                     return self.answer(400, {"error": "no such station"})
@@ -623,11 +632,14 @@ def main():
     was = os.stat(towns).st_mtime_ns
     with open(towns) as f:
         pick = songs.Songs(client, json.load(f), MEMORY)
-    # before the route: it may lead to a settler
-    settlers = living.Settlers(pick, living.Taste(os.path.join(folder, "taste.json")), {t["g"] for t in pick.towns.values() if t.get("g")}, SETTLERS)
+    # before the route: it may lead to a settler, or a festival to come
+    training = living.Training(pick, os.path.join(folder, "coming.json"), COMING, SETLISTFM)
+    training.taste = taste = living.Taste(os.path.join(folder, "taste.json"))
+    settlers = living.Settlers(pick, taste, {t["g"] for t in pick.towns.values() if t.get("g")}, SETTLERS)
     srv.folder, srv.route = folder, Route(client, pick, ROUTE)
     srv.route.box, srv.route.trips = Box(), Expeditions(EXPEDITIONS)
-    srv.route.settlers = settlers
+    srv.route.settlers, srv.route.training = settlers, training
+    threading.Thread(target=training.run, daemon=True).start()
     threading.Thread(target=settlers.run, args=(srv.route.box,), daemon=True).start()
     threading.Thread(target=srv.route.run, daemon=True).start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()

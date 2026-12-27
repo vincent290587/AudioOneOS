@@ -38,7 +38,7 @@ if __name__ == "__main__":
     k = open(os.path.expanduser("~/setlistfm.key")).read().strip()
     have = json.load(open("setlists.json")) if os.path.exists("setlists.json") and "again" not in sys.argv else {}
     for name, y, l, place in wanted():
-            if y in have.setdefault(name, {}): continue
+            if y.endswith("?") or y in have.setdefault(name, {}): continue
             if not place: print(name, y + ": no place given, see festivals.py"); continue
             (city, country, months), there, out, p = place, {key(a) for a in l}, {}, 1
             others = set()

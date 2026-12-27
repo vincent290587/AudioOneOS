@@ -6,7 +6,7 @@ POST /test/... drives it: end (the song ends), down, up, touch (a new page)."""
 import json, logging, os, random, sys, threading, zlib
 HERE = os.path.dirname(os.path.abspath(__file__)); TOP = os.path.dirname(HERE)
 sys.path.insert(0, TOP + "/box"); sys.dont_write_bytecode = True
-import route, songs, test_route
+import living, route, songs, test_route
 logging.disable(logging.ERROR)
 f = test_route.Fake(); f.names["x"] = ("Radio song", "R"); T = json.load(open(sys.argv[2] + "/towns.json"))
 for t in T.values():
@@ -56,7 +56,7 @@ def settle(who):
     P[0].found("new%d" % S[0], songs_of_new); P[0].settle(i, {"k": "new%d" % S[0], "a": who, "g": "dub", "t": songs_of_new[0]["t"], "uri": songs_of_new[0]["uri"], "img": "", "liked": [], "why": "King <b>Tubby", "from": "x", "at": 1.8e9 + S[0]})
 
 
-P = [None]
+P, TR = [None], [None]
 
 
 class Handler(route.Handler):
@@ -72,6 +72,8 @@ class Handler(route.Handler):
         if self.path in ("/test/down", "/test/up"): Handler.down = self.path == "/test/down"; return self.answer(200, {})
         if self.path == "/test/settle": settle("Newcomer %d" % (S[0] + 1)); return self.answer(200, {})
         if self.path == "/test/leave": t = P[0].new["n-new%d" % S[0]]; t["gone"] = True; return self.answer(200, {})
+        if self.path == "/test/lineup":
+            n = int(self.headers.get("Content-Length") or 0); names = json.loads(self.rfile.read(n))["names"]; TR[0].update("Lowlands", "2027", {songs.key(a): a for a in names}); return self.answer(200, {})
         if self.path == "/test/touch": Handler.page += 1; return self.answer(200, {})
         if Handler.down: self.connection.close(); return
         super().do_POST()
@@ -79,6 +81,6 @@ class Handler(route.Handler):
 
 if __name__ == "__main__":
     s = route.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler); s.daemon_threads = True; s.folder = sys.argv[2]
-    P[0] = songs.Songs(f, T, None, random.Random(3)); s.route = route.Route(f, P[0])
+    P[0] = songs.Songs(f, T, None, random.Random(3)); s.route = route.Route(f, P[0]); TR[0] = s.route.training = living.Training(P[0], sys.argv[2] + "/coming.json", rng=random.Random(2))
     s.route.box = Stars()
     threading.Thread(target=s.route.run, daemon=True).start(); s.serve_forever()

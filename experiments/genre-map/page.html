@@ -16,6 +16,7 @@
   #trips { right: 16px; top: 66px; width: 320px; max-width: calc(100vw - 32px); max-height: calc(100vh - 190px); overflow: auto; padding: 14px; } #trips[hidden] { display: none; }
   #save { display: flex; gap: 8px; } #name { flex: 1; min-width: 0; font: inherit; color: inherit; background: #fffdf8; border: 1px solid var(--edge); border-radius: 2px; padding: 8px 10px; } #name:focus-visible { outline: 3px solid var(--route); } #save button { background: var(--ink); color: #fff; padding: 0 14px; border-radius: 2px; }
   #none { margin: 12px 0 0; color: var(--soft); } #list div { display: flex; align-items: center; border-top: 1px solid var(--edge); } #list div:first-child { margin-top: 12px; } #list .go { flex: 1; min-width: 0; text-align: left; padding: 9px 4px; } #list .go b, #list .go span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #list .go span { color: var(--soft); font-size: 14px; } #list .go:hover b { color: var(--route); } #list .x { padding: 8px 10px; color: var(--soft); }
+  #train { border-top: 1px solid var(--edge); padding: 8px 10px 9px 16px; max-width: 250px; } #train[hidden] { display: none; } #ferry #train button { display: inline-block; padding: 3px 6px; text-decoration: underline; text-underline-offset: 3px; } #train button:hover { color: var(--route); }
   @media (prefers-reduced-motion: reduce) { canvas { transition: none; } }
   canvas:focus-visible { outline: none; } canvas.over { cursor: pointer; } canvas.pan { cursor: grabbing; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -63,7 +64,7 @@
   <div id="queue"></div><button id="clear" hidden>Clear</button>
 </div>
 <div id="legend" class="panel"><i></i>Your artists<i class="d"></i>Discoveries<span id="newcomer" hidden><i class="n"></i>Newcomers</span></div>
-<div id="ferry" class="panel" hidden><button>← Ferry to the mainland</button><a href="https://www.setlist.fm/" target="_blank" rel="noopener">Concert songs from setlist.fm</a></div>
+<div id="ferry" class="panel" hidden><button>← Ferry to the mainland</button><a href="https://www.setlist.fm/" target="_blank" rel="noopener">Concert songs from setlist.fm</a><div id="train" hidden>Train for <span id="years"></span></div></div>
 <div id="trips" class="panel" hidden><form id="save"><input id="name" maxlength="60" placeholder="Name this route" aria-label="Name this route"><button>Save</button></form><p id="none">Draw a route, give it a name, and travel it again another day with other songs.</p><div id="list"></div></div>
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
 <script>
@@ -121,15 +122,16 @@ G.forEach(g => { const gi = g.i, l = MINE.filter(m => m.g === g.id && !settled.h
 CHARTS.push({ l: LEFT, r: W, t: 0, b: H, name: "Mainland", g: G.slice() });
 FESTIVALS.forEach((f, n) => { const X = FAR * (n + 1), ch = { name: f.name, g: [], n: n + 1 }, end = []; CHARTS.push(ch); let bottom = 0;
   f.years.forEach((q, i) => { // three in a row, by year: a later year comes at the end and moves nothing
-    const r = Math.max(95, 19.3 * Math.sqrt(q.towns.length)), row = Math.floor(i / 3), x = X + (end[row] ??= row % 2 * 170) + r * .76, y = 270 + row * 500 + [0, 45, -15][i % 3], [ax, ay] = ragged(x, y);
+    const r = Math.max(95, 19.3 * Math.sqrt(q.coming || q.towns.length)), // to come: room for all of it from the start
+       row = Math.floor(i / 3), x = X + (end[row] ??= row % 2 * 170) + r * .76, y = 270 + row * 500 + [0, 45, -15][i % 3], [ax, ay] = ragged(x, y);
     end[row] += r * 1.52 + 135; bottom = Math.max(bottom, y + r * .8);
-    const g = { id: "f:" + f.name + q.y, i: 60 + n * 12 + i, tint: [3, 6, 5, 2, 1, 4][(i + n) % 6], name: f.name + " " + q.y, short: q.y, x, y, ax, ay, r, alt: false, island: true, chart: ch, mine: [] }; g.css = `rgb(${LANDS[g.tint].map(v => Math.round(v * .72))})`; ch.g.push(g); });
+    const g = { id: "f:" + f.name + q.y, i: 60 + n * 12 + i, tint: [3, 6, 5, 2, 1, 4][(i + n) % 6], name: f.name + " " + q.y, short: q.y, x, y, ax, ay, r, alt: false, island: true, coming: !!q.coming, chart: ch, mine: [] }; g.css = `rgb(${LANDS[g.tint].map(v => Math.round(v * .72))})`; ch.g.push(g); });
   const w0 = Math.max(...end) - 135, h = bottom + 90, w = Math.max(w0 + 260, h * 1.86), m = X + w0 / 2; Object.assign(ch, { l: m - w / 2, r: m + w / 2, t: 0, b: h });
-  ch.g.forEach((g, i) => { G.push(g); by[g.id] = g; const l = f.years[i].towns; let spots = [];
-    for (let d = Math.sqrt(1.9 * g.r * g.r / l.length); spots.length < l.length && d > 4; d *= .94) { spots = []; // evenly spread, ever closer until all fit
+  const isles = ch.g; isles.forEach((g, i) => { G.push(g); by[g.id] = g; if (!g.coming) ch.g = isles.filter(q => !q.coming); /* one to come moves nobody */ const l = f.years[i].towns, room = g.coming ? 230 : l.length; let spots = [];
+    for (let d = Math.sqrt(1.9 * g.r * g.r / Math.max(1, room)); spots.length < room && d > 4; d *= .94) { spots = []; // evenly spread, ever closer until all fit
       for (let k = 0; ; k++) { const a = k * 2.39996 + i, q = d * .564 * Math.sqrt(k + .5); if (q > g.r * 1.15) break; const x = g.x + Math.cos(a) * q, y = g.y + Math.sin(a) * q; if (Math.abs(y - g.y) < 17 && Math.abs(x - g.x) < 44) continue; const p = where(x, y); if (p.g === g && p.land > .05) spots.push([x, y]); } }
     spots = spots.map((p, k) => [hash(k, g.i), p]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
-    const t = l.slice(0, spots.length).map((m, k) => ({ ...m, g, x: spots[k][0], y: spots[k][1] })); g.songs = { known: t, between: t, deep: t }; }); });
+    g.spots = spots; const t = l.slice(0, spots.length).map((m, k) => ({ ...m, g, x: spots[k][0], y: spots[k][1] })); g.songs = { known: t, between: t, deep: t }; ch.g = isles; }); });
 G.forEach(g => { g.chart = g.chart || CHARTS[0]; });
 /* The harbours: one for each festival on the mainland's coast, one on each archipelago. */
 const PORTS = []; CHARTS.slice(1).forEach((ch, n) => {
@@ -324,7 +326,7 @@ function resize() { dpr = Math.min(2, devicePixelRatio || 1); VW = innerWidth; V
 const bound = o => { o.z = clamp(o.z, 1, 8); const { l, r, t, b } = chart, hx = Math.min((r - l) / 2, VW / 2 / (base() * o.z)), hy = Math.min((b - t) / 2, (VH - 92) / 2 / (base() * o.z)); o.x = clamp(o.x, l + hx, r - hx); o.y = clamp(o.y, t + hy, b - hy); return o; };
 // the ferry: another chart, in a short fade
 function sail(to, then) {
-  const f = () => { chart = to; hover = null; want = null; cam = bound({ x: (to.l + to.r) / 2, y: (to.t + to.b) / 2, z: 1 }); if (then) want = bound({ ...then }); const home = to === CHARTS[0]; $("fame").hidden = !home; $("ferry").hidden = home; for (const e of [cv, gv]) e.style.opacity = 1; shown = ""; draw(lastT); }; // drawn at once: clicks go by the towns last drawn
+  const f = () => { chart = to; hover = null; want = null; cam = bound({ x: (to.l + to.r) / 2, y: (to.t + to.b) / 2, z: 1 }); if (then) want = bound({ ...then }); const home = to === CHARTS[0]; $("fame").hidden = !home; $("ferry").hidden = home; trainers(); for (const e of [cv, gv]) e.style.opacity = 1; shown = ""; draw(lastT); }; // drawn at once: clicks go by the towns last drawn
   $("tip").style.display = "none"; if (to === chart) return then && (want = bound({ ...then })); if (still) return f(); for (const e of [cv, gv]) e.style.opacity = 0; setTimeout(f, 260);
 }
 function zoomAt(k, px = VW / 2, py = (VH - 92) / 2) { const o = want || { ...cam }, ax = wx(px), ay = wy(py), z = clamp(o.z * k, 1, 8), q = base() * z; want = bound({ z, x: ax - (px - VW / 2) / q, y: ay - (py - (VH - 92) / 2) / q }); }
@@ -363,19 +365,35 @@ function take(st) {
 // the land heard so far, and the towns gone gold
 async function explore() {
   try { const w = await (await fetch("/api/world", { signal: AbortSignal.timeout(5000) })).json(); (w.new || []).forEach(settler); const h = new Set(w.heard), g = new Set(w.starred), old = [...ALL.values()].filter(s => s.mine).length; for (const [i, s] of ALL) { s.first ??= !!s.mine; s.heard = h.has(i); s.mine = s.first || g.has(i); }
-    if (explore.done && [...ALL.values()].filter(s => s.mine).length > old) toast("A town turned gold"); explore.done = true; fog.on = true; fog.stale = true; shown = ""; needs = true; } catch (e) { take.world = null; }
+    if (explore.done && [...ALL.values()].filter(s => s.mine).length > old) toast("A town turned gold"); explore.done = true; for (const [g, n] of explore.names || []) toast(`${g.name}: ${n} new name${n > 1 ? "s" : ""}`); explore.names = null; fog.on = true; fog.stale = true; shown = ""; needs = true; trainers(); } catch (e) { take.world = null; }
 }
 // An artist who came since the map was made. The place goes by the order they
 // came in, those who left included, so that every page finds the same one.
 const code = s => [...s].reduce((h, c) => Math.imul(h, 31) + c.codePointAt(0) | 0, 7);
 function settler(n) {
-  const g = by[n.g], old = ALL.get(n.id); if (!g) return; g.came = g.came || [];
+  if (n.isle) return named(n); const g = by[n.g], old = ALL.get(n.id); if (!g) return; g.came = g.came || [];
   if (old) { if (n.gone && !old.gone) { old.gone = true; g.mine.splice(g.mine.indexOf(old), 1); if (hover === old) hover = null; } return; }
   let best = null; const h = code(n.id), all = [...g.came, ...g.mine, ...Object.values(g.songs).flat()];
   for (let k = 0; k < 40; k++) { const a = hash(h, k) * 6.283, d = g.r * (.28 + .75 * Math.sqrt(hash(k + 311, h))), o = settle({ g, x: g.x + Math.cos(a) * d * 1.05, y: g.y + Math.sin(a) * d * .95 }); if (Math.abs(o.y - g.y) < 22 && Math.abs(o.x - g.x) < 70) continue;
     let room = 1e9; for (const q of all) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); if (!best || room > best[0]) best = [room, o]; }
   if (!best) return; const s = { ...n, g, x: best[1].x, y: best[1].y, n: 0, settler: true, mine: false }; g.came.push(s); ALL.set(s.id, s); if (s.gone) return; g.mine.push(s); $("newcomer").hidden = false; if (explore.done) toast(`${s.a} settled in ${g.name}`);
 }
+// A name of a line-up still being announced: a free spot of its island by the
+// name, so that nobody moves when others come or drop out.
+function named(n) {
+  const g = by[n.isle], old = ALL.get(n.id); if (!g || !g.spots) return; g.came = g.came || new Map();
+  if (old) { const l = g.songs.known, i = l.indexOf(old); if (n.gone && i >= 0) { l.splice(i, 1); if (hover === old) hover = null; } else if (!n.gone && i < 0) l.push(old); old.gone = n.gone; return; }
+  let k = Math.abs(code(n.id)) % g.spots.length, tries = 0; while (g.came.has(k) && tries++ < g.spots.length) k = (k + 1) % g.spots.length; if (g.came.has(k)) return;
+  const s = { ...n, g, x: g.spots[k][0], y: g.spots[k][1], n: 0, mine: false }; g.came.set(k, s); ALL.set(s.id, s); if (s.gone) return; g.songs.known.push(s); if (explore.done) explore.names = (explore.names || new Map()).set(g, ((explore.names || new Map()).get(g) || 0) + 1);
+}
+// Training: a few artists of an island you haven't heard, chosen by the box.
+async function train(g) {
+  const l = g.songs.known; if (!l.length) return toast(g.coming ? "No names yet. The box looks for them twice a day" : "Nobody here");
+  try { const r = await (await fetch("/api/train", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: l.map(s => s.id) }), signal: AbortSignal.timeout(8000) })).json(), got = r.ids.map(i => ALL.get(i)).filter(s => s && !queue.includes(s));
+    if (!got.length) return toast(`You have heard everybody of ${g.name}`); change(() => queue.push(...got), `Training for ${g.name}: ${got.length} artists you haven't heard here. ${tally(g)}`); } catch (e) { toast("The box didn't answer"); }
+}
+function trainers() { const home = chart === CHARTS[0]; $("train").hidden = home || !LIVE; if (home) return;
+  $("years").replaceChildren(...chart.g.map(g => { const b = document.createElement("button"); b.textContent = g.short; b.title = g.songs.known.length ? tally(g) : "No names yet"; b.onclick = () => train(g); return b; })); }
 /* Expeditions: routes kept by name. The box keeps the towns; the songs are drawn anew. */
 let trips = [], shownTrip = null;
 async function listTrips() { try { trips = await (await fetch("/api/trips")).json(); } catch (e) { take.trips = null; return; }
@@ -392,7 +410,7 @@ if (LIVE) { box("/api/state"); setInterval(() => { if (!document.hidden) box("/a
 /* ------------------------------------------------------------ playing -- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
 function bar() {
-  $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.onAir ? `${esc(now.station)}, live` : now.lost ? "Not on the map" : (now.night ? "Played at " : "") + esc(now.g.name)}</span></div>`;
+  $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.onAir ? `${esc(now.station)}, live` : now.lost ? "Not on the map" : (now.night === true ? "Played at " : "") + esc(now.g.name)}</span></div>`;
   $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click an artist, click a genre for a surprise, or drag across the map to draw a route.</div>`;
   queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => remove(s); $("queue").append(b); });
   $("clear").hidden = !queue.length; needs = true;
@@ -406,7 +424,7 @@ function add(s, last) { if (queue.includes(s) || s === now) return toast("Alread
 async function tune(h) { if (now.onAir === h.id) return toast(`${h.name} is on already. Next goes on with your route`); toast(`Starting ${h.name}${queue.length ? ". Your route waits: Next goes on with it" : ""}`); if (await box("/api/radio", { id: h.id }) === false) toast(`${h.name} didn't start`); }
 function go(o) { from = { ...marker() }; glide = now.g.chart === o.g.chart ? 0 : 1; now = o; }
 async function next() { if (LIVE) { if (!queue.length && rivers[0]) await add(rivers[0].s); return box("/api/next", {}); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
-function surprise(g) { const l = fresh(g); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l)); }
+function surprise(g) { const l = fresh(g); if (!l.length && g.island) return toast(g.coming && !g.songs.known.length ? "No names yet. The box looks for them twice a day" : `You have had everybody of ${g.name}`); if (!l.length) return toast(`No more ${g.name} here. Try Famous or Hidden.`); add(any(l)); }
 // Songs along a line: one for every 52 units in a country (a straight way through
 // the middle gives 3 to 5, a corner 1 or 2, wandering about up to 20), also on
 // islands, whatever their size.
@@ -459,7 +477,7 @@ async function peek(h, again) { asked = h; try { const r = await (await fetch("/
 const tally = g => { const l = new Map(); for (const s of ALL.values()) if (s.g === g) l.set(plain(s.a), l.get(plain(s.a)) || s.heard); return `${[...l.values()].filter(Boolean).length} of ${l.size} artists heard`; };
 function hint(h) {
   const t = $("tip"), w = what(h);
-  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>${now.onAir === h.id ? `On air${now.a ? ": " + esc(now.t) + ", " + esc(now.a) : ""}` : "Radio. Click to listen now"}</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${h.settler ? `<br><span>Settled here because you starred ${esc(h.why)}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>Played here in ${h.g.short}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${queue.includes(h) ? `<br><span>${h.sent ? "Up next. Click to skip it" : "On your route. Click to remove it"}</span>` : ""}`;
+  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${h.place.coming && !h.place.songs.known.length ? "No names yet" : `${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise`}</span>` : h.radio ? `<b>${esc(h.name)}</b><span>${now.onAir === h.id ? `On air${now.a ? ": " + esc(now.t) + ", " + esc(now.a) : ""}` : "Radio. Click to listen now"}</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${h.settler ? `<br><span>Settled here because you starred ${esc(h.why)}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>${h.pick.night === "live" ? "From their concerts these days" : `Played here in ${h.g.short}`}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${queue.includes(h) ? `<br><span>${h.sent ? "Up next. Click to skip it" : "On your route. Click to remove it"}</span>` : ""}`;
 }
 function place(h, x, y) { const t = $("tip");
   t.style.display = "block"; const b = t.getBoundingClientRect(), o = queue.includes(h) ? 18 + size() * .5 : 18; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
