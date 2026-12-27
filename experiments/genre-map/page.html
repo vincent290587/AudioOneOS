@@ -268,7 +268,7 @@ function draw(T) {
   for (const q of queue) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7]);
   for (const q of rivers) { const w = Math.max(wide(cut(q.s.a, 22), `700 14px ${SANS}`), wide(q.label, `600 14px ${SANS}`) + 16) / 2 + 3; busyAt.push([sx(q.s.x) - w, sy(q.s.y) - 11, sx(q.s.x) + w, sy(q.s.y) + 52]); }
   for (const q of RADIO) busyAt.push([sx(q.x) - 14, sy(q.y) - 9, sx(q.x) + 14, sy(q.y) + 9]);
-  for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), far = 46 + 14 * scale(), f = `italic 700 15px ${SANS}`, w = wide(p.ferry.name, f), ex = clamp(x + p.dx * (far + w / 2 * Math.abs(p.dx)), Math.min(x, w / 2 + 10), Math.max(x, VW - w / 2 - 10)), ey = y + p.dy * far; p.end = [ex, ey]; busyAt.push([x - 21, y - 21, x + 21, y + 21], [ex - w / 2 - 6, ey - 11, ex + w / 2 + 6, ey + 11]); }
+  for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), far = 46 + 14 * scale(), f = `italic 700 15px ${SANS}`, w = wide(p.ferry.name, f), ex = clamp(x + p.dx * (far + w / 2 * Math.abs(p.dx)), Math.min(x, w / 2 + 10), Math.max(x, VW - w / 2 - 10)), ey = Math.abs(ex - x) < w / 2 + 24 && Math.abs(p.dy * far) < 32 ? y + 34 : y + p.dy * far; p.end = [ex, ey]; busyAt.push([x - 21, y - 21, x + 21, y + 21], [ex - w / 2 - 6, ey - 11, ex + w / 2 + 6, ey + 11]); }
   const off = s => hot.has(s) || queue.includes(s) || s === now;
   { const fs = clamp(11.5 * Math.pow(cam.z, .35), 11.5, 15);
     const order = []; for (let i = 0; i < 400; i++) { let any2 = false; for (const g of G) { const d = shownSongs(g)[i], m = g.mine[i]; if (i < 2 && m) order.push([m, 0]); if (d) order.push([d, i === 0]); if (i >= 2 && m) order.push([m, 0]); any2 = any2 || d || m; } if (!any2) break; }
@@ -296,7 +296,8 @@ function draw(T) {
   const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#b01e28b0"; c.lineDashOffset = -T / 60; leg(end, q.s, .16); c.setLineDash([]); c.lineDashOffset = 0; }
   if (!route) for (const q of rivers) { const x = sx(q.s.x), y = sy(q.s.y); c.fillStyle = q.s.mine ? GOLD : "#8a5a4b"; c.strokeStyle = "#b01e28"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, q.s === hover ? 9 : 7, 0, 7); c.fill(); c.stroke();
     const w = wide(q.label, `600 14px ${SANS}`) + 16; c.fillStyle = "#b01e28"; c.fillRect(x - w / 2, y + 13, w, 20); text(q.label, x, y + 23, `600 14px ${SANS}`, 0, null, "#fff"); text(cut(q.s.a, 22), x, y + 43, `700 14px ${SANS}`, 0, "#fffaf0c0"); }
-  const rq = r * (queue.length > 14 && cam.z < 2.2 ? .72 : 1.1); queue.forEach((s, i) => { cover(s, rq, "#b01e28"); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
+  const rq = r * onRoute(); queue.forEach((s, i) => { cover(s, rq, "#b01e28"); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
+  if (queue.includes(hover)) { const x = sx(hover.x), y = sy(hover.y); cover(hover, rq, "#b01e28"); c.fillStyle = "#35251eb8"; c.fillRect(x - rq / 2, y - rq / 2, rq, rq); text("×", x, y, `${rq / 2}px ${SANS}`, 0, null, "#fff"); } // as in the bar
   // you are here
   const m = marker(), x = sx(m.x), y = sy(m.y), p = still ? .4 : T / 1600 % 1; c.strokeStyle = `rgba(176,30,40,${1 - p})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 12 + p * 34, 0, 7); c.stroke();
   c.fillStyle = "#fff"; c.beginPath(); c.arc(x, y, 13, 0, 7); c.fill(); c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
@@ -369,13 +370,14 @@ const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;",
 function bar() {
   $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.lost ? "Not on the map" : (now.night ? "Played at " : "") + esc(now.g.name)}</span></div>`;
   $("queue").innerHTML = queue.length ? "" : `<div id="empty">Nothing after this. Click an artist, click a genre for a surprise, or drag across the map to draw a route.</div>`;
-  queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => change(() => queue.splice(i, 1), `Removed ${what(s).t}`); $("queue").append(b); });
+  queue.forEach((s, i) => { const b = document.createElement("button"); b.className = "q" + (s.missing ? " gone" : s.sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : s.sent ? `Up next: ${st}, ${s.a}. Click to skip it` : `Remove ${st}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => remove(s); $("queue").append(b); });
   $("clear").hidden = !queue.length; needs = true;
 }
 let toastT = 0;
 function toast(s, can) { $("toast").children[0].textContent = s; $("toast").children[1].hidden = !can; $("toast").classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.remove("on"), 5000); }
 function change(f, say) { const old = [now, [...queue], new Set(played)]; begun = new Set(); f(); undo = () => { if (LIVE) queue = old[1].filter(s => !begun.has(s)); // not what has played since
     else [now, queue, played] = old; glide = 1; chooseRivers(); bar(); push(); }; chooseRivers(); bar(); toast(say, true); return push(); }
+function remove(s) { const i = queue.indexOf(s); if (i >= 0) return change(() => queue.splice(i, 1), `Removed: ${what(s).t ? what(s).t + ", " : ""}${s.a}`); }
 function add(s, last) { if (queue.includes(s) || s === now) return toast("Already on your route"); return change(() => last ? queue.push(s) : queue.unshift(s), `${last && queue.length ? "At the end of the route" : "Next"}: ${LIVE && !s.pick ? s.a : `${what(s).t}, ${s.a}`}`); }
 function go(o) { from = { ...marker() }; glide = now.g.chart === o.g.chart ? 0 : 1; now = o; }
 async function next() { if (LIVE) { if (!queue.length && rivers[0]) await add(rivers[0].s); return box("/api/next", {}); } if (!queue.length) { const s = rivers[0] && rivers[0].s; if (!s) return; played.add(now); go(s); } else { played.add(now); go(queue.shift()); } chooseRivers(); bar(); }
@@ -406,9 +408,10 @@ function follow(line) {
 }
 
 /* ------------------------------------------------------------ pointer -- */
+const onRoute = () => queue.length > 14 && cam.z < 2.2 ? .72 : 1.1; // the size of a cover on the route
 function hit(px, py) {
   const r = size(), inside = (o, k) => Math.abs(sx(o.x) - px) < r * k / 2 && Math.abs(sy(o.y) - py) < r * k / 2;
-  for (const s of queue) if (inside(s, 1.1)) return s; for (const q of rivers) if (Math.abs(sx(q.s.x) - px) < 36 && py > sy(q.s.y) - 12 && py < sy(q.s.y) + 51) return q.s;
+  for (const s of [...queue].reverse()) if (inside(s, onRoute())) return s; for (const q of rivers) if (Math.abs(sx(q.s.x) - px) < 36 && py > sy(q.s.y) - 12 && py < sy(q.s.y) + 51) return q.s;
   for (const p of PORTS) if (p.from === chart && p.end && (Math.hypot(sx(p.x) - px, sy(p.y) - py) < 21 || Math.abs(p.end[0] - px) < 70 && Math.abs(p.end[1] - py) < 13)) return p;
   for (const q of RADIO) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 16) return q;
   for (const q of [...recent]) if (Math.hypot(sx(q.x) - px, sy(q.y) - py) < 9) return q;
@@ -431,13 +434,13 @@ async function peek(h, again) { asked = h; try { const r = await (await fetch("/
 const tally = g => { const l = new Map(); for (const s of ALL.values()) if (s.g === g) l.set(plain(s.a), l.get(plain(s.a)) || s.heard); return `${[...l.values()].filter(Boolean).length} of ${l.size} artists heard`; };
 function hint(h) {
   const t = $("tip"), w = what(h);
-  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>Played here in ${h.g.short}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}`;
+  t.innerHTML = h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${fog.on ? tally(h.place) + "<br>" : ""}Click for a surprise</span>` : h.radio ? `<b>${esc(h.name)}</b><span>Radio. Click to listen now</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>Played here in ${h.g.short}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${queue.includes(h) ? `<br><span>${h.sent ? "Up next. Click to skip it" : "On your route. Click to remove it"}</span>` : ""}`;
 }
 function place(h, x, y) { const t = $("tip");
   t.style.display = "block"; const b = t.getBoundingClientRect(), o = queue.includes(h) ? 18 + size() * .5 : 18; t.style.left = clamp(x + o, 8, VW - b.width - 8) + "px"; t.style.top = clamp(y + 18, 8, VH - 100 - b.height) + "px";
 };
 cv.onpointerup = e => { const d = down; down = null; cv.classList.remove("pan"); if (!d) return; if (route) { const l = route; route = null; needs = true; return follow(l); } if (d.moved || d.pan) return;
-  const h = hit(e.clientX, e.clientY); if (!h || recent.includes(h)) return; if (h.ferry) sail(h.ferry); else if (h.place) surprise(h.place); else if (h.radio && LIVE) toast("Radios aren't connected in this trial"); else if (h.radio) change(() => { played.add(now); go(h); }, `Listening to ${h.name}`); else add(h, rivers.some(q => q.s === h)); };
+  const h = hit(e.clientX, e.clientY); if (!h || recent.includes(h)) return; if (h.ferry) sail(h.ferry); else if (h.place) surprise(h.place); else if (h.radio && LIVE) toast("Radios aren't connected in this trial"); else if (h.radio) change(() => { played.add(now); go(h); }, `Listening to ${h.name}`); else if (queue.includes(h)) { remove(h); hover = null; $("tip").style.display = "none"; } else add(h, rivers.some(q => q.s === h)); };
 cv.onpointercancel = () => { down = route = null; needs = true; };
 cv.onpointerleave = () => { hover = null; $("tip").style.display = "none"; needs = true; };
 cv.oncontextmenu = e => e.preventDefault();
