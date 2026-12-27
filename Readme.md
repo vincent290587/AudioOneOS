@@ -27,7 +27,7 @@ LCD version is on branch `fpga-overlay`. Plan and status:
 | `project-spec/meta-user/recipes-multimedia/shairport-sync` | AirPlay receiver (classic AirPlay) |
 | `project-spec/meta-user/recipes-multimedia/librespot` | Spotify Connect, prebuilt; not in the image (see below) |
 | `tools/noboard-dtbo.sh` | Makes the overlay variant for a board without the audio board |
-| `tools/emphasis-test.py` | On the board: plays a WAV announced with or without CD pre-emphasis in the S/PDIF channel status, to hear whether the DAC corrects it |
+| `tools/emphasis-test.py` | On the board: plays a WAV announced with or without CD pre-emphasis in the S/PDIF channel status, to hear whether the DAC corrects it (`docs/pre-emphasis-test.md`) |
 | `tools/make-dop-test.c` | Writes a DSD64 test tone as a DoP WAV (DSD over PCM), to see whether the amplifier decodes DoP |
 | `tools/soloist-update.sh` | Installs or updates Spotify Soloist (the user's own download) on the board |
 | `tools/spotify-link.py` | Links the starred list to a Spotify playlist from a PC (the status page does it too) |
