@@ -123,6 +123,16 @@ class Review(unittest.TestCase):
             with open(d + "/e.json", "w") as f: f.write("[{broken")
             e = route.Expeditions(d + "/e.json"); e.change("New", ["s1"]); self.assertEqual(sorted(os.listdir(d)), ["e.json", "e.json.broken"])
 
+    def test_next_brings_the_music_to_the_box(self):
+        """Spotify plays on the phone: what we start goes to the active device."""
+        ctl, f = self.f.ctl, self.f; f.phone = []
+        def connect(*a):
+            if a[0] == "activate": f.st["active"] = True
+            if a[0] in ("play", "next") and not f.st["active"]: f.phone.append(a); f.said.append(a); return ""
+            return ctl(*a)
+        f.ctl = connect; self.go(1, 2); f.st["active"] = False; self.r.step(); self.r.next(); self.r.step(); self.assertEqual(f.phone, []); self.assertEqual((self.r.state()["playing"]["id"], f.st["active"]), ("s1", True)); self.end(); self.assertEqual(f.q, [U % 2])
+        said = len(f.said); self.r.next(); self.assertNotIn(("activate",), f.said[said:])
+
     # -- Spotify allows no more searches --
 
     def quota(self, until=9000):

@@ -278,6 +278,9 @@ class Route:
                 self.eager = True       # go on as soon as it is found
                 return False
             self.eager = False
+            if not st.get("active") and (s or st.get("status") == "playing"):
+                # another device has Spotify: without this the song would play there
+                self.c.ctl("activate")
             if not going:
                 if not s:
                     return self.c.ctl("play") is not None

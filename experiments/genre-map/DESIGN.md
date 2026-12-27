@@ -122,6 +122,9 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - **One song at a time, 30 s before the end of the current one.** Spotify's
   client can add to its queue but not remove; whatever isn't handed over yet
   can still be changed.
+- **Next brings the music to the box.** If a phone has Spotify, the box first
+  becomes the active device; else the song would start on the phone, and the box
+  only feeds a queue it plays itself.
 - **It says "ok" to anything**, so the service looks in the queue whether the
   song has arrived.
 - **A song removed after it was handed over** is skipped when it comes. If it is
