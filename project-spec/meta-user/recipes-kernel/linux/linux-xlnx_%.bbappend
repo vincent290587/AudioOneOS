@@ -18,6 +18,7 @@ SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch \
             file://0010-xlnx_formatter_pcm-quiet-open.patch \
             file://0011-drm-tiny-audioone-hdmi.patch \
             file://0012-drm-bridge-sii902x-cec.patch \
+            file://0013-drm-bridge-sii902x-ddc-by-hand.patch \
             "
 
 # Audio board

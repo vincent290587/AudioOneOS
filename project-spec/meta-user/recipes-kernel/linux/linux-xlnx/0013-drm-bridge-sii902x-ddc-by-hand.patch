@@ -1,0 +1,551 @@
+From: Vincent Golle
+Subject: [PATCH] drm/bridge: sii902x: read the EDID without the pass-through
+
+On the Z-turn the SiI9022A's pass-through blocks our I2C bus: SCL stays low
+from the moment it is on, also with the cable out again, until the board is
+reset. The chip's DDC master doesn't start in TPI mode. Moving the lines
+through the chip's register 0xec works (tools/ddc-test.py, 2026-12-28), but
+takes over a second per block: read the EDID once per hot-plug and keep it.
+
+---
+--- a/drivers/gpu/drm/bridge/sii902x.c	2026-12-28 20:02:31.834735620 +0100
++++ b/drivers/gpu/drm/bridge/sii902x.c	2026-12-28 20:20:33.164107326 +0100
+@@ -13,13 +13,13 @@
+  */
+ 
+ #include <linux/gpio/consumer.h>
+-#include <linux/i2c-mux.h>
+ #include <linux/i2c.h>
+ #include <linux/media-bus-format.h>
+ #include <linux/module.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/clk.h>
++#include <linux/delay.h>
+ 
+ #include <drm/drm_atomic_helper.h>
+ #include <drm/drm_bridge.h>
+@@ -157,13 +157,21 @@
+ #define SII902X_IND_OFFSET			0xbd
+ #define SII902X_IND_VALUE			0xbe
+ 
++/* Internal register, first page: the DDC lines by hand */
++#define SII902X_DDC_PAGE			0x01
++#define SII902X_DDC_MANUAL			0xec
++#define SII902X_DDC_MANUAL_ENABLE		BIT(7)
++#define SII902X_DDC_MANUAL_SDA			BIT(5)
++#define SII902X_DDC_MANUAL_SCL			BIT(4)
++#define SII902X_DDC_MANUAL_SDA_IN		BIT(1)
++#define SII902X_DDC_MANUAL_SCL_IN		BIT(0)
++#define SII902X_DDC_SEGMENT_ADDR		0x30
++
+ #define SII902X_TPI_MISC_INFOFRAME_BASE		0xbf
+ #define SII902X_TPI_MISC_INFOFRAME_END		0xde
+ #define SII902X_TPI_MISC_INFOFRAME_SIZE	\
+ 	(SII902X_TPI_MISC_INFOFRAME_END - SII902X_TPI_MISC_INFOFRAME_BASE)
+ 
+-#define SII902X_I2C_BUS_ACQUISITION_TIMEOUT_MS	500
+-
+ #define SII902X_AUDIO_PORT_INDEX		3
+ 
+ /*
+@@ -215,7 +223,7 @@
+ 	struct drm_bridge *next_bridge;
+ 	struct drm_connector connector;
+ 	struct gpio_desc *reset_gpio;
+-	struct i2c_mux_core *i2cmux;
++	const struct drm_edid *edid;	/* until the next hot-plug event */
+ 	bool sink_is_hdmi;
+ 	/*
+ 	 * Mutex protects audio and video functions from interfering
+@@ -235,46 +243,6 @@
+ 	} cec;
+ };
+ 
+-static int sii902x_read_unlocked(struct i2c_client *i2c, u8 reg, u8 *val)
+-{
+-	union i2c_smbus_data data;
+-	int ret;
+-
+-	ret = __i2c_smbus_xfer(i2c->adapter, i2c->addr, i2c->flags,
+-			       I2C_SMBUS_READ, reg, I2C_SMBUS_BYTE_DATA, &data);
+-
+-	if (ret < 0)
+-		return ret;
+-
+-	*val = data.byte;
+-	return 0;
+-}
+-
+-static int sii902x_write_unlocked(struct i2c_client *i2c, u8 reg, u8 val)
+-{
+-	union i2c_smbus_data data;
+-
+-	data.byte = val;
+-
+-	return __i2c_smbus_xfer(i2c->adapter, i2c->addr, i2c->flags,
+-				I2C_SMBUS_WRITE, reg, I2C_SMBUS_BYTE_DATA,
+-				&data);
+-}
+-
+-static int sii902x_update_bits_unlocked(struct i2c_client *i2c, u8 reg, u8 mask,
+-					u8 val)
+-{
+-	int ret;
+-	u8 status;
+-
+-	ret = sii902x_read_unlocked(i2c, reg, &status);
+-	if (ret)
+-		return ret;
+-	status &= ~mask;
+-	status |= val & mask;
+-	return sii902x_write_unlocked(i2c, reg, status);
+-}
+-
+ static inline struct sii902x *bridge_to_sii902x(struct drm_bridge *bridge)
+ {
+ 	return container_of(bridge, struct sii902x, bridge);
+@@ -298,6 +266,13 @@
+ 	gpiod_set_value_cansleep(sii902x->reset_gpio, 0);
+ }
+ 
++/* With the mutex held */
++static void sii902x_forget_edid(struct sii902x *sii902x)
++{
++	drm_edid_free(sii902x->edid);
++	sii902x->edid = NULL;
++}
++
+ static enum drm_connector_status sii902x_detect(struct sii902x *sii902x)
+ {
+ 	unsigned int status;
+@@ -305,6 +280,8 @@
+ 	mutex_lock(&sii902x->mutex);
+ 
+ 	regmap_read(sii902x->regmap, SII902X_INT_STATUS, &status);
++	if (!(status & SII902X_PLUGGED_STATUS))
++		sii902x_forget_edid(sii902x);
+ 
+ 	mutex_unlock(&sii902x->mutex);
+ 
+@@ -332,14 +309,232 @@
+ 	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
+ };
+ 
++/*
++ * The screen's EDID, by moving the DDC lines through the chip's registers.
++ *
++ * The usual way, the chip's pass-through from our I2C bus to the screen's,
++ * can't be used on the Z-turn: as soon as it is on, SCL stays low, on our
++ * side too and even with the cable out again, and nothing on the bus can be
++ * reached until the board is reset. The chip's own DDC master doesn't start
++ * while the TPI registers are in use.
++ *
++ * A bit takes two writes and a read, about 1 ms at 100 kHz.
++ */
++struct sii902x_ddc {
++	struct sii902x *sii902x;
++	u8 base;		/* the register's other bits */
++	bool sda;		/* as we drive it */
++	bool careful;		/* select the register for every access */
++	int block;		/* the last one asked for */
++	int err;		/* the first error since it was cleared */
++};
++
++static void sii902x_ddc_select(struct sii902x_ddc *ddc)
++{
++	struct regmap *regmap = ddc->sii902x->regmap;
++
++	if (!ddc->err)
++		ddc->err = regmap_write(regmap, SII902X_IND_SET_PAGE,
++					SII902X_DDC_PAGE);
++	if (!ddc->err)
++		ddc->err = regmap_write(regmap, SII902X_IND_OFFSET,
++					SII902X_DDC_MANUAL);
++}
++
++static void sii902x_ddc_write(struct sii902x_ddc *ddc, u8 val)
++{
++	if (ddc->careful)
++		sii902x_ddc_select(ddc);
++	if (!ddc->err)
++		ddc->err = regmap_write(ddc->sii902x->regmap,
++					SII902X_IND_VALUE, val);
++}
++
++static u8 sii902x_ddc_read(struct sii902x_ddc *ddc)
++{
++	unsigned int val = 0;
++
++	if (ddc->careful)
++		sii902x_ddc_select(ddc);
++	if (!ddc->err)
++		ddc->err = regmap_read(ddc->sii902x->regmap,
++				       SII902X_IND_VALUE, &val);
++
++	return val;
++}
++
++static void sii902x_ddc_lines(struct sii902x_ddc *ddc, bool sda, bool scl)
++{
++	ddc->sda = sda;
++	sii902x_ddc_write(ddc, ddc->base | SII902X_DDC_MANUAL_ENABLE |
++			  (sda ? SII902X_DDC_MANUAL_SDA : 0) |
++			  (scl ? SII902X_DDC_MANUAL_SCL : 0));
++}
++
++/* From SCL low to SCL low. The screen may hold SCL for a while. */
++static bool sii902x_ddc_bit(struct sii902x_ddc *ddc, bool out)
++{
++	unsigned long timeout = jiffies + msecs_to_jiffies(50);
++	u8 val;
++
++	if (out != ddc->sda)
++		sii902x_ddc_lines(ddc, out, false);
++	sii902x_ddc_lines(ddc, out, true);
++
++	for (;;) {
++		bool last = time_after(jiffies, timeout);
++
++		val = sii902x_ddc_read(ddc);
++		if (ddc->err || (val & SII902X_DDC_MANUAL_SCL_IN))
++			break;
++		if (last)
++			ddc->err = -ETIMEDOUT;
++	}
++
++	sii902x_ddc_lines(ddc, out, false);
++
++	return val & SII902X_DDC_MANUAL_SDA_IN;
++}
++
++static void sii902x_ddc_start(struct sii902x_ddc *ddc)
++{
++	sii902x_ddc_lines(ddc, true, false);
++	sii902x_ddc_lines(ddc, true, true);
++	sii902x_ddc_lines(ddc, false, true);
++	sii902x_ddc_lines(ddc, false, false);
++}
++
++static void sii902x_ddc_send(struct sii902x_ddc *ddc, u8 val)
++{
++	int i;
++
++	for (i = 7; i >= 0; i--)
++		sii902x_ddc_bit(ddc, val & BIT(i));
++	if (sii902x_ddc_bit(ddc, true) && !ddc->err)
++		ddc->err = -ENXIO;
++}
++
++static u8 sii902x_ddc_receive(struct sii902x_ddc *ddc, bool last)
++{
++	u8 val = 0;
++	int i;
++
++	for (i = 0; i < 8; i++)
++		val = val << 1 | sii902x_ddc_bit(ddc, true);
++	sii902x_ddc_bit(ddc, last);
++
++	return val;
++}
++
++/* The lines and the register as they were, whatever happened before */
++static void sii902x_ddc_stop(struct sii902x_ddc *ddc)
++{
++	int err = ddc->err;
++
++	ddc->err = 0;
++	sii902x_ddc_lines(ddc, false, false);
++	sii902x_ddc_lines(ddc, false, true);
++	sii902x_ddc_lines(ddc, true, true);
++	sii902x_ddc_write(ddc, ddc->base);
++	if (err)
++		ddc->err = err;
++}
++
++static int sii902x_ddc_transfer(struct sii902x_ddc *ddc, u8 *buf,
++				unsigned int block, size_t len)
++{
++	unsigned int status = SII902X_PLUGGED_STATUS, offset = 0;
++	size_t i;
++
++	ddc->err = 0;
++	sii902x_ddc_select(ddc);
++	ddc->base = sii902x_ddc_read(ddc) &
++		    ~(SII902X_DDC_MANUAL_ENABLE | SII902X_DDC_MANUAL_SDA |
++		      SII902X_DDC_MANUAL_SCL | SII902X_DDC_MANUAL_SDA_IN |
++		      SII902X_DDC_MANUAL_SCL_IN);
++	/* does the selection outlast an access? */
++	sii902x_ddc_write(ddc, ddc->base);
++	if (!ddc->err)
++		ddc->err = regmap_read(ddc->sii902x->regmap,
++				       SII902X_IND_OFFSET, &offset);
++	if (ddc->err)
++		return ddc->err;
++	if (offset != SII902X_DDC_MANUAL)
++		ddc->careful = true;
++
++	if (block / 2) {
++		sii902x_ddc_start(ddc);
++		sii902x_ddc_send(ddc, SII902X_DDC_SEGMENT_ADDR << 1);
++		sii902x_ddc_send(ddc, block / 2);
++	}
++	sii902x_ddc_start(ddc);
++	sii902x_ddc_send(ddc, DDC_ADDR << 1);
++	sii902x_ddc_send(ddc, block % 2 * EDID_LENGTH);
++	sii902x_ddc_start(ddc);
++	sii902x_ddc_send(ddc, DDC_ADDR << 1 | 1);
++
++	for (i = 0; i < len && !ddc->err; i++) {
++		buf[i] = sii902x_ddc_receive(ddc, i == len - 1);
++		if (i % 16 == 15 && !ddc->err)	/* still there? */
++			ddc->err = regmap_read(ddc->sii902x->regmap,
++					       SII902X_INT_STATUS, &status);
++		if (!(status & SII902X_PLUGGED_STATUS))
++			ddc->err = -ENODEV;
++	}
++	sii902x_ddc_stop(ddc);
++
++	return ddc->err;
++}
++
++static int sii902x_ddc_read_block(void *context, u8 *buf, unsigned int block,
++				  size_t len)
++{
++	struct sii902x_ddc *ddc = context;
++	int i, ret;
++
++	/* asked again: the checksum was wrong */
++	if (block == ddc->block)
++		ddc->careful = true;
++	ddc->block = block;
++
++	/* right after the hot-plug a screen may not answer yet */
++	for (i = 0; i < 10; i++) {
++		ret = sii902x_ddc_transfer(ddc, buf, block, len);
++		if (!ret || ret == -ENODEV)
++			break;
++		if (ret == -ENXIO) {
++			msleep(100);
++			if (i < 4)
++				continue;
++		} else if (ddc->careful) {
++			break;
++		}
++		ddc->careful = true;
++	}
++	if (ret)
++		dev_warn(&ddc->sii902x->i2c->dev,
++			 "can't read block %u of the EDID (%d)\n", block, ret);
++
++	return ret;
++}
++
+ static const struct drm_edid *sii902x_edid_read(struct sii902x *sii902x,
+ 						struct drm_connector *connector)
+ {
++	struct sii902x_ddc ddc = { .sii902x = sii902x, .block = -1 };
+ 	const struct drm_edid *drm_edid;
+ 
+ 	mutex_lock(&sii902x->mutex);
+ 
+-	drm_edid = drm_edid_read_ddc(connector, sii902x->i2cmux->adapter[0]);
++	if (sii902x->edid) {
++		drm_edid = drm_edid_dup(sii902x->edid);
++	} else {
++		drm_edid = drm_edid_read_custom(connector,
++						sii902x_ddc_read_block, &ddc);
++		/* without the interrupt we wouldn't notice another screen */
++		if (sii902x->i2c->irq > 0)
++			sii902x->edid = drm_edid_dup(drm_edid);
++	}
+ 
+ 	mutex_unlock(&sii902x->mutex);
+ 
+@@ -1189,6 +1384,8 @@
+ 		mutex_lock(&sii902x->mutex);
+ 		regmap_read(sii902x->regmap, SII902X_INT_STATUS, &status);
+ 		regmap_write(sii902x->regmap, SII902X_INT_STATUS, status);
++		if (status & SII902X_HOTPLUG_EVENT)
++			sii902x_forget_edid(sii902x);
+ 		mutex_unlock(&sii902x->mutex);
+ 
+ 		cec = sii902x_cec_interrupt(sii902x);
+@@ -1208,121 +1405,6 @@
+ 	return IRQ_HANDLED;
+ }
+ 
+-/*
+- * The purpose of sii902x_i2c_bypass_select is to enable the pass through
+- * mode of the HDMI transmitter. Do not use regmap from within this function,
+- * only use sii902x_*_unlocked functions to read/modify/write registers.
+- * We are holding the parent adapter lock here, keep this in mind before
+- * adding more i2c transactions.
+- *
+- * Also, since SII902X_SYS_CTRL_DATA is used with regmap_update_bits elsewhere
+- * in this driver, we need to make sure that we only touch 0x1A[2:1] from
+- * within sii902x_i2c_bypass_select and sii902x_i2c_bypass_deselect, and that
+- * we leave the remaining bits as we have found them.
+- */
+-static int sii902x_i2c_bypass_select(struct i2c_mux_core *mux, u32 chan_id)
+-{
+-	struct sii902x *sii902x = i2c_mux_priv(mux);
+-	struct device *dev = &sii902x->i2c->dev;
+-	unsigned long timeout;
+-	u8 status;
+-	int ret;
+-
+-	ret = sii902x_update_bits_unlocked(sii902x->i2c, SII902X_SYS_CTRL_DATA,
+-					   SII902X_SYS_CTRL_DDC_BUS_REQ,
+-					   SII902X_SYS_CTRL_DDC_BUS_REQ);
+-	if (ret)
+-		return ret;
+-
+-	timeout = jiffies +
+-		  msecs_to_jiffies(SII902X_I2C_BUS_ACQUISITION_TIMEOUT_MS);
+-	do {
+-		ret = sii902x_read_unlocked(sii902x->i2c, SII902X_SYS_CTRL_DATA,
+-					    &status);
+-		if (ret)
+-			return ret;
+-	} while (!(status & SII902X_SYS_CTRL_DDC_BUS_GRTD) &&
+-		 time_before(jiffies, timeout));
+-
+-	if (!(status & SII902X_SYS_CTRL_DDC_BUS_GRTD)) {
+-		dev_err(dev, "Failed to acquire the i2c bus\n");
+-		return -ETIMEDOUT;
+-	}
+-
+-	return sii902x_write_unlocked(sii902x->i2c, SII902X_SYS_CTRL_DATA,
+-				      status);
+-}
+-
+-/*
+- * The purpose of sii902x_i2c_bypass_deselect is to disable the pass through
+- * mode of the HDMI transmitter. Do not use regmap from within this function,
+- * only use sii902x_*_unlocked functions to read/modify/write registers.
+- * We are holding the parent adapter lock here, keep this in mind before
+- * adding more i2c transactions.
+- *
+- * Also, since SII902X_SYS_CTRL_DATA is used with regmap_update_bits elsewhere
+- * in this driver, we need to make sure that we only touch 0x1A[2:1] from
+- * within sii902x_i2c_bypass_select and sii902x_i2c_bypass_deselect, and that
+- * we leave the remaining bits as we have found them.
+- */
+-static int sii902x_i2c_bypass_deselect(struct i2c_mux_core *mux, u32 chan_id)
+-{
+-	struct sii902x *sii902x = i2c_mux_priv(mux);
+-	struct device *dev = &sii902x->i2c->dev;
+-	unsigned long timeout;
+-	unsigned int retries;
+-	u8 status;
+-	int ret;
+-
+-	/*
+-	 * When the HDMI transmitter is in pass through mode, we need an
+-	 * (undocumented) additional delay between STOP and START conditions
+-	 * to guarantee the bus won't get stuck.
+-	 */
+-	udelay(30);
+-
+-	/*
+-	 * Sometimes the I2C bus can stall after failure to use the
+-	 * EDID channel. Retry a few times to see if things clear
+-	 * up, else continue anyway.
+-	 */
+-	retries = 5;
+-	do {
+-		ret = sii902x_read_unlocked(sii902x->i2c, SII902X_SYS_CTRL_DATA,
+-					    &status);
+-		retries--;
+-	} while (ret && retries);
+-	if (ret) {
+-		dev_err(dev, "failed to read status (%d)\n", ret);
+-		return ret;
+-	}
+-
+-	ret = sii902x_update_bits_unlocked(sii902x->i2c, SII902X_SYS_CTRL_DATA,
+-					   SII902X_SYS_CTRL_DDC_BUS_REQ |
+-					   SII902X_SYS_CTRL_DDC_BUS_GRTD, 0);
+-	if (ret)
+-		return ret;
+-
+-	timeout = jiffies +
+-		  msecs_to_jiffies(SII902X_I2C_BUS_ACQUISITION_TIMEOUT_MS);
+-	do {
+-		ret = sii902x_read_unlocked(sii902x->i2c, SII902X_SYS_CTRL_DATA,
+-					    &status);
+-		if (ret)
+-			return ret;
+-	} while (status & (SII902X_SYS_CTRL_DDC_BUS_REQ |
+-			   SII902X_SYS_CTRL_DDC_BUS_GRTD) &&
+-		 time_before(jiffies, timeout));
+-
+-	if (status & (SII902X_SYS_CTRL_DDC_BUS_REQ |
+-		      SII902X_SYS_CTRL_DDC_BUS_GRTD)) {
+-		dev_err(dev, "failed to release the i2c bus\n");
+-		return -ETIMEDOUT;
+-	}
+-
+-	return 0;
+-}
+-
+ static const struct drm_bridge_timings default_sii902x_timings = {
+ 	.input_bus_flags = DRM_BUS_FLAG_PIXDATA_SAMPLE_NEGEDGE
+ 		 | DRM_BUS_FLAG_SYNC_SAMPLE_NEGEDGE
+@@ -1380,20 +1462,6 @@
+ 
+ 	i2c_set_clientdata(sii902x->i2c, sii902x);
+ 
+-	sii902x->i2cmux = i2c_mux_alloc(sii902x->i2c->adapter, dev,
+-					1, 0, I2C_MUX_GATE,
+-					sii902x_i2c_bypass_select,
+-					sii902x_i2c_bypass_deselect);
+-	if (!sii902x->i2cmux) {
+-		ret = -ENOMEM;
+-		goto err_unreg_audio;
+-	}
+-
+-	sii902x->i2cmux->priv = sii902x;
+-	ret = i2c_mux_add_adapter(sii902x->i2cmux, 0, 0);
+-	if (ret)
+-		goto err_unreg_audio;
+-
+ 	sii902x->bridge.funcs = &sii902x_bridge_funcs;
+ 	sii902x->bridge.of_node = dev->of_node;
+ 	sii902x->bridge.timings = &default_sii902x_timings;
+@@ -1406,9 +1474,6 @@
+ 
+ 	return 0;
+ 
+-err_unreg_audio:
+-	if (!PTR_ERR_OR_ZERO(sii902x->audio.pdev))
+-		platform_device_unregister(sii902x->audio.pdev);
+ err_free_irq:
+ 	if (sii902x->i2c->irq > 0)
+ 		devm_free_irq(dev, sii902x->i2c->irq, sii902x);
+@@ -1487,7 +1552,6 @@
+ 	struct sii902x *sii902x = i2c_get_clientdata(client);
+ 
+ 	drm_bridge_remove(&sii902x->bridge);
+-	i2c_mux_del_adapters(sii902x->i2cmux);
+ 
+ 	if (!PTR_ERR_OR_ZERO(sii902x->audio.pdev))
+ 		platform_device_unregister(sii902x->audio.pdev);
+@@ -1495,6 +1559,7 @@
+ 	if (sii902x->i2c->irq > 0)
+ 		devm_free_irq(&client->dev, sii902x->i2c->irq, sii902x);
+ 	cec_unregister_adapter(sii902x->cec.adap);
++	drm_edid_free(sii902x->edid);
+ }
+ 
+ static const struct of_device_id sii902x_dt_ids[] = {
+@@ -1514,6 +1579,8 @@
+ 	.remove = sii902x_remove,
+ 	.driver = {
+ 		.name = "sii902x",
++		/* the DRM device doesn't survive without its bridge */
++		.suppress_bind_attrs = true,
+ 		.of_match_table = sii902x_dt_ids,
+ 	},
+ 	.id_table = sii902x_i2c_ids,
