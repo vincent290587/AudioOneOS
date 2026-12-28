@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read the TV's EDID with the SiI9022A's own DDC master, never through the
 pass-through that blocks I2C0. Run with sudo, starting with the HDMI cable out.
-It stops tvscreen and the caretaker, and starts them again at the end."""
+It stops tvscreen, with the caretaker on hold, and starts it again at the end."""
 import ctypes
 import fcntl
 import os
@@ -175,7 +175,8 @@ def main():
     if c.rd(0x3D) & 4:
         sys.exit("take the HDMI cable out first, then start again")
     print("stopping the TV page for the test")
-    service("caretaker", "stop")
+    subprocess.run(["caretaker", "hold", "60"], check=True, stdout=subprocess.DEVNULL)
+    time.sleep(3)
     service("tvscreen", "stop")
     try:
         print("\n>>> TV on, then plug the HDMI cable in now (3 minutes)", flush=True)
@@ -203,7 +204,7 @@ def main():
         time.sleep(1)
     finally:
         service("tvscreen", "start")
-        service("caretaker", "start")
+        subprocess.run(["caretaker", "hold", "0"], stdout=subprocess.DEVNULL)
         print("the TV page runs again; done")
 
 
