@@ -123,8 +123,9 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 
 - **Staging, then commit** (user). Songs chosen on the map wait in a staging
   area: a broken line, free to add to, take from, clear and undo. One button
-  puts them all at the tail of Spotify's queue: a whole line, grey
-  frames and numbers (user). What is chosen after that is staged again, and the next commit goes to the tail
+  puts them all at the tail of Spotify's queue: a whole line. Red
+  is settled, grey and broken is still open (user); the bar and the phone's list
+  name the two parts. What is chosen after that is staged again, and the next commit goes to the tail
   again. Nothing reaches Spotify without the button.
 - **On whatever device Spotify plays** (user). The box's client controls the
   account's active device, so the map works for a laptop or a phone as well.
@@ -142,8 +143,12 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - **It says "ok" to anything**, so the service looks in the queue whether the
   songs have arrived; twelve take about six seconds to show. One that didn't
   gives way to another by the same artist, in staging. If Spotify fails halfway,
-  the rest stays in staging: nothing lost, nothing twice. Songs still looked
-  for, or missing (grey), stay too.
+  the rest stays in staging: nothing lost, nothing twice. Missing songs (grey)
+  stay too.
+- **The button doesn't wait** (user). It counts all songs at once and can be
+  pressed at once; the box goes on looking while it adds, in the route's order.
+  Songs with a known address are ready immediately, the others are looked for
+  three at a time: the same number of searches, sooner.
 - **The queue is followed, not owned.** Committed songs leave the map's line as
   they begin, and also when they were cleared or skipped in Spotify's app (seen
   within about half a minute). The client shows some 80 songs ahead; what lies

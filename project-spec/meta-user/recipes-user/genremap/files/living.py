@@ -253,7 +253,7 @@ class Training:
 
     def __init__(self, pick, plan=None, file=None, key=None, web=None, rng=None):
         self.pick, self.file, self.key, self.web, self.rng = pick, file, key, web or Web(), rng or random.Random()
-        self.lock, self.taste, self.plan, self.d = threading.RLock(), Taste(), [], {}
+        self.lock, self.asking, self.taste, self.plan, self.d = threading.RLock(), threading.Lock(), Taste(), [], {}
         try:
             if plan:
                 with open(plan) as f:
@@ -372,10 +372,17 @@ class Training:
         return got
 
     def live(self, i):
-        """What an artist of a festival to come plays in concert these days."""
+        """What an artist of a festival to come plays in concert these days.
+        One question at a time: the sites ask for that."""
+        with self.asking:
+            if self.due(i):
+                self.ask_live(self.d[i])
+
+    def due(self, i):
         t = self.d.get(i)
-        if not t or time.time() - t.get("asked", 0) < 20 * 86400 or not self.key or not os.path.exists(self.key):
-            return
+        return bool(t and time.time() - t.get("asked", 0) >= 20 * 86400 and self.key and os.path.exists(self.key))
+
+    def ask_live(self, t):
         try:
             with open(self.key) as f:
                 key = f.read().strip()

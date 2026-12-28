@@ -44,8 +44,13 @@ TOWNS["m1"] = {"k": "gold", "own": True, "a": "Gold1", "t": "L1", "uri": "", "im
 
 
 def here(r):
-    """Commits are over when they return."""
-    r.spawn = lambda f, *a: f(*a); return r
+    """Commits are over when they return; while one waits the finder works."""
+    def until(f, seconds):
+        for _ in range(int(seconds / .5)):
+            if f(): return True
+            r.look(); route.time.sleep(.5)
+        return bool(f())
+    r.spawn, r.until = lambda f, *a: f(*a), until; return r
 
 
 class RouteTest(unittest.TestCase):
@@ -85,8 +90,25 @@ class RouteTest(unittest.TestCase):
     def test_only_what_the_page_showed_is_committed(self):
         self.go(1, 2, 3); self.r.commit(["s1", "s3", "zz"]); self.assertEqual((self.lined(), self.ids()), (["s1", "s3"], [("s2", "found")]))
 
-    def test_songs_still_looked_for_or_missing_stay(self):
-        self.f.lost.add("Title9"); self.r.replace(songs(9, 1, 2)); self.r.look(); self.r.look(); self.r.commit(); self.assertEqual((self.lined(), self.ids()), (["s1"], [("s9", "missing"), ("s2", "new")])); self.assertFalse(self.r.commit())
+    def test_songs_still_looked_for_go_too_missing_ones_stay(self):
+        """The button doesn't wait for the finder, nor does the order change."""
+        self.f.lost.add("Title9"); self.r.replace(songs(9, 1, 2)); self.assertEqual([s for _, s in self.ids()], ["new"] * 3); self.assertTrue(self.r.commit()); self.assertEqual((self.lined(), self.ids()), (["s1", "s2"], [("s9", "missing")])); self.assertEqual(self.f.q, [U % 1, U % 2]); self.assertFalse(self.r.commit())
+
+    def test_a_search_that_never_ends_holds_nobody_up_for_long(self):
+        self.go(1, 3); self.r.replace(songs(1, 2, 4, 3)); self.r.look = lambda: False; n = [0]; route.time.sleep = staticmethod(lambda s: n.__setitem__(0, n[0] + s)); self.r.commit(); self.assertEqual((self.lined(), self.ids()), (["s1", "s3"], [("s2", "new"), ("s4", "new")])); self.assertLess(n[0], 40); self.assertFalse(self.r.state()["busy"])
+
+    def test_known_songs_are_ready_at_once(self):
+        T = {k: dict(t, uri=U % int(k[1:])) if k in ("s1", "s2") else t for k, t in TOWNS.items()}; self.p = packs.Songs(self.f, T, rng=random.Random(1)); self.r = here(route.Route(self.f, self.p)); self.r.replace(songs(1, 3, 2) + [{"id": "m1"}]); self.assertEqual(self.ids(), [("s1", "found"), ("s3", "new"), ("s2", "found"), ("m1", "found")])
+
+    def test_three_finders_share_the_work(self):
+        import time as clock
+        real, n = self.f.find, []
+        def slow(s, a): n.append(a); clock.sleep(.15); return real(s, a)
+        self.f.find = slow; route.time.sleep = staticmethod(clock.sleep); self.r = route.Route(self.f, self.p); t = clock.monotonic()
+        for _ in range(3): threading.Thread(target=self.r.finder, daemon=True).start()
+        self.r.replace(songs(1, 2, 3, 4, 5, 6)); self.r.commit()        # at once, as somebody quick does
+        while self.r.state()["busy"] and clock.monotonic() - t < 8: clock.sleep(.02)
+        self.assertEqual(self.lined(), ["s%d" % i for i in range(1, 7)]); self.assertEqual(sorted(n), ["Artist%d" % i for i in range(1, 7)])
 
     def test_plays_on_another_device_it_goes_there(self):
         """A laptop has Spotify: its queue is fed, and the music stays there."""

@@ -133,7 +133,7 @@ class Review(unittest.TestCase):
     def test_the_client_heeds_the_waiting_time(self):
         c = route.Client.__new__(route.Client); n = []
         def api(m, p, **k): n.append(p); raise RuntimeError('GET %s: HTTP 429 {"reason":"QUOTA_EXCEEDED"}' % p)
-        c.quiet, c._api, c.wait = 0.0, api, lambda: 28000
+        c.quiet, c._api, c.wait, c.renew, c.link = 0.0, api, lambda: 28000, threading.Lock(), type("L", (), {"token": staticmethod(lambda: "t")})
         for _ in range(5): self.assertRaises(route.Busy, c.api, "GET", "/search")
         self.assertEqual((len(n), c.quiet), (1, 33000)); self.assertRaises(RuntimeError, c.api, "GET", "/tracks/x"); self.assertEqual(len(n), 2)
 

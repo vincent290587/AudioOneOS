@@ -10,6 +10,7 @@ random. Rules that must always hold:
     python3 test_evenings.py [EVENINGS] [FIRST SEED]"""
 import random, sys, unittest, zlib
 import route, songs as packs
+from test_route import here
 
 ARTISTS = 24
 
@@ -88,19 +89,22 @@ def evening(seed, hours=6):
         a = "Artist %c" % (65 + n); like = [{"t": "Liked %d of %s" % (k, a), "uri": w.track("Liked %d of %s" % (k, a), a), "img": ""} for k in range(n % 4)]
         T["t%d" % n] = {"k": packs.key(a), "a": a, "t": "Map song of " + a, "uri": w.track("Map song of " + a, a) if n % 3 else "", "img": "", "liked": like}
     route.time = type("Tm", (), {"strftime": staticmethod(lambda *a: ""), "gmtime": staticmethod(lambda *a: 0), "sleep": staticmethod(lambda s: w.tick(s)), "monotonic": lambda *_: w.t, "time": lambda *_: w.t}); packs.time = route.time
-    p = packs.Songs(w, T, rng=random.Random(seed + 1)); r = route.Route(w, p); r.spawn = lambda f, *a: f(*a); wrong, ready, count, wanted = [], 0.0, 0, []
+    p = packs.Songs(w, T, rng=random.Random(seed + 1)); r = here(route.Route(w, p)); wrong, ready, count, wanted = [], 0.0, 0, []
     page = lambda: [{"id": s["id"]} for s in r.state()["route"]]
     while w.t < hours * 3600:
         count += bool(w.tick())
-        for _ in range(3): r.look()
+        if g.random() < .3: r.look()        # often still busy when the button is pressed
         r.once(); x = g.random(); rev = r.state()["rev"]
-        if x < .004: r.replace(page() + [{"id": i} for i in g.sample(sorted(T), g.randint(1, 7))], rev)
+        if x < .004:
+            r.replace(page() + [{"id": i} for i in g.sample(sorted(T), g.randint(1, 7))], rev)
+            if g.random() < .3: r.commit(); ready = w.t
         elif x < .0048: r.replace([], rev)
         elif x < .006: l = page(); l and l.pop(g.randrange(len(l))); r.replace(l, rev)
         elif x < .009:                          # commit
-            go = [s["uri"] for s in r.songs if s["state"] == "found"]; n = len(w.asked); r.commit(); took = w.asked[n:]; ready = w.t; left = [s["uri"] for s in r.songs if s["state"] == "found"]
-            if took != go[:len(took)]: wrong.append("%d s: went %s; wanted, not in place: %s" % (w.t, [u[2:] for u in took[-4:]], [(k, u[2:]) for k, (u, v) in enumerate(zip(go, took)) if u != v][:2]))
-            if len(took) + len(left) != len(go) and w.t > w.down + 20: wrong.append("%d s: %d wanted, %d went, %d left" % (w.t, len(go), len(took), len(left)))
+            go = [s for s in r.songs if s["state"] != "missing"]; n = len(w.asked); r.commit(); took = w.asked[n:]; ready = w.t; went = [s["uri"] for s in go if s["state"] == "queued"]
+            if took != went and w.t > w.down + 20: wrong.append("%d s: went %s, shown %s" % (w.t, took, went))
+            if len(set(took)) < len(took): wrong.append("%d s: twice" % w.t)
+            if any(s.get("go") for s in r.songs): wrong.append("%d s: left marked" % w.t)
             if r.busy: wrong.append("still busy")
         elif x < .0095: w.on = False
         elif x < .01: w.down = w.t + g.choice([5, 60, 200]); ready = w.down

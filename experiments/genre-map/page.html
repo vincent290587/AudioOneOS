@@ -33,11 +33,14 @@
   #now img, .noart { width: 64px; height: 64px; object-fit: cover; border-radius: 2px; flex: none; background: var(--ink); }
   .txt { min-width: 0; } .txt b, .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .txt span { color: var(--soft); font-size: 14px; }
-  .q.gone img { filter: grayscale(1); opacity: .35; } .q.sent { outline: 3px solid #767676; cursor: default; } .q.sent::after { display: none; } .q.sent + .q:not(.sent) { margin-left: 14px; }
+  .q.gone img { filter: grayscale(1); opacity: .35; } .q.sent { outline: 3px solid var(--route) !important; outline-offset: 0; cursor: default; } .q.sent::after { display: none; }
   #commit { flex: none; background: var(--route); color: #fff; height: 40px; padding: 0 16px; border-radius: 2px; } #commit[hidden] { display: none; } #commit:disabled { background: none; color: var(--soft); cursor: default; }
-  #queue { display: flex; gap: 8px; overflow-x: auto; flex: 1; height: 100%; align-items: center; scrollbar-width: thin; }
-  .q { position: relative; flex: none; width: 60px; height: 60px; padding: 0; }
-  .q img { width: 60px; height: 60px; object-fit: cover; border-radius: 2px; display: block; }
+  #queue { display: flex; flex: 1; min-width: 0; height: 100%; align-items: center; }
+  /* two parts, each with its name: what Spotify has, and what is still yours to change */
+  .part { flex: 0 1 auto; min-width: 74px; } .part + .part { margin-left: 16px; padding-left: 16px; border-left: 2px solid var(--edge); } .part p { margin: 0 0 1px 4px; font-size: 13px; line-height: 17px; font-weight: 600; color: #6b6b6b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .part.sent p { color: var(--route); }
+  .part div { display: flex; gap: 10px; padding: 4px; overflow-x: auto; scrollbar-width: thin; }
+  .q { position: relative; flex: none; width: 54px; height: 54px; padding: 0; outline: 2px dashed #767676; outline-offset: 1px; }
+  .q img { width: 54px; height: 54px; object-fit: cover; border-radius: 2px; display: block; }
   .q::after { content: "×"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; color: #fff; background: #35251eb8; opacity: 0; border-radius: 2px; }
   .q:hover::after, .q:focus-visible::after { opacity: 1; }
   #empty { color: var(--soft); max-width: 46em; }
@@ -49,7 +52,7 @@
   #toast { position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 8px 9px 16px; border-radius: 3px; opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; max-width: calc(100vw - 40px); overflow: hidden; }
   #toast.on { opacity: 1; pointer-events: auto; } #toast button { text-decoration: underline; padding: 4px 8px; }
   #toast span { padding-right: 8px; }
-  @media (max-width: 800px) { #now { width: 190px; min-width: 0; flex: 0 1 190px; } #clear { display: none; } #queue { min-width: 60px; } }
+  @media (max-width: 800px) { #now { width: 190px; min-width: 0; flex: 0 1 190px; } #clear { display: none; } }
   #tools, #count, .up { display: none; }
   /* a phone */
   .phone #zoom, .phone #queue, .phone #tip { display: none !important; }
@@ -60,7 +63,7 @@
   .phone #card b { display: block; font-size: 18px; } .phone #card .text span { color: var(--soft); } .phone .do { display: flex; gap: 10px; margin-top: 12px; } .phone .do button { flex: 1; height: 48px; border: 1px solid var(--edge); border-radius: 2px; } .phone .do .main { background: var(--ink); color: #fff; }
   .phone #menu h2 { font-size: 14px; font-weight: 400; color: var(--soft); margin: 0 0 6px; }
   .phone #menu .panel { position: static; border: 0; padding: 0; width: auto; max-width: none; max-height: none; background: none; } .phone #menu #fame { display: flex; } .phone #fame button { flex: 1; height: 46px; padding: 0; border: 1px solid var(--edge); } .phone #menu #trips { margin: 16px 0 12px; } .phone #name { height: 46px; } .phone #list .x { min-width: 48px; height: 48px; } .phone #legend { font-size: 14px; }
-  .phone #clear { display: block; margin-left: auto; height: 44px; } .phone #clear[hidden] { display: none; } #rows div { display: flex; border-top: 1px solid var(--edge); } #rows .gone { opacity: .45; } #rows .sent i { color: #767676; } #rows .go { flex: 1; min-width: 0; position: relative; text-align: left; padding: 8px 4px 8px 38px; } #rows i { position: absolute; left: 2px; top: 9px; color: var(--route); font-style: normal; } #rows b, #rows span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; } #rows span { color: var(--soft); font-size: 14px; } #rows .x { width: 50px; font-size: 22px; color: var(--soft); }
+  .phone #clear { display: block; margin-left: auto; height: 44px; } .phone #clear[hidden] { display: none; } #rows div { display: flex; border-top: 1px solid var(--edge); } #rows .gone { opacity: .45; } #rows .sent i { color: var(--route); } #rows div[data-head] { flex-wrap: wrap; } #rows div[data-head]::before { content: attr(data-head); flex: 0 0 100%; font-size: 14px; font-weight: 600; color: #6b6b6b; padding: 10px 2px 2px; } #rows .sent[data-head]::before { color: var(--route); } #rows .go { flex: 1; min-width: 0; position: relative; text-align: left; padding: 8px 4px 8px 38px; } #rows i { position: absolute; left: 2px; top: 9px; color: #767676; font-style: normal; } #rows b, #rows span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; } #rows span { color: var(--soft); font-size: 14px; } #rows .x { width: 50px; font-size: 22px; color: var(--soft); }
   .phone #ferry { left: 10px; top: 10px; right: 10px; } .phone #ferry a { display: none; } .phone #train { max-width: none; } .phone #ferry #train button { padding: 9px 8px; } .phone #ferry > button { height: 44px; }
   .phone #toast { bottom: 150px; white-space: normal; width: max-content; max-width: calc(100vw - 100px); left: 10px; transform: none; z-index: 3; } .phone.sheet #toast { bottom: auto; top: 70px; } .phone #toast.on { display: flex; align-items: center; } .phone #toast { line-height: 1.25; } .phone #toast button { padding: 10px 8px; margin: -4px 0; }
   @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
@@ -162,7 +165,7 @@ const recent = RECENT.slice(0, 6).map((r, i) => { const g = by[r.g], a = i * 2.1
 // queue: the staging area, still ours to change. lined: committed, in Spotify's own queue
 let band = "between", queue = [], lined = [], now = recent[0] || { t: "Nothing yet", a: "Click a town or draw a route", g: by["alternative rock"], x: by["alternative rock"].x, y: by["alternative rock"].y + 40 }, played = new Set(), hover = null, rivers = [], undo = null, busy = false;
 let chart = CHARTS[0], cam = { x: (LEFT + W) / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
-const images = {}, onWay = s => queue.includes(s) || lined.includes(s), way = () => [...lined, ...queue];
+const STAGED = "#6b6b6b", images = {}, onWay = s => queue.includes(s) || lined.includes(s), way = () => [...lined, ...queue];
 const pic = src => { let i = images[src]; if (!i) { i = images[src] = new Image(); i.onload = () => needs = true; i.src = src; } return i.complete && i.naturalWidth ? i : null; };
 const fresh = g => { const l = [...g.songs[band], ...g.mine.filter(s => s.settler)].filter(s => !played.has(s) && !onWay(s) && !s.missing && s !== now); return l; };
 const any = l => l[Math.floor(Math.random() * l.length)];
@@ -267,11 +270,11 @@ const wx = x => (x - VW / 2) / scale() + cam.x, wy = y => (y - (VH - BAR) / 2) /
 const size = () => clamp(32 * Math.pow(Z(), .85) * Math.sqrt((PHONE ? PC : base()) / .72) * .86, 20, PHONE ? 64 : 96);
 // covers only for the songs of the route: on every town they cluttered the view
 const shownSongs = g => g.songs[band];
-function cover(o, r, ring) {
+function cover(o, r, ring, broken) {
   const x = sx(o.x), y = sy(o.y); if (x < -r || y < -r || x > VW + r || y > VH) return;
   c.save(); c.shadowColor = "#35251e66"; c.shadowBlur = 7; c.shadowOffsetY = 2; c.fillStyle = "#fff"; c.fillRect(x - r / 2 - 2, y - r / 2 - 2, r + 4, r + 4); c.restore();
   const src = what(o).img || o.img, i = src && pic(src); if (i) c.drawImage(i, x - r / 2, y - r / 2, r, r); else { c.fillStyle = o.g.css; c.fillRect(x - r / 2, y - r / 2, r, r); text((o.a || "?")[0].toUpperCase(), x, y + 1, `700 ${r * .5}px ${SANS}`, 0, null, "#fffaf0"); }
-  if (ring) { c.strokeStyle = ring; c.lineWidth = 3; c.strokeRect(x - r / 2 - 3, y - r / 2 - 3, r + 6, r + 6); }
+  if (ring) { c.strokeStyle = ring; c.lineWidth = 3; if (broken) c.setLineDash([7, 4]); c.strokeRect(x - r / 2 - 3, y - r / 2 - 3, r + 6, r + 6); c.setLineDash([]); }
 }
 function curve(a, b, bend) { const mx = (a[0] + b[0]) / 2 + (a[1] - b[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend; c.beginPath(); c.moveTo(...a); c.quadraticCurveTo(mx, my, ...b); return [mx, my]; }
 function text(s, x, y, font, spacing = 0, halo = "#ffffffa0", ink = "#35251e") { c.font = font; c.letterSpacing = spacing + "px"; c.textAlign = "center"; c.textBaseline = "middle"; if (halo) { c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = halo; c.strokeText(s, x + spacing / 2, y); } c.fillStyle = ink; c.fillText(s, x + spacing / 2, y); c.letterSpacing = "0px"; }
@@ -340,16 +343,16 @@ function draw(T) {
   if (hover && hover.g && hover.g.island) { c.strokeStyle = "#35251e"; c.lineWidth = 1.6; c.setLineDash([2, 6]); for (const g of chart.g) for (const s of g.songs.known) if (s !== hover && plain(s.a) === plain(hover.a)) { curve([sx(hover.x), sy(hover.y)], [sx(s.x), sy(s.y)], .14); c.stroke(); c.beginPath(); c.arc(sx(s.x), sy(s.y), 9, 0, 7); c.setLineDash([]); c.stroke(); c.setLineDash([2, 6]); } c.setLineDash([]); }
   if (shownTrip) { c.strokeStyle = "#23566b"; c.fillStyle = "#23566b"; c.lineWidth = 3; c.setLineDash([7, 6]); for (let i = 0; i < shownTrip.length; i++) { const s = shownTrip[i], n = shownTrip[i + 1]; if (s.g.chart !== chart) continue; if (n && n.g.chart === chart) { curve([sx(s.x), sy(s.y)], [sx(n.x), sy(n.y)], .08); c.stroke(); } c.beginPath(); c.arc(sx(s.x), sy(s.y), 6, 0, 7); c.fill(); } c.setLineDash([]); }
   // the route: now, what Spotify has (a whole line), the staging area (a broken one)
-  const pts = [now, ...way()]; c.lineWidth = 4; c.strokeStyle = "#b01e28";
+  const pts = [now, ...way()]; c.lineWidth = 4;
   const leg = (a, b, bend) => { const A = a.g.chart, B = b.g.chart, l = A === B ? A === chart ? [[a, b]] : [] : A === chart ? [[a, port(A, B)]] : B === chart ? [[port(B, A), b]] : []; for (const [p, q] of l) { curve([sx(p.x), sy(p.y)], [sx(q.x), sy(q.y)], bend); c.stroke(); } };
-  for (let i = 0; i < pts.length - 1; i++) { c.setLineDash(i < lined.length ? [] : [15, 8]); leg(pts[i], pts[i + 1], .08); } c.setLineDash([]);
+  for (let i = 0; i < pts.length - 1; i++) { c.strokeStyle = i < lined.length ? "#b01e28" : STAGED; c.setLineDash(i < lined.length ? [] : [15, 8]); leg(pts[i], pts[i + 1], .08); } c.setLineDash([]);
   // three ways on
   const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#b01e28b0"; c.lineDashOffset = -T / 60; leg(end, q.s, .16); c.setLineDash([]); c.lineDashOffset = 0; }
   if (!route) for (const q of rivers) { const x = sx(q.s.x), y = sy(q.s.y); c.fillStyle = q.s.mine ? GOLD : "#8a5a4b"; c.strokeStyle = "#b01e28"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, q.s === hover ? 9 : 7, 0, 7); c.fill(); c.stroke();
     const w = wide(q.label, `600 14px ${SANS}`) + 16, t = q.up ? y - 33 : y + 13; c.fillStyle = "#b01e28"; c.fillRect(x - w / 2, t, w, 20); text(q.label, x, t + 10, `600 14px ${SANS}`, 0, null, "#fff"); text(cut(q.s.a, 22), x, q.up ? y - 43 : y + 43, `700 14px ${SANS}`, 0, "#fffaf0c0"); }
-  const rq = r * onRoute(); way().forEach((s, i) => { const col = i < lined.length ? "#767676" : "#b01e28"; cover(s, rq, col); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = col; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
+  const rq = r * onRoute(); way().forEach((s, i) => { const col = i < lined.length ? "#b01e28" : STAGED; cover(s, rq, col, i >= lined.length); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = col; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
   if (PHONE && hover && hover.g && !hover.place) { c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.arc(sx(hover.x), sy(hover.y), onWay(hover) ? rq * .8 : 13, 0, 7); c.stroke(); }
-  else if (queue.includes(hover)) { const x = sx(hover.x), y = sy(hover.y); cover(hover, rq, "#b01e28"); c.fillStyle = "#35251eb8"; c.fillRect(x - rq / 2, y - rq / 2, rq, rq); text("×", x, y, `${rq / 2}px ${SANS}`, 0, null, "#fff"); } // as in the bar
+  else if (queue.includes(hover)) { const x = sx(hover.x), y = sy(hover.y); cover(hover, rq, STAGED, true); c.fillStyle = "#35251eb8"; c.fillRect(x - rq / 2, y - rq / 2, rq, rq); text("×", x, y, `${rq / 2}px ${SANS}`, 0, null, "#fff"); } // as in the bar
   // you are here
   const m = marker(), x = sx(m.x), y = sy(m.y), p = still ? .4 : T / 1600 % 1; c.strokeStyle = `rgba(176,30,40,${1 - p})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 12 + p * 34, 0, 7); c.stroke();
   c.fillStyle = "#fff"; c.beginPath(); c.arc(x, y, 13, 0, 7); c.fill(); c.fillStyle = "#b01e28"; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
@@ -384,7 +387,7 @@ async function box(path, body) { let bad = false;
   catch (e) { if (body) seen = -1; bad = true; if (++offline === 3) toast("The box doesn't answer"); }
   return !bad;
 }
-const push = () => LIVE && box("/api/route", { rev: seen, songs: queue.map(s => ({ id: s.id })) });
+const push = () => LIVE && (push.last = box("/api/route", { rev: seen, songs: queue.map(s => ({ id: s.id })) }));
 function spot(p) {
   if (p.radio) { const r = RADIO.find(q => q.id === p.radio), at = r || now; return { g: at.g, x: at.x, y: at.y, onAir: p.radio, station: p.station || (r ? r.name : "Radio"), t: p.title || (r ? r.name : "Radio"), a: p.artist || "", img: p.art || "", uri: p.uri }; }
   return song(p);
@@ -400,11 +403,11 @@ function take(st) {
   if ((p.title || p.radio) && p.uri !== heard.uri) { const o = spot(p); if (o.town) begun.add(o.town); if (now.town) { now.town.pick = null; played.add(now.town); } go(o); fresh2 = true; }
   heard = p;
   if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i);
-    const read = l => l.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img, night: r.night } : null; s.missing = r.state === "missing"; s.search = r.state === "new"; } return s; }).filter(Boolean), sent = st.queue || [];
+    const read = l => l.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img, night: r.night } : null; s.missing = r.state === "missing"; s.search = r.state === "new"; s.waits = !!r.waits; } return s; }).filter(Boolean), sent = st.queue || [];
     lined = read(sent); queue = read(st.route); if (queue.length < st.route.length || lined.length < sent.length) { seen = -1; loaded = false; } // a town this page doesn't know (yet): look again, and change nothing meanwhile
     const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length && take.route) toast(`Not on Spotify: ${lost.slice(0, 2).map(s => cut(s.a, 30)).join(", ")}${lost.length > 2 ? ` and ${lost.length - 2} more` : ""}`); take.route = true; // not again for what was there when the page opened
     fresh2 = true; }
-  if (going !== !!st.going || adding !== !!st.busy) { if (adding && !st.busy && !st.note && adding.n) toast(`${count(adding.n)} added to Spotify's queue`); going = !!st.going; adding = st.busy ? adding || {} : false; fresh2 = true; }
+  if (adding && adding.early) going = !!st.going; /* the commit isn't on its way yet */ else if (going !== !!st.going || !!adding !== !!st.busy) { const n = adding && !st.busy && !st.note && adding.l ? adding.l.filter(s => !queue.includes(s)).length : 0; if (n) toast(`${count(n)} added to Spotify's queue`); going = !!st.going; adding = st.busy ? adding || {} : false; fresh2 = true; }
   if (String(st.trips) !== take.trips) { take.trips = String(st.trips); listTrips(); }
   if (st.starred !== take.starred || fresh2) { take.starred = st.starred; $("star").hidden = !p.title; $("star").textContent = st.starred ? "★" : "☆"; $("star").setAttribute("aria-pressed", !!st.starred); $("star").title = st.starred ? "Take the star away" : "Star this song: its artist's town turns gold"; }
   const w = st.wait ? st.wait.songs + "/" + st.wait.until : ""; if (w && w !== take.wait) toast(`Spotify allows no more searches until ${new Date(st.wait.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ${st.wait.songs} song${st.wait.songs > 1 ? "s wait" : " waits"} for that, the others play`); take.wait = w;
@@ -453,36 +456,38 @@ function travel(e, l) { const more = l.filter(s => !onWay(s) && s !== now.town).
 if (LIVE) { $("trip").hidden = false; $("trip").onclick = () => { $("trips").hidden = !$("trips").hidden; $("trip").setAttribute("aria-expanded", !$("trips").hidden); };
   $("save").onsubmit = async e => { e.preventDefault(); const n = $("name").value.trim(); if (!way().length) return toast("Draw a route first"); if (!n) return $("name").focus(); if (trips.some(t => t.name.toLowerCase() === n.toLowerCase()) && $("save").dataset.sure !== n) { $("save").dataset.sure = n; return toast(`${n} exists. Save again to replace it`); } delete $("save").dataset.sure; await box("/api/trips", { name: n }); if (!offline) { $("name").value = ""; toast(`Saved: ${n}`); } };
   $("star").onclick = () => box("/api/star", { title: heard.title }); }
-if (LIVE) { box("/api/state"); setInterval(() => { if (!document.hidden) box("/api/state"); }, 1500); addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
+if (LIVE) { box("/api/state"); let beat = 0, asking = false; setInterval(async () => { if (!asking && !document.hidden && (++beat % 3 === 0 || adding || queue.some(s => s.search && !s.waits))) { asking = true; await box("/api/state"); asking = false; } }, 500); /* quicker while something is on its way */ addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
 
 /* ------------------------------------------------------------ playing -- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
 function bar() {
   $("now").innerHTML = (now.img ? `<img alt="" src="${esc(now.img)}">` : `<div class="noart" style="background:${now.g.css}"></div>`) + `<div class="txt"><b>${esc(now.t || now.name)}</b><span>${esc(now.a || "Radio, live")}</span><span>${now.onAir ? `${esc(now.station)}, live` : now.lost ? "Not on the map" : (now.night === true ? "Played at " : "") + esc(now.g.name)}</span></div>`;
   $("queue").innerHTML = way().length ? "" : `<div id="empty">Nothing after this. Click an artist, click a genre for a surprise, or drag across the map to draw a route.</div>`;
-  way().forEach((s, i) => { const b = document.createElement("button"), sent = i < lined.length; b.className = "q" + (s.missing ? " gone" : sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : sent ? `In Spotify's queue: ${st}, ${s.a}` : `Remove ${st || "a song"}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => sent ? theirs() : remove(s); $("queue").append(b); });
+  const at = {}; for (const e of $("queue").querySelectorAll(".part div")) at[e.parentNode.className] = e.scrollLeft; $("queue").querySelectorAll(".part").forEach(e => e.remove());
+  const part = (name, l, say) => { if (!l.length) return; const d = document.createElement("div"), p = document.createElement("p"), row = document.createElement("div"); d.className = name; p.textContent = say; d.append(p, row); $("queue").append(d); return row; }, rows = [part("part sent", lined, `In Spotify's queue: ${lined.length}`), part("part", queue, `Not added yet: ${queue.length}`)];
+  way().forEach((s, i) => { const b = document.createElement("button"), sent = i < lined.length; b.className = "q" + (s.missing ? " gone" : sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : sent ? `In Spotify's queue: ${st}, ${s.a}` : `Remove ${st || "a song"}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => sent ? theirs() : remove(s); rows[sent ? 0 : 1].append(b); }); for (const e of rows) if (e) e.scrollLeft = at[e.parentNode.className] || 0;
   $("clear").hidden = !queue.length; button(); if (PHONE) songList(); needs = true;
 }
 const count = n => `${n} song${n > 1 ? "s" : ""}`, theirs = () => toast("It is in Spotify's queue already: take it out in the Spotify app"), MANY = 20;
 // The one button: what it does is what it says. While Spotify plays, on any
 // device, songs go to its queue; else the box starts.
-const ready = () => queue.filter(s => !s.missing && !s.search);
+const ready = () => queue.filter(s => !s.missing && !s.waits); // those still looked up too: the box finishes that while it adds
 let sure = "", sureT = 0;
 function button() {
-  const b = $("commit"), n = ready().length, look = queue.some(s => s.search), on = going || !LIVE; b.hidden = !adding && !n && !look && (on || !lined.length); b.disabled = !!adding || !n && (on || !lined.length); if (sure && sure !== ready().map(s => s.id).join()) sure = "";
-  const full = adding ? "Adding …" : !n && (on || !lined.length) ? "Looking for songs …" : sure ? `Really all ${n}?` : on ? `Add ${n} to the queue` : !n ? "Play on the box" : lined.length ? `Add ${n} and play on the box` : `Play ${n} on the box`;
-  b.textContent = PHONE || VW < 800 ? adding || !n && look ? "…" : sure ? `All ${n}?` : on ? `Add ${n}` : n ? `Play ${n}` : "Play" : full; b.setAttribute("aria-label", full);
+  const b = $("commit"), n = ready().length, on = going || !LIVE; b.hidden = !adding && !n && (on || !lined.length); b.disabled = !!adding || !n && (on || !lined.length); if (sure && sure !== ready().map(s => s.id).join()) sure = "";
+  const full = adding ? "Adding …" : sure ? `Really all ${n}?` : on ? `Add ${n} to the queue` : !n ? "Play on the box" : lined.length ? `Add ${n} and play on the box` : `Play ${n} on the box`;
+  b.textContent = PHONE || VW < 800 ? adding ? "…" : sure ? `All ${n}?` : on ? `Add ${n}` : n ? `Play ${n}` : "Play" : full; b.setAttribute("aria-label", full);
 }
 async function commit() {
-  const l = ready(); if (LIVE && !loaded || adding) return;
+  const l = ready(); if (LIVE && !loaded || adding || !l.length && (going || !lined.length)) return;
   if (l.length > MANY && !sure) { sure = l.map(s => s.id).join(); clearTimeout(sureT); sureT = setTimeout(() => { sure = ""; button(); }, 6000); button(); return toast(`${l.length} songs: once in Spotify's queue, only its app can take them out`); }
   sure = ""; undo = null; $("toast").classList.remove("on");
   if (!LIVE) { lined.push(...l); queue = queue.filter(s => !l.includes(s)); chooseRivers(); return bar(); }
-  adding = { n: l.length }; button(); if (await box("/api/commit", { ids: l.map(s => s.id) }) === false) { adding = false; button(); toast("The box didn't answer"); }
+  adding = { l, early: true }; button(); await push.last; adding.early = false; if (await box("/api/commit", { ids: l.map(s => s.id) }) === false) { adding = false; button(); toast("The box didn't answer"); }
 }
 let toastT = 0;
 function toast(s, can) { $("toast").children[0].textContent = s; $("toast").children[1].hidden = !can; $("toast").classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.remove("on"), 5000); }
-function change(f, say) { if (LIVE && !loaded) return toast("One moment: the box hasn't answered yet"); const old = [now, [...queue], new Set(played)]; begun = new Set(); f(); undo = () => { if (LIVE) queue = old[1].filter(s => !begun.has(s) && !lined.includes(s)); // not what has played since
+function change(f, say) { if (LIVE && !loaded) return toast("One moment: the box hasn't answered yet"); const old = [now, [...queue], new Set(played)]; begun = new Set(); f(); if (LIVE) for (const s of queue) if (!old[1].includes(s)) { s.search = true; s.missing = s.waits = false; } /* until the box has found it */ undo = () => { if (LIVE) queue = old[1].filter(s => !begun.has(s) && !lined.includes(s)); // not what has played since
     else [now, queue, played] = old; glide = 1; chooseRivers(); bar(); push(); }; chooseRivers(); bar(); toast(say, true); return push(); }
 function remove(s) { const i = queue.indexOf(s); if (i >= 0) return change(() => queue.splice(i, 1), `Removed: ${what(s).t ? what(s).t + ", " : ""}${s.a}`); }
 function add(s, last) { if (lined.includes(s)) return toast("It is in Spotify's queue already"); if (queue.includes(s) || s === now) return toast("Already on your route"); return change(() => last ? queue.push(s) : queue.unshift(s), `${last ? "At the end of the route" : "First of the songs to add"}: ${LIVE && !s.pick ? s.a : `${what(s).t}, ${s.a}`}`); }
@@ -592,7 +597,7 @@ function card(h) {
 }
 function songList() { // the route, as a list
   $("count").textContent = way().length ? [queue.length && `${queue.length} to add`, lined.length && `${lined.length} in the queue`].filter(Boolean).join(", ") : "No route yet"; if ($("songs").hidden) return;
-  $("rows").replaceChildren(...way().map((s, i) => { const d = document.createElement("div"), a = document.createElement("button"), sent = i < lined.length, x = press("×", () => remove(s)), t = what(s).t; d.className = s.missing ? "gone" : sent ? "sent" : ""; a.className = "go"; const n = document.createElement("i"), b = document.createElement("b"), p = document.createElement("span"); n.textContent = i + 1; b.textContent = t || s.a; p.textContent = (t ? s.a + ", " : "") + (s.missing ? "not on Spotify" : sent ? "in Spotify's queue" : s.g.name); a.append(n, b, p); a.onclick = () => { sheet(); sail(s.g.chart, { x: s.x, y: s.y, z: 1.6 * PC / base() }); }; x.className = "x"; x.setAttribute("aria-label", `Take ${t || s.a} off the route`); d.append(a); if (!sent) d.append(x); return d; }));
+  $("rows").replaceChildren(...way().map((s, i) => { const d = document.createElement("div"), a = document.createElement("button"), sent = i < lined.length, x = press("×", () => remove(s)), t = what(s).t; d.className = s.missing ? "gone" : sent ? "sent" : ""; if (i === 0 && sent) d.dataset.head = "In Spotify's queue"; if (i === lined.length) d.dataset.head = "Not added yet"; a.className = "go"; const n = document.createElement("i"), b = document.createElement("b"), p = document.createElement("span"); n.textContent = i + 1; b.textContent = t || s.a; p.textContent = (t ? s.a + ", " : "") + (s.missing ? "not on Spotify" : s.g.name); a.append(n, b, p); a.onclick = () => { sheet(); sail(s.g.chart, { x: s.x, y: s.y, z: 1.6 * PC / base() }); }; x.className = "x"; x.setAttribute("aria-label", `Take ${t || s.a} off the route`); d.append(a); if (!sent) d.append(x); return d; }));
 }
 if (PHONE) {
   const title = t => { const h = document.createElement("h2"); h.textContent = t; return h; }; $("menu").append(title("How well known the discoveries are"), $("fame"), $("trips"), $("legend")); $("trips").prepend(title("Expeditions")); $("trips").hidden = false; $("songs").prepend($("clear"));

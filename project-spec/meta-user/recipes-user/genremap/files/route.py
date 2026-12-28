@@ -62,11 +62,14 @@ class Client:
         # Spotify allows an account a number of searches a day and then says
         # when to come back, hours later: until then don't ask
         self.quiet, self._api, self.link.api = 0.0, self.link.api, self.api
+        self.renew = threading.Lock()       # of the login: by one at a time
 
     def api(self, method, path, *a, **k):
         if path == "/search" and time.time() < self.quiet:
             raise Busy("no searches until %s" % time.strftime("%H:%M UTC", time.gmtime(self.quiet)))
         try:
+            with self.renew:
+                self.link.token()
             return self._api(method, path, *a, **k)
         except Exception as e:
             if path != "/search" or "HTTP 429" not in str(e):
@@ -200,7 +203,7 @@ class Expeditions:
 
 class Route:
     """The songs to come. `songs` is the staging area, each with a state: new,
-    found, missing, or going (being committed). `queue` holds those in
+    found or missing, and "go" while it is being committed. `queue` holds those in
     Spotify's own queue, no longer ours to change, in the order they play."""
 
     def __init__(self, client, pick, file=None):
@@ -209,6 +212,7 @@ class Route:
         self.playing, self.told, self.done = None, None, (None, None)
         self.busy, self.begun, self.fails, self.seen, self.look_at = False, [], 0, None, 0.0
         self.spawn = lambda f, *a: threading.Thread(target=f, args=a, daemon=True).start()
+        self.taken_on = set()   # songs a finder is busy with
         self.stuck = set()      # songs that wait until Spotify allows a search again
         self.training = None
         self.settlers, self.last = None, None   # last: the town that plays, how far, how long
@@ -222,7 +226,7 @@ class Route:
                 waiting = d["queue"] if "queue" in d else []
                 l = [{**{k: s[k] for k in ("id", "a", "t", "uri", "img", "state")}, "night": s.get("night") or False} for s in waiting + d["songs"] if s["id"] in pick.towns]
                 self.queue = [s for s in l if s["state"] in ("queued", "handed")]       # handed: written before there was a staging area
-                self.songs = [{**s, "state": "found"} if s["state"] == "going" else s for s in l if s["state"] not in ("queued", "handed")]
+                self.songs = [s for s in l if s["state"] not in ("queued", "handed")]
                 self.done = tuple(d["done"])
                 self.trail = [i for i in d.get("trail", []) if i in pick.towns]
             except (OSError, ValueError, KeyError, TypeError) as e:
@@ -244,7 +248,7 @@ class Route:
         """The staging area as the page wants it. rev: what the page had
         seen; a song committed or begun since isn't wanted again."""
         with self.lock:
-            going = [s for s in self.songs if s["state"] == "going"]
+            going = [s for s in self.songs if s.get("go")]
             new, no = list(going), {i for i, r in self.begun if rev is not None and r > rev} | {s["id"] for s in self.queue + going}
             for s in wish[:200]:
                 i = str(s.get("id"))
@@ -253,6 +257,10 @@ class Route:
                 no.add(i)
                 new.append(next((x for x in self.songs if x["id"] == i), None) or
                            {"id": i, "a": self.pick.towns[i]["a"], "t": "", "uri": "", "img": "", "state": "new", "night": False})
+                if new[-1]["state"] == "new" and i not in self.taken_on and not (self.training and self.training.due(i)):
+                    p = self.pick.draw(i, False)        # known already: no waiting
+                    if p and p.get("uri"):
+                        self.found(new[-1], p)
             if new and not self.songs and not self.queue:       # a new route, not more of the last
                 self.trail = []
             self.songs, self.note = new, ""
@@ -267,15 +275,15 @@ class Route:
     def commit(self, ids=None):
         """The staging area goes to the tail of Spotify's queue; while Spotify
         doesn't play, the box starts. ids: what the page showed. Songs still
-        looked for, or missing, stay."""
+        looked for go as soon as they are found; missing ones stay."""
         with self.lock:
             if self.busy:
                 return False
-            go = [s for s in self.songs if s["state"] == "found" and (ids is None or s["id"] in ids)]
+            go = [s for s in self.songs if s["state"] != "missing" and (ids is None or s["id"] in ids)]
             if not go and (not self.queue or self.plays(self.c.now())):
                 return False
             for s in go:
-                s["state"] = "going"
+                s["go"] = True
             self.busy, self.note = True, ""
             self.rev += 1
         self.spawn(self.deliver, go)
@@ -292,48 +300,56 @@ class Route:
     def moved(self, s, over):
         """A song is in Spotify's queue now."""
         with self.lock:
+            s.pop("go", None)
             s.update(state="queued", over=over)
             self.songs = [x for x in self.songs if x is not s]
             self.queue.append(s)
             self.rev += 1
             self.begun = self.begun[-200:] + [(s["id"], self.rev)]
 
+    def sought(self, s, seconds):
+        """Wait for the finders. Is it found?"""
+        self.until(lambda: s["state"] != "new" or s["id"] in self.stuck, seconds)
+        return s["state"] == "found"
+
     def deliver(self, go):
         """One at a time, so that a failure leaves the rest in staging."""
         sent, ok = [], False
         try:
-            st, before = self.c.now(), self.c.queued()
+            st, before, patience = self.c.now(), self.c.queued(), 25
             if before is None:
                 return
-            start, rest = not self.plays(st), go
+            start, over = not self.plays(st), st.get("uri")
             if start:
                 if not st.get("active"):    # it would start on another device
                     if self.c.ctl("activate") is None:
                         return
                     self.until(lambda: self.c.now().get("active"), 4)
                 self.air, self.air_at = None, time.monotonic() + 8      # Spotify takes over from a station
-                if go and not any(self.among(s, before) for s in self.queue):
-                    first, rest, start = go[0], go[1:], False
-                    if self.c.ctl("play", first["uri"]) is None and not self.until(lambda: self.c.now().get("uri") == first["uri"], 3):
+            fresh = start and bool(go) and not any(self.among(s, before) for s in self.queue)
+            for s in go:
+                if not self.sought(s, patience):
+                    patience = 0 if s["state"] == "new" and s["id"] not in self.stuck else patience     # waited enough: only what is there
+                    continue
+                if fresh:                   # the first one starts the music
+                    if self.c.ctl("play", s["uri"]) is None and not self.until(lambda: self.c.now().get("uri") == s["uri"], 3):
                         return
-                    self.moved(first, None)
-                    self.until(lambda: self.same(self.c.now(), first), 8)
-            over = self.c.now().get("uri")
-            for s in rest:
+                    self.moved(s, None)
+                    self.until(lambda: self.same(self.c.now(), s), 8)
+                    fresh, start, over = False, False, self.c.now().get("uri")
+                    continue
                 if self.c.ctl("add-to-queue", s["uri"]) is None and (self.among(s, before) or not self.until(lambda: self.among(s, self.c.queued() or []), 8)):
                     return              # no answer, and it isn't there
-                self.moved(s, over)
+                self.moved(s, over if sent or not start else self.c.now().get("uri"))
                 sent.append(s)
-            ok = not start or self.c.ctl("play") is not None
+            ok = not start or fresh or self.c.ctl("play") is not None
         finally:
             try:
                 self.taken(sent)
             except Exception as e:      # whatever happens, the next commit can go
                 log.warning("commit: %r", e)
             with self.lock:
-                left = [s for s in self.songs if s["state"] == "going"]
-                for s in left:
-                    s["state"] = "found"
+                left = [s for s in self.songs if s.pop("go", None)]
                 if not ok:
                     self.note = "Spotify didn't answer" + (": %d song%s still here" % (len(left), " is" if len(left) == 1 else "s are") if left else "")
                 self.busy, self.look_at = False, time.monotonic() + 10
@@ -393,10 +409,22 @@ class Route:
             return self.look_known()
         with self.lock:
             self.stuck = set()
-            s = next((x for x in self.songs if x["state"] == "new"), None)
+            s = next((x for x in self.songs if x["state"] == "new" and x["id"] not in self.taken_on), None)
             i = s["id"] if s else None
-        if not i:
-            return False
+            if not i:
+                return False
+            self.taken_on.add(i)
+        try:
+            return self.seek(s, i)
+        finally:
+            self.taken_on.discard(i)
+
+    def found(self, s, p):
+        with self.lock:
+            s.update({k: (p or {}).get(k, "") for k in ("t", "uri", "img")}, state="found" if p and p.get("uri") else "missing", night=(p or {}).get("night") or False)
+            self.rev += 1
+
+    def seek(self, s, i):
         p, town = None, self.pick.towns[i]
         try:
             if self.training:
@@ -429,11 +457,8 @@ class Route:
                 self.note = "The box's link to Spotify has ended: renew it on the status page" if ended else "Spotify's search doesn't answer"
             time.sleep(2.5 * 2 ** self.fails)
             return True
-        if s:
-            with self.lock:
-                s.update({k: (p or {}).get(k, "") for k in ("t", "uri", "img")}, state="found" if p and p.get("uri") else "missing", night=(p or {}).get("night") or False)
-                self.note = ""
-                self.rev += 1
+        self.found(s, p)
+        self.note = ""
         return True
 
     def look_known(self):
@@ -441,13 +466,13 @@ class Route:
         The others wait, and those behind them go first."""
         with self.lock:
             for s in self.songs:
-                if s["state"] == "new" and s["id"] not in self.stuck:
+                if s["state"] == "new" and s["id"] not in self.stuck | self.taken_on:
                     p = self.pick.known(s["id"])
                     if not p:
                         self.stuck.add(s["id"])
                         self.rev += 1
                         continue
-                    s.update({k: p.get(k, "") for k in ("t", "uri", "img")}, state="found", night=p.get("night") or False)
+                    self.found(s, p)
                     self.note = ""
                     self.rev += 1
                     return True
@@ -562,13 +587,14 @@ class Route:
             return {"wait": {"until": int(self.c.quiet), "songs": n} if n else None, "world": self.pick.age(), "trips": [e["at"] for e in self.trips.l], "starred": bool(self.box and p.get("title") and self.box.entry(p["title"], p.get("artist"))),
                     "rev": self.rev, "note": self.note,
                     "lately": self.pick.lately(),
-                    "route": [{k: s[k] for k in ("id", "state", "t", "img", "night")} for s in self.songs],
+                    "route": [{**{k: s[k] for k in ("id", "state", "t", "img", "night")}, "waits": s["state"] == "new" and s["id"] in self.stuck} for s in self.songs],
                     "queue": [{k: s[k] for k in ("id", "t", "img", "night")} for s in self.queue],
                     "busy": self.busy, "going": self.plays(self.playing or {}),
                     "playing": {k: p.get(k) for k in ("id", "title", "artist", "art", "uri", "status", "position", "duration", "active", "night", "radio", "station")}}
 
     def run(self):
-        threading.Thread(target=self.finder, daemon=True).start()
+        for _ in range(3):              # songs are looked for three at a time
+            threading.Thread(target=self.finder, daemon=True).start()
         while True:
             self.once()
             time.sleep(1)
@@ -584,7 +610,7 @@ class Route:
     def finder(self):
         while True:
             if not self.look():
-                self.wake.wait(5)
+                self.wake.wait(2)
                 self.wake.clear()
 
 
