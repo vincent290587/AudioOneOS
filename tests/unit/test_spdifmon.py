@@ -1,5 +1,6 @@
 """spdifmon: the verdicts must be right, or no other sound test means much."""
 import http.server
+import io
 import json
 import os
 import random
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import common
 sys.path.insert(0, os.path.join(common.TOP, "tests", "board"))
@@ -257,6 +259,31 @@ class DecodeTest(unittest.TestCase):
         cls = src[src.index("class Monitor"):src.index("\ndef depth")]
         self.assertNotIn("pack_into", cls)
         self.assertNotIn("unpack_from", cls)
+
+
+class BoardTempTest(unittest.TestCase):
+    def test_a_busy_sensor_does_not_stop_the_monitor(self):
+        """The I2C bus was stuck: reading answered EAGAIN, on which Python's
+        text files raise TypeError (box, 2026-12-28)."""
+        spdifmon = common.load("spdifmon")
+
+        class Busy(io.RawIOBase):
+            def readable(self):
+                return True
+
+            def readinto(self, b):
+                return None
+
+        def fake_open(path, *a):
+            if path.endswith("/name"):
+                return io.StringIO("lm75\n")
+            if path.endswith("temp1_input"):
+                return io.TextIOWrapper(io.BufferedReader(Busy()))
+            raise FileNotFoundError(path)
+
+        with mock.patch.object(spdifmon.glob, "glob", lambda p: ["/hwmon0"]), \
+                mock.patch.object(spdifmon, "open", fake_open, create=True):
+            self.assertEqual(spdifmon.board_temp(), (None, None))
 
 
 class CrystalTest(unittest.TestCase):
