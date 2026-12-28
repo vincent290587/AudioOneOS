@@ -168,6 +168,10 @@
     reg = <0x3b>;
     interrupt-parent = <&intc>;
     interrupts = <0 33 1>;        /* IRQ_F2P[4], rising edge */
+    /* The two endpoints point at each other. In an overlay the kernel
+     * doesn't see the circle: it keeps the chip waiting for hdmi_out, which
+     * itself waits for the chip. The chip is the one that goes first. */
+    post-init-providers = <&hdmi_out_0>;
     ports {
       #address-cells = <1>;
       #size-cells = <0>;
