@@ -1,0 +1,529 @@
+From: Vincent Golle
+Subject: [PATCH] drm/tiny: driver for AudioOne's HDMI output
+
+hdmi_out in the PL (audio_fpga, rtl/hdmi_out.vhd) reads an RGB565 frame from
+DDR and feeds the Z-turn's SiI9022A; sii902x drives that chip.
+
+---
+--- a/drivers/gpu/drm/tiny/audioone-hdmi.c	1970-01-01 01:00:00.000000000 +0100
++++ b/drivers/gpu/drm/tiny/audioone-hdmi.c	2026-12-28 15:27:29.637614373 +0100
+@@ -0,0 +1,489 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * DRM driver for hdmi_out, the picture output in AudioOne's programmable
++ * logic (audio_fpga: rtl/hdmi_out.vhd, registers in its header). It feeds
++ * the Z-turn's SiI9022A, which the sii902x bridge driver runs: hot-plug,
++ * EDID, HDMI or DVI.
++ *
++ * RGB565 only (the board wires 16 data lines). Modes at 148.5 and 74.25 MHz:
++ * 1080p50/60, 1080p24/25/30, 720p50/60.
++ *
++ * No fbdev emulation, on purpose: the output, its pixel clock included, is
++ * off until a program sets a mode and off again when that program ends, and
++ * /dev/fb0 stays the TFT.
++ */
++
++#include <linux/clk.h>
++#include <linux/interrupt.h>
++#include <linux/iopoll.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/sysfs.h>
++
++#include <drm/drm_atomic.h>
++#include <drm/drm_atomic_helper.h>
++#include <drm/drm_bridge.h>
++#include <drm/drm_drv.h>
++#include <drm/drm_fb_dma_helper.h>
++#include <drm/drm_file.h>
++#include <drm/drm_fourcc.h>
++#include <drm/drm_framebuffer.h>
++#include <drm/drm_gem_atomic_helper.h>
++#include <drm/drm_gem_dma_helper.h>
++#include <drm/drm_gem_framebuffer_helper.h>
++#include <drm/drm_managed.h>
++#include <drm/drm_print.h>
++#include <drm/drm_probe_helper.h>
++#include <drm/drm_simple_kms_helper.h>
++#include <drm/drm_vblank.h>
++
++#define HDO_ID			0x00
++#define  HDO_ID_VALUE		0x48444f31	/* "HDO1" */
++#define HDO_CTRL		0x04
++#define  HDO_CTRL_ENABLE	BIT(0)
++#define  HDO_CTRL_HALF		BIT(1)		/* 74.25 MHz */
++#define  HDO_CTRL_PATTERN	BIT(2)
++#define  HDO_CTRL_SWAP		BIT(3)
++#define  HDO_CTRL_HSYNC_HIGH	BIT(4)
++#define  HDO_CTRL_VSYNC_HIGH	BIT(5)
++#define HDO_STATUS		0x08
++#define  HDO_STATUS_BUSY	BIT(1)
++#define  HDO_STATUS_AXI_ERR	BIT(2)
++#define HDO_IRQ			0x0c
++#define HDO_IRQ_EN		0x10
++#define  HDO_IRQ_VBLANK		BIT(0)
++#define HDO_ADDR		0x14
++#define HDO_SCAN_ADDR		0x18
++#define HDO_PITCH		0x1c
++#define HDO_BURSTS		0x20
++#define HDO_H_SIZE		0x24
++#define HDO_H_SYNC		0x28
++#define HDO_V_SIZE		0x2c
++#define HDO_V_SYNC		0x30
++#define HDO_UNDERRUNS		0x34
++#define HDO_FRAMES		0x38
++
++#define HDO_BURST_BYTES		128
++#define HDO_CLOCK_KHZ		148500
++
++struct audioone_hdmi {
++	struct drm_device drm;
++	struct drm_simple_display_pipe pipe;
++	void __iomem *regs;
++	bool swap;
++	/* under drm.event_lock: a flip waiting for its address to be shown */
++	struct drm_pending_vblank_event *event;
++	u32 flip_addr;
++};
++
++static bool pattern;
++module_param(pattern, bool, 0644);
++MODULE_PARM_DESC(pattern, "show the built-in test picture (from the next mode set)");
++
++static inline struct audioone_hdmi *to_hdo(struct drm_device *drm)
++{
++	return container_of(drm, struct audioone_hdmi, drm);
++}
++
++static u32 hdo_rd(struct audioone_hdmi *hdo, u32 reg)
++{
++	return readl(hdo->regs + reg);
++}
++
++static void hdo_wr(struct audioone_hdmi *hdo, u32 reg, u32 val)
++{
++	writel(val, hdo->regs + reg);
++}
++
++static u32 hdo_pair(u32 low, u32 high)
++{
++	return low | high << 16;
++}
++
++/* Send the flip's event; the caller holds event_lock. */
++static void hdo_finish_flip(struct audioone_hdmi *hdo)
++{
++	struct drm_crtc *crtc = &hdo->pipe.crtc;
++
++	if (!hdo->event)
++		return;
++	drm_crtc_send_vblank_event(crtc, hdo->event);
++	hdo->event = NULL;
++	drm_crtc_vblank_put(crtc);
++}
++
++static irqreturn_t hdo_irq(int irq, void *data)
++{
++	struct audioone_hdmi *hdo = data;
++	unsigned long flags;
++
++	if (!(hdo_rd(hdo, HDO_IRQ) & HDO_IRQ_VBLANK))
++		return IRQ_NONE;
++	hdo_wr(hdo, HDO_IRQ, HDO_IRQ_VBLANK);
++
++	drm_crtc_handle_vblank(&hdo->pipe.crtc);
++
++	/*
++	 * The hardware takes ADDR over at the vblank. If this interrupt is
++	 * for a vblank just before ADDR was written, the old frame is on for
++	 * one more: keep the event.
++	 */
++	spin_lock_irqsave(&hdo->drm.event_lock, flags);
++	if (hdo->event && hdo_rd(hdo, HDO_SCAN_ADDR) == hdo->flip_addr)
++		hdo_finish_flip(hdo);
++	spin_unlock_irqrestore(&hdo->drm.event_lock, flags);
++
++	return IRQ_HANDLED;
++}
++
++static enum drm_mode_status
++hdo_mode_valid(struct drm_simple_display_pipe *pipe,
++	       const struct drm_display_mode *mode)
++{
++	if (mode->clock != HDO_CLOCK_KHZ && mode->clock != HDO_CLOCK_KHZ / 2)
++		return MODE_NOCLOCK;
++	if (mode->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN |
++			   DRM_MODE_FLAG_DBLCLK))
++		return MODE_BAD;
++	if (mode->hdisplay > 1920 || mode->hdisplay * 2 % HDO_BURST_BYTES)
++		return MODE_BAD_HVALUE;
++	/* the reader needs the blanking to change frames */
++	if (mode->htotal > 4095 || mode->vtotal > 4095 ||
++	    mode->vtotal - mode->vdisplay < 4)
++		return MODE_BAD_VVALUE;
++	return MODE_OK;
++}
++
++static int hdo_check(struct drm_simple_display_pipe *pipe,
++		     struct drm_plane_state *plane_state,
++		     struct drm_crtc_state *crtc_state)
++{
++	struct drm_framebuffer *fb = plane_state->fb;
++
++	if (!fb)
++		return 0;
++	if (fb->pitches[0] % HDO_BURST_BYTES || fb->pitches[0] > 0xffff ||
++	    drm_fb_dma_get_gem_addr(fb, plane_state, 0) % HDO_BURST_BYTES) {
++		drm_dbg_atomic(pipe->crtc.dev, "frame not aligned to %d bytes\n",
++			       HDO_BURST_BYTES);
++		return -EINVAL;
++	}
++	return 0;
++}
++
++static int hdo_wait_idle(struct audioone_hdmi *hdo)
++{
++	u32 val;
++	int ret;
++
++	ret = readl_poll_timeout(hdo->regs + HDO_STATUS, val,
++				 !(val & HDO_STATUS_BUSY), 10, 20000);
++	if (ret)
++		drm_err(&hdo->drm, "the output doesn't stop (status %#x)\n", val);
++	return ret;
++}
++
++static void hdo_enable(struct drm_simple_display_pipe *pipe,
++		       struct drm_crtc_state *crtc_state,
++		       struct drm_plane_state *plane_state)
++{
++	struct audioone_hdmi *hdo = to_hdo(pipe->crtc.dev);
++	const struct drm_display_mode *m = &crtc_state->adjusted_mode;
++	struct drm_framebuffer *fb = plane_state->fb;
++	u32 ctrl = HDO_CTRL_ENABLE;
++
++	if (hdo_wait_idle(hdo))
++		return;
++
++	hdo_wr(hdo, HDO_ADDR, drm_fb_dma_get_gem_addr(fb, plane_state, 0));
++	hdo_wr(hdo, HDO_PITCH, fb->pitches[0]);
++	hdo_wr(hdo, HDO_BURSTS, m->hdisplay * 2 / HDO_BURST_BYTES);
++	hdo_wr(hdo, HDO_H_SIZE, hdo_pair(m->hdisplay, m->htotal));
++	hdo_wr(hdo, HDO_H_SYNC, hdo_pair(m->hsync_start, m->hsync_end));
++	hdo_wr(hdo, HDO_V_SIZE, hdo_pair(m->vdisplay, m->vtotal));
++	hdo_wr(hdo, HDO_V_SYNC, hdo_pair(m->vsync_start, m->vsync_end));
++
++	if (m->clock == HDO_CLOCK_KHZ / 2)
++		ctrl |= HDO_CTRL_HALF;
++	if (m->flags & DRM_MODE_FLAG_PHSYNC)
++		ctrl |= HDO_CTRL_HSYNC_HIGH;
++	if (m->flags & DRM_MODE_FLAG_PVSYNC)
++		ctrl |= HDO_CTRL_VSYNC_HIGH;
++	if (hdo->swap)
++		ctrl |= HDO_CTRL_SWAP;
++	if (READ_ONCE(pattern))
++		ctrl |= HDO_CTRL_PATTERN;
++
++	hdo_wr(hdo, HDO_IRQ, HDO_IRQ_VBLANK);
++	hdo_wr(hdo, HDO_CTRL, ctrl);
++	drm_crtc_vblank_on(&pipe->crtc);
++}
++
++static void hdo_disable(struct drm_simple_display_pipe *pipe)
++{
++	struct drm_crtc *crtc = &pipe->crtc;
++	struct audioone_hdmi *hdo = to_hdo(crtc->dev);
++	u32 underruns = hdo_rd(hdo, HDO_UNDERRUNS);
++
++	if (underruns || hdo_rd(hdo, HDO_STATUS) & HDO_STATUS_AXI_ERR)
++		drm_warn(&hdo->drm, "%u of %u frames cut short, status %#x\n",
++			 underruns, hdo_rd(hdo, HDO_FRAMES),
++			 hdo_rd(hdo, HDO_STATUS));
++
++	hdo_wr(hdo, HDO_CTRL, 0);
++	hdo_wait_idle(hdo);		/* no more reads from the frame */
++
++	spin_lock_irq(&hdo->drm.event_lock);
++	hdo_finish_flip(hdo);
++	spin_unlock_irq(&hdo->drm.event_lock);
++
++	drm_crtc_vblank_off(crtc);
++
++	spin_lock_irq(&hdo->drm.event_lock);
++	if (crtc->state->event && !crtc->state->active) {
++		drm_crtc_send_vblank_event(crtc, crtc->state->event);
++		crtc->state->event = NULL;
++	}
++	spin_unlock_irq(&hdo->drm.event_lock);
++}
++
++/* Called for an active output only, after hdo_enable (hdo_commit_tail). */
++static void hdo_update(struct drm_simple_display_pipe *pipe,
++		       struct drm_plane_state *old_state)
++{
++	struct drm_crtc *crtc = &pipe->crtc;
++	struct audioone_hdmi *hdo = to_hdo(crtc->dev);
++	struct drm_plane_state *state = pipe->plane.state;
++	struct drm_pending_vblank_event *event;
++	u32 addr;
++
++	if (!state->fb)
++		return;
++	addr = drm_fb_dma_get_gem_addr(state->fb, state, 0);
++
++	spin_lock_irq(&hdo->drm.event_lock);
++	hdo_wr(hdo, HDO_ADDR, addr);
++	event = crtc->state->event;
++	crtc->state->event = NULL;
++	if (event) {
++		if (drm_crtc_vblank_get(crtc) == 0) {
++			hdo_finish_flip(hdo);	/* none left, normally */
++			hdo->flip_addr = addr;
++			hdo->event = event;
++		} else {
++			drm_crtc_send_vblank_event(crtc, event);
++		}
++	}
++	spin_unlock_irq(&hdo->drm.event_lock);
++}
++
++static int hdo_enable_vblank(struct drm_simple_display_pipe *pipe)
++{
++	struct audioone_hdmi *hdo = to_hdo(pipe->crtc.dev);
++
++	hdo_wr(hdo, HDO_IRQ, HDO_IRQ_VBLANK);
++	hdo_wr(hdo, HDO_IRQ_EN, HDO_IRQ_VBLANK);
++	return 0;
++}
++
++static void hdo_disable_vblank(struct drm_simple_display_pipe *pipe)
++{
++	hdo_wr(to_hdo(pipe->crtc.dev), HDO_IRQ_EN, 0);
++}
++
++static const struct drm_simple_display_pipe_funcs hdo_pipe_funcs = {
++	.mode_valid = hdo_mode_valid,
++	.check = hdo_check,
++	.enable = hdo_enable,
++	.disable = hdo_disable,
++	.update = hdo_update,
++	.enable_vblank = hdo_enable_vblank,
++	.disable_vblank = hdo_disable_vblank,
++};
++
++/*
++ * Planes after the mode, so that hdo_update finds the output running; and
++ * the old frame is released when the hardware shows the new one, not at the
++ * next vblank, which may be too early (hdo_irq).
++ */
++static void hdo_commit_tail(struct drm_atomic_state *state)
++{
++	struct drm_device *drm = state->dev;
++
++	drm_atomic_helper_commit_modeset_disables(drm, state);
++	drm_atomic_helper_commit_modeset_enables(drm, state);
++	drm_atomic_helper_commit_planes(drm, state, DRM_PLANE_COMMIT_ACTIVE_ONLY);
++	drm_atomic_helper_commit_hw_done(state);
++	drm_atomic_helper_wait_for_flip_done(drm, state);
++	drm_atomic_helper_cleanup_planes(drm, state);
++}
++
++static const struct drm_mode_config_helper_funcs hdo_mode_config_helpers = {
++	.atomic_commit_tail = hdo_commit_tail,
++};
++
++static const struct drm_mode_config_funcs hdo_mode_config_funcs = {
++	.fb_create = drm_gem_fb_create,
++	.atomic_check = drm_atomic_helper_check,
++	.atomic_commit = drm_atomic_helper_commit,
++};
++
++static int hdo_dumb_create(struct drm_file *file, struct drm_device *drm,
++			   struct drm_mode_create_dumb *args)
++{
++	args->pitch = ALIGN(DIV_ROUND_UP(args->width * args->bpp, 8),
++			    HDO_BURST_BYTES);
++	return drm_gem_dma_dumb_create_internal(file, drm, args);
++}
++
++/* In the platform device's sysfs folder; 0 frames: off. */
++static ssize_t frames_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	return sysfs_emit(buf, "%u\n", hdo_rd(to_hdo(dev_get_drvdata(dev)),
++					      HDO_FRAMES));
++}
++static DEVICE_ATTR_RO(frames);
++
++/* Frames cut short since the mode was set, because DDR was too slow. */
++static ssize_t underruns_show(struct device *dev, struct device_attribute *attr,
++			      char *buf)
++{
++	return sysfs_emit(buf, "%u\n", hdo_rd(to_hdo(dev_get_drvdata(dev)),
++					      HDO_UNDERRUNS));
++}
++static DEVICE_ATTR_RO(underruns);
++
++static struct attribute *hdo_attrs[] = {
++	&dev_attr_frames.attr,
++	&dev_attr_underruns.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(hdo);
++
++DEFINE_DRM_GEM_DMA_FOPS(hdo_fops);
++
++static const struct drm_driver hdo_driver = {
++	.driver_features = DRIVER_MODESET | DRIVER_GEM | DRIVER_ATOMIC,
++	.name = "audioone-hdmi",
++	.desc = "AudioOne HDMI output",
++	.date = "20261228",
++	.major = 1,
++	.minor = 0,
++	.fops = &hdo_fops,
++	DRM_GEM_DMA_DRIVER_OPS_WITH_DUMB_CREATE(hdo_dumb_create),
++};
++
++static const u32 hdo_formats[] = { DRM_FORMAT_RGB565 };
++
++static int hdo_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct audioone_hdmi *hdo;
++	struct drm_bridge *bridge;
++	struct drm_device *drm;
++	struct clk *clk;
++	int irq, ret;
++
++	hdo = devm_drm_dev_alloc(dev, &hdo_driver, struct audioone_hdmi, drm);
++	if (IS_ERR(hdo))
++		return PTR_ERR(hdo);
++	drm = &hdo->drm;
++	platform_set_drvdata(pdev, drm);
++
++	clk = devm_clk_get_enabled(dev, "s_axi_aclk");
++	if (IS_ERR(clk))
++		return dev_err_probe(dev, PTR_ERR(clk), "no AXI clock\n");
++
++	hdo->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(hdo->regs))
++		return PTR_ERR(hdo->regs);
++	if (hdo_rd(hdo, HDO_ID) != HDO_ID_VALUE)
++		return dev_err_probe(dev, -ENODEV, "unknown ID %#x\n",
++				     hdo_rd(hdo, HDO_ID));
++	hdo->swap = of_property_read_bool(dev->of_node, "audioone,swap-red-blue");
++
++	bridge = devm_drm_of_get_bridge(dev, dev->of_node, 0, 0);
++	if (IS_ERR(bridge))
++		return dev_err_probe(dev, PTR_ERR(bridge), "no HDMI transmitter\n");
++
++	hdo_wr(hdo, HDO_IRQ_EN, 0);
++	hdo_wr(hdo, HDO_CTRL, 0);
++	ret = hdo_wait_idle(hdo);
++	if (ret)
++		return ret;
++
++	ret = drmm_mode_config_init(drm);
++	if (ret)
++		return ret;
++	drm->mode_config.min_width = 640;
++	drm->mode_config.min_height = 480;
++	drm->mode_config.max_width = 1920;
++	drm->mode_config.max_height = 1200;
++	drm->mode_config.preferred_depth = 16;
++	drm->mode_config.funcs = &hdo_mode_config_funcs;
++	drm->mode_config.helper_private = &hdo_mode_config_helpers;
++
++	ret = drm_simple_display_pipe_init(drm, &hdo->pipe, &hdo_pipe_funcs,
++					   hdo_formats, ARRAY_SIZE(hdo_formats),
++					   NULL, NULL);
++	if (ret)
++		return ret;
++	ret = drm_simple_display_pipe_attach_bridge(&hdo->pipe, bridge);
++	if (ret)
++		return dev_err_probe(dev, ret, "can't attach the HDMI transmitter\n");
++
++	ret = drm_vblank_init(drm, 1);
++	if (ret)
++		return ret;
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++	ret = devm_request_irq(dev, irq, hdo_irq, 0, dev_name(dev), hdo);
++	if (ret)
++		return ret;
++
++	drm_mode_config_reset(drm);
++	drm_kms_helper_poll_init(drm);
++
++	ret = drm_dev_register(drm, 0);
++	if (ret)
++		drm_kms_helper_poll_fini(drm);
++	return ret;
++}
++
++static void hdo_remove(struct platform_device *pdev)
++{
++	struct drm_device *drm = platform_get_drvdata(pdev);
++
++	drm_dev_unplug(drm);
++	drm_kms_helper_poll_fini(drm);
++	drm_atomic_helper_shutdown(drm);
++}
++
++static void hdo_shutdown(struct platform_device *pdev)
++{
++	drm_atomic_helper_shutdown(platform_get_drvdata(pdev));
++}
++
++static const struct of_device_id hdo_of_match[] = {
++	{ .compatible = "audioone,hdmi-out" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, hdo_of_match);
++
++static struct platform_driver hdo_platform_driver = {
++	.probe = hdo_probe,
++	.remove = hdo_remove,
++	.shutdown = hdo_shutdown,
++	.driver = {
++		.name = "audioone-hdmi",
++		.of_match_table = hdo_of_match,
++		.dev_groups = hdo_groups,
++	},
++};
++module_platform_driver(hdo_platform_driver);
++
++MODULE_DESCRIPTION("AudioOne HDMI output");
++MODULE_LICENSE("GPL");
+--- a/drivers/gpu/drm/tiny/Kconfig	2026-12-28 15:27:29.635060462 +0100
++++ b/drivers/gpu/drm/tiny/Kconfig	2026-12-28 15:27:29.636115183 +0100
+@@ -10,6 +10,17 @@
+ 
+ 	  If M is selected the module will be called arcpgu.
+ 
++config DRM_AUDIOONE_HDMI
++	tristate "AudioOne HDMI output (hdmi_out in the PL)"
++	depends on DRM && OF && COMMON_CLK
++	select DRM_BRIDGE
++	select DRM_GEM_DMA_HELPER
++	select DRM_KMS_HELPER
++	help
++	  DRM driver for hdmi_out, the picture output in AudioOne's
++	  programmable logic. It needs the driver of the board's HDMI
++	  transmitter too (DRM_SII902X).
++
+ config DRM_BOCHS
+ 	tristate "DRM Support for bochs dispi vga interface (qemu stdvga)"
+ 	depends on DRM && PCI && MMU
+--- a/drivers/gpu/drm/tiny/Makefile	2026-12-28 15:27:29.636416040 +0100
++++ b/drivers/gpu/drm/tiny/Makefile	2026-12-28 15:27:29.636479244 +0100
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ 
+ obj-$(CONFIG_DRM_ARCPGU)		+= arcpgu.o
++obj-$(CONFIG_DRM_AUDIOONE_HDMI)	+= audioone-hdmi.o
+ obj-$(CONFIG_DRM_BOCHS)			+= bochs.o
+ obj-$(CONFIG_DRM_CIRRUS_QEMU)		+= cirrus.o
+ obj-$(CONFIG_DRM_GM12U320)		+= gm12u320.o
