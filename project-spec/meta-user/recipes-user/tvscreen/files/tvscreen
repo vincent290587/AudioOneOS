@@ -1,0 +1,741 @@
+#!/usr/bin/env python3
+"""The now-playing page on the HDMI output: a large cover, the song, and a row
+of favourites chosen with the TV's remote (HDMI CEC).
+
+  arrows, OK        bring up the favourites, move, play the chosen one
+  Back              put them away
+  play, pause, next, previous   control the music, where the source allows it
+
+The box never wakes the TV. The picture is on while the TV is on and shows
+this input (if the TV says neither: while it is connected), and off after a
+while with nothing playing. None of this touches the music.
+
+What plays comes from audiolib's /api/status through nowplaying's own logic,
+so both screens agree; the display and the remote are driven by hdmi-test's
+classes.
+
+  tvscreen                                run on the TV
+  tvscreen --png out.png [--favourites N] [--api URL] [--status FILE]
+           [--size 1280x720]              draw one picture, favourite N chosen
+"""
+import argparse
+import configparser
+import importlib.machinery
+import importlib.util
+import json
+import logging
+import logging.handlers
+import os
+import signal
+import sys
+import threading
+import time
+import warnings
+
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
+
+CONF, LOCAL_CONF = "/etc/tvscreen.conf", "/data/etc/tvscreen.conf"
+log = logging.getLogger("tvscreen")
+
+
+def load(name, package):
+    """nowplaying and hdmi-test, programs beside this one (in the repo: in
+    their recipes)."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    for p in (os.path.join(here, name),
+              os.path.join(here, "..", "..", package, "files", name)):
+        if os.path.exists(p):
+            break
+    sys.dont_write_bytecode = True
+    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), p)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(m)
+    return m
+
+
+NP = load("nowplaying", "nowplaying")
+HDMI = load("hdmi-test", "tvscreen")
+
+TEXT, DIM, FAINT, ACCENT = (240, 240, 242), (176, 180, 190), (110, 114, 126), NP.ACCENT
+
+
+# ---------------------------------------------------------- what to show ---
+
+def now_view(model):
+    """nowplaying's view of the state. AirPlay's song, which nowplaying reads
+    from shairport-sync itself, comes from audiolib."""
+    with model.lock:
+        a, at = model.status.get("airplay"), model.fetched
+    air = None
+    if a:
+        air = {"title": a.get("title"), "artist": a.get("artist"), "album": a.get("album"),
+               "playing": a.get("playing"), "remote": a.get("remote"),
+               "picture": model.api + a["art"] if a.get("art") else None,
+               "version": a.get("art"), "progress": None}
+        if a.get("duration"):
+            air["progress"] = (a.get("position") or 0, a["duration"], at)
+    v = NP.view(model, air)
+    if v["mode"] == "airplay" and air and air["picture"]:
+        v["art"] = air["picture"]
+    if v["mode"] == "idle" and v.get("attention"):
+        v["note"] = "AudioOne needs attention: see the status page"
+    return v
+
+
+def larger(url):
+    """The same cover in the size for a TV: Spotify's 640 px instead of 300,
+    Radio Paradise's large one."""
+    if "spotifycdn.com/image/" in url or "scdn.co/image/" in url:
+        return url.replace("/ab67616d00001e02", "/ab67616d0000b273")
+    return url.replace("img.radioparadise.com/covers/m/", "img.radioparadise.com/covers/l/")
+
+
+class Favourites:
+    """The tiles: [{"name", "sub", "art", "play": body for /api/play}]."""
+
+    def __init__(self, wanted, api):
+        self.wanted, self.api = wanted, api
+        self.items = []
+
+    def load(self):
+        try:
+            lists = NP.http_json(self.api + "/api/playlists")
+            radios = NP.http_json(self.api + "/api/radios")
+        except (OSError, ValueError) as e:
+            log.debug("favourites: %s", e)
+            return
+        self.items = self.match(lists, radios)
+
+    def match(self, lists, radios):
+        out = []
+        for w in self.wanted:
+            kind, _, what = w.partition(":")
+            if kind == "radio":
+                r = next((r for r in radios if r["id"] == what), None)
+                if r:
+                    n = r.get("now") or {}
+                    out.append({"id": w, "name": r["name"], "art": n.get("art"),
+                                "sub": " · ".join(x for x in (n.get("artist"), n.get("title")) if x),
+                                "play": {"radio": what}})
+            elif kind == "spotify":
+                p = next((p for p in lists
+                          if p["name"].lower().startswith(what.lower())), None)
+                if p:
+                    out.append({"id": w, "name": p["name"][:1].upper() + p["name"][1:],
+                                "art": p.get("art"), "sub": "Spotify",
+                                "play": {"spotify": p["id"]}})
+        return out[:6]
+
+
+# --------------------------------------------------------------- drawing ---
+
+def dither(w, h):
+    """Ordered noise below one step of RGB565 (8, 4, 8), to be added before
+    the low bits are cut off: dark gradients have no visible bands."""
+    b = [[0]]
+    for _ in range(3):
+        n = len(b)
+        b = [[4 * b[y % n][x % n] + (0, 2, 3, 1)[(y >= n) * 2 + (x >= n)]
+              for x in range(2 * n)] for y in range(2 * n)]
+    tile = Image.new("RGB", (8, 8))
+    tile.putdata([(v // 8, v // 16, v // 8) for row in b for v in row])
+    # double it until it covers everything
+    out = tile
+    while out.width < w or out.height < h:
+        big = Image.new("RGB", (out.width * 2, out.height * 2))
+        for x in (0, out.width):
+            for y in (0, out.height):
+                big.paste(out, (x, y))
+        out = big
+    return out.crop((0, 0, w, h))
+
+
+class Page:
+    """Draws the picture. Everything is laid out for 1920x1080 and scaled."""
+
+    def __init__(self, w, h):
+        self.w, self.h, self.k = w, h, h / 1080
+        f = lambda style, size: NP.font(style, round(size * self.k))
+        self.f = {"title": f("b", 78), "title2": f("b", 58), "artist": f("r", 50),
+                  "album": f("i", 38), "small": f("r", 32), "chip": f("b", 28),
+                  "tile": f("b", 28), "sub": f("r", 22), "clock": f("b", 230),
+                  "date": f("r", 52)}
+        self.noise = dither(w, h)
+        self.back = (None, None)        # the cover it was made from, picture
+        self.pics = {}                  # (cover or kind, size): ready to paste
+        self.bar = None                 # where the progress bar is
+        self.clean = None               # the picture without the bar
+        self.row = None                 # what is behind each favourite
+
+    def px(self, v):
+        return round(v * self.k)
+
+    def background(self, art):
+        """The cover, very blurred and dark; plain without one."""
+        key = id(art) if art else None
+        if self.back[0] == key and self.back[1]:
+            return self.back[1].copy()
+        if art:
+            s = art.resize((32, 32), Image.BILINEAR).filter(ImageFilter.GaussianBlur(5))
+            s = ImageEnhance.Brightness(ImageEnhance.Color(s).enhance(1.25)).enhance(0.30)
+            s = s.crop((0, 7, 32, 25)).resize((self.w // 8, self.h // 8), Image.BICUBIC)
+            img = s.resize((self.w, self.h), Image.BILINEAR)
+        else:
+            img = Image.new("RGB", (self.w, self.h), (13, 15, 20))
+        # the dither goes here and into the cover, once each: over the whole
+        # picture it takes the box 0.6 s every time
+        img = ImageChops.add(img, self.noise)
+        self.back = (key, img)
+        return img.copy()
+
+    def text(self, d, xy, text, font, fill, width, lines=1, gap=1.18):
+        """Wrapped text; returns the y below it."""
+        x, y = xy
+        for line in NP.wrap(d, text, font, width, lines):
+            d.text((x, y), line, font=font, fill=fill)
+            y += round(font.size * gap)
+        return y
+
+    def picture(self, img, art, box, kind):
+        x, y, s = box
+        key = (id(art) if art else kind, s)
+        if key not in self.pics:
+            if art:
+                pic = art if art.width == s else art.resize((s, s), Image.LANCZOS)
+            else:                       # drawn at 144 px without smoothing
+                g = self.glyphs.glyph(kind, 144).filter(ImageFilter.GaussianBlur(1))
+                pic = g.resize((s, s), Image.BICUBIC)
+            pic = ImageChops.add(pic, self.noise.crop((0, 0, s, s)))
+            mask = Image.new("L", (s, s), 0)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), self.px(14), fill=255)
+            while len(self.pics) >= 24:
+                self.pics.pop(next(iter(self.pics)))
+            self.pics[key] = (pic, mask, art)       # art: so that its id stays its own
+        pic, mask, _ = self.pics[key]
+        img.paste(pic, (x, y), mask)
+
+    @property
+    def glyphs(self):
+        if not hasattr(self, "_glyphs"):
+            self._glyphs = NP.Renderer()
+        return self._glyphs
+
+    def draw(self, v, art, tiles=None, chosen=0, arts=(), shift=(0, 0), note=None):
+        """v: now_view's; art: the cover, or None; tiles: the favourites, None
+        while they are away."""
+        px, f = self.px, self.f
+        self.bar = None
+        ox, oy = px(shift[0]), px(shift[1])
+        if v["mode"] == "idle":
+            img = self.idle(v, tiles is not None, ox, oy)
+        else:
+            img = self.background(art)
+            d = ImageDraw.Draw(img)
+            s = px(500 if tiles is not None else 800)
+            x, y = px(120) + ox, px(90 if tiles is not None else 140) + oy
+            self.picture(img, art, (x, y, s), v.get("glyph") or v["mode"])
+            tx = x + s + px(90)
+            tw = self.w - tx - px(110) + ox
+            short = tiles is not None
+            ty = y + px(0 if short else 70)
+            chip = v.get("chip", "") + ("" if v.get("playing") else "  ·  PAUSED")
+            d.text((tx, ty), chip, font=f["chip"], fill=ACCENT)
+            ty += px(62)
+            ty = self.text(d, (tx, ty), v.get("title"), f["title2" if short else "title"],
+                           TEXT, tw, 2 if short else 3, 1.15) + px(14)
+            ty = self.text(d, (tx, ty), v.get("artist"), f["artist"], TEXT, tw,
+                           1 if short else 2) + px(16)
+            ty = self.text(d, (tx, ty), v.get("album"), f["album"], DIM, tw,
+                           1 if short else 2) + px(30)
+            if v.get("duration"):
+                self.bar = (tx, max(ty, y + s - px(150)), tw)
+            self.foot(d, v, tx, y + s - px(44), tw)
+        if tiles is not None:
+            self.tiles(img, tiles, chosen, arts, ox, oy)
+        if note:
+            d = ImageDraw.Draw(img)
+            w = d.textlength(note, font=f["small"])
+            d.text(((self.w - w) / 2, px(1022) + oy), note, font=f["small"], fill=ACCENT)
+        self.clean = img
+        if self.bar:
+            img = img.copy()
+            x, y, part = self.progress(v)
+            img.paste(part, (x, y))
+        return img
+
+    def foot(self, d, v, x, y, width):
+        f, q = self.f["small"], v.get("quality") or ""
+        if v.get("starred"):
+            r = self.px(15)
+            d.polygon(NP.Renderer.star_points(x + r, y + self.px(18), r), fill=ACCENT)
+            x += self.px(48)
+        d.text((x, y), q, font=f, fill=DIM)
+        if v.get("badge"):
+            text, col, _ = v["badge"]
+            x += d.textlength(q, font=f) + self.px(40)
+            r = self.px(7)
+            d.ellipse((x, y + self.px(18) - r, x + 2 * r, y + self.px(18) + r), fill=col)
+            d.text((x + self.px(28), y), text, font=f, fill=col)
+
+    def progress(self, v):
+        """(x, y, picture) of the bar: all that is drawn every second."""
+        x0, y, w = self.bar
+        px, f = self.px, self.f["small"]
+        x, top, h = px(10), px(12), px(8)
+        part = self.clean.crop((x0 - x, y - top, x0 + w + x, y + px(64)))
+        d = ImageDraw.Draw(part)
+        el, du = v.get("elapsed") or 0, v["duration"]
+        d.rounded_rectangle((x, top, x + w, top + h), h // 2, fill=FAINT)
+        end = x + w * min(1, el / du)
+        if end > x + h:
+            d.rounded_rectangle((x, top, end, top + h), h // 2, fill=ACCENT)
+        d.text((x, top + px(18)), NP.fmt_time(el), font=f, fill=DIM)
+        t = NP.fmt_time(du)
+        d.text((x + w - d.textlength(t, font=f), top + px(18)), t, font=f, fill=DIM)
+        return x0 - x, y - top, part
+
+    def idle(self, v, up, ox, oy):
+        """The clock, dim: nothing plays."""
+        img = Image.new("RGB", (self.w, self.h), (6, 7, 9))
+        d = ImageDraw.Draw(img)
+        y = self.px(180 if up else 330) + oy
+        for text, name, fill in ((v["clock"], "clock", (150, 153, 162)),
+                                 (v["date"], "date", FAINT), (v.get("note"), "small", NP.BAD)):
+            if text:
+                f = self.f[name]
+                d.text(((self.w - d.textlength(text, font=f)) / 2 + ox, y), text, font=f, fill=fill)
+                y += round(f.size * 1.35)
+        return img
+
+    def tiles(self, img, tiles, chosen, arts, ox, oy):
+        px, f = self.px, self.f
+        top = px(660)
+        img.paste(ImageEnhance.Brightness(img.crop((0, top, self.w, self.h))).enhance(0.55), (0, top))
+        self.row = None
+        if not tiles:
+            d = ImageDraw.Draw(img)
+            t = "No favourites: is the box's web page working?"
+            d.text(((self.w - d.textlength(t, font=f["small"])) / 2, px(830)), t,
+                   font=f["small"], fill=DIM)
+            return
+        pitch = px(290)
+        x0 = (self.w - len(tiles) * pitch) // 2 + ox
+        y0, h = px(668), px(350)
+        self.row = [(x0 + i * pitch, y0, img.crop((x0 + i * pitch, y0, x0 + (i + 1) * pitch, y0 + h)))
+                    for i in range(len(tiles))]
+        for i in range(len(tiles)):
+            x, y, part = self.tile(i, tiles[i], i == chosen, arts[i] if i < len(arts) else None, oy)
+            img.paste(part, (x, y))
+
+    def tile(self, i, t, here, art, oy):
+        """(x, y, picture) of one favourite."""
+        px, f = self.px, self.f
+        x, y, part = self.row[i]
+        part = part.copy()
+        d = ImageDraw.Draw(part)
+        z = px(244 if here else 220)
+        cx, cy = part.width // 2, px(812) + oy - y
+        box = (cx - z // 2, cy - z // 2, z)
+        if here:
+            m = px(9)
+            d.rounded_rectangle((box[0] - m, box[1] - m, box[0] + z + m, box[1] + z + m),
+                                px(22), fill=ACCENT)
+        self.picture(part, art, box, "spotify" if "spotify" in t["play"] else "radio")
+        ty = cy + px(140)
+        for text, name, fill in ((t["name"], "tile", TEXT if here else DIM),
+                                 (t["sub"] if here else "", "sub", DIM)):
+            for line in NP.wrap(d, text, f[name], part.width - px(20), 1):
+                d.text((cx - d.textlength(line, font=f[name]) / 2, ty), line,
+                       font=f[name], fill=fill)
+            ty += px(36)
+        return x, y, part
+
+
+# ------------------------------------------------------------ the screen ---
+
+def pack(img):
+    """RGB565, little endian: Pillow's own conversion, one pass in C, where it
+    has it (it is on its way out), else nowplaying's, three times slower."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return img.convert("BGR;16").tobytes()
+    except (ValueError, KeyError):
+        class Rgb565:
+            bpp, red_offset = 16, 11
+        return NP.Framebuffer.pack(Rgb565, img)
+
+
+class Output:
+    """The HDMI output: on and off, whole pictures and parts of them."""
+
+    def __init__(self, modes):
+        self.modes = modes
+        self.s = HDMI.Screen()
+        self.size = None
+        self.on = False
+        self.front = 0
+
+    def connected(self):
+        """Asks the screen again (its EDID): not every second."""
+        return self.s.modes() is not None
+
+    def start(self):
+        """Returns (width, height), or None if it can't be."""
+        want = None
+        for m in self.modes:
+            try:
+                self.s.pick(m)
+                want = m
+                break
+            except OSError:
+                continue
+        if self.s.frames:
+            self.s.resume(want)
+        else:
+            self.s.start(want)
+        self.size = (self.s.w, self.s.h)
+        self.on = True
+        self.front = 0
+        log.info("picture on: %dx%d at %.0f Hz", self.s.w, self.s.h, self.s.mode[1])
+        return self.size
+
+    def stop(self):
+        if self.on:
+            self.s.stop()
+            self.on = False
+            log.info("picture off")
+
+    def show(self, img):
+        data, row, back = pack(img), 2 * self.s.w, 1 - self.front
+        self._write(self.s.frames[back][1], data, row, 0)
+        self.s.flip(back)
+        self.front = back
+
+    def part(self, x, y, img):
+        """Straight into the picture that is on."""
+        self._write(self.s.frames[self.front][1], pack(img), 2 * img.width, y, x)
+
+    def _write(self, mem, data, row, y, x=0):
+        p = self.s.pitch
+        if p == row:
+            mem[y * p:y * p + len(data)] = data
+        else:
+            for i in range(len(data) // row):
+                at = (y + i) * p + 2 * x
+                mem[at:at + row] = data[i * row:(i + 1) * row]
+
+
+class Tv:
+    """What is known of the TV, from CEC: "on", "standby" or None (unknown),
+    and whether it shows this input (True, False, None: unknown)."""
+
+    ASK_EVERY = 20                      # s, while the picture is off
+
+    def __init__(self, remote):
+        self.r = remote
+        self.power = self.here = None
+        self.had, self.asked, self.since = None, 0.0, 0.0
+
+    def poll(self, wait):
+        """Returns the keys pressed."""
+        if not self.r:
+            time.sleep(wait)
+            return []
+        at, now = self.r.address(), time.monotonic()
+        if at != self.had:
+            self.had, self.power, self.here = at, None, None
+            self.asked, self.since = -1e9, now
+        keys = []
+        for what, name in self.r.events(wait):
+            if what == "key":
+                keys.append(name)
+                self.power, self.here = "on", True      # it sends keys to nobody else
+            elif what == "chosen":
+                self.power, self.here = "on", True
+            elif what == "other":
+                self.here = False
+            elif what == "standby":
+                self.power, self.here = "standby", None
+            elif what == "power":
+                if name != self.power:
+                    log.info("TV: %s", name)
+                    self.here, self.since = None, time.monotonic()
+                    if name == "on":
+                        self.r.ask_source()
+                self.power = name
+        if at and now - self.asked > self.ASK_EVERY and not (self.here and self.power == "on"):
+            self.asked = now
+            self.r.ask_power()
+        return keys
+
+    def wants_picture(self):
+        if not self.r or not self.had:
+            return True                 # no CEC: connected is all there is
+        if self.power == "standby" or self.here is False:
+            return False
+        if self.here:
+            return True
+        # Neither chosen nor told that another input has the picture. A TV
+        # that answers nothing at all has CEC off.
+        return time.monotonic() - self.since > 4
+
+
+# --------------------------------------------------------------- the app ---
+
+class App:
+    def __init__(self, conf, model, fav, out=None, tv=None):
+        s = conf["screen"]
+        self.model, self.fav, self.out, self.tv = model, fav, out, tv
+        self.blank_after = s.getfloat("blank_after")
+        self.shift_every = s.getfloat("shift_every")
+        self.hide_after = conf["favourites"].getfloat("hide_after")
+        self.page, self.art, self.thumbs = None, None, {}
+        self.up, self.chosen, self.key_at = False, 0, -1e9
+        self.note, self.note_until = None, 0.0
+        self.busy_at = time.monotonic()
+        self.last = self.second = self.marked = None
+
+    # -- keys
+
+    def key(self, name):
+        log.info("remote: %s", name)
+        now = time.monotonic()
+        self.busy_at = now
+        was_up, self.key_at = self.up, now
+        if name in ("left", "right", "up", "down", "ok"):
+            if not was_up:
+                self.open()
+            elif name == "ok":
+                self.play()
+            elif self.fav.items and name in ("left", "right"):
+                step = 1 if name == "right" else -1
+                self.chosen = (self.chosen + step) % len(self.fav.items)
+        elif name == "back":
+            self.up = False
+        elif name in ("play", "pause", "playpause", "stop", "next", "previous"):
+            v = now_view(self.model)
+            on = v["mode"] != "idle" and v.get("playing")
+            if name == "playpause":
+                name = "pause" if on else "play"
+            if (name == "play" and on) or (name in ("pause", "stop") and not on):
+                return
+            action = {"play": "resume", "stop": "pause", "previous": "prev"}.get(name, name)
+            self.post("/api/control", {"action": action}, None)
+
+    def open(self):
+        self.up = True
+        with self.model.lock:
+            radio = (self.model.status.get("radio") or {}).get("id")
+        ids = [t["play"].get("radio") for t in self.fav.items]
+        self.chosen = ids.index(radio) if radio and radio in ids else min(
+            self.chosen, max(0, len(ids) - 1))
+        threading.Thread(target=self.fav.load, daemon=True).start()
+
+    def play(self):
+        if not self.fav.items:
+            return
+        t = self.fav.items[min(self.chosen, len(self.fav.items) - 1)]
+        self.up = False
+        self.post("/api/play", t["play"], t["name"])
+
+    def post(self, path, body, name):
+        if name:
+            self.note, self.note_until = "Starting %s …" % name, time.monotonic() + 6
+
+        def go():
+            try:
+                NP.http_json(self.model.api + path, body, timeout=20)
+            except (OSError, ValueError) as e:
+                log.warning("%s %s: %s", path, body, e)
+                if name:
+                    self.note, self.note_until = "%s didn't start" % name, time.monotonic() + 6
+            self.model.kick.set()
+        threading.Thread(target=go, daemon=True).start()
+
+    # -- the picture
+
+    def sized(self, w, h):
+        self.page = Page(w, h)
+        self.art = NP.Art(self.page.px(800))
+        self.art.start()
+        self.thumbs = {}
+        self.last = None
+
+    def thumb(self, url):
+        """A favourite's picture; one fetcher each, as Art keeps one wish."""
+        if not url:
+            return None
+        if url not in self.thumbs:
+            if len(self.thumbs) > 24:
+                self.thumbs.clear()
+            a = self.thumbs[url] = NP.Art(self.page.px(244))
+            a.start()
+        return self.thumbs[url].get(url, url) or None
+
+    def cover(self, url):
+        """The larger one, or if there is none the one we were given."""
+        big = larger(url)
+        got = self.art.get(big, big)
+        if got is False and big != url:
+            got = self.art.get(url, url)
+        return got or None
+
+    def shift(self, now):
+        """A small walk, for OLED screens."""
+        if not self.shift_every:
+            return 0, 0
+        n = int(now / self.shift_every)
+        return ((0, 6, 12, 18, 12, 6, 0, -6, -12, -18, -12, -6)[n % 12],
+                (0, 4, 8, 4, 0, -4, -8, -4)[n % 8])
+
+    def render(self, now):
+        """(whole picture or None, [(x, y, part of it)]): what has to be drawn."""
+        v = now_view(self.model)
+        if v["mode"] != "idle":
+            self.busy_at = now
+        if self.up and now - self.key_at > self.hide_after:
+            self.up = False
+        if self.note and now > self.note_until:
+            self.note = None
+        art = self.cover(v["art"]) if v.get("art") else None
+        tiles = self.fav.items if self.up else None
+        arts = [self.thumb(t["art"]) for t in tiles] if tiles else []
+        shift = self.shift(now)
+        what = json.dumps([{k: x for k, x in v.items() if k not in ("elapsed", "art_src")},
+                           tiles, shift, self.note],
+                          sort_keys=True, default=str) + repr([id(art), [id(a) for a in arts]])
+        second = int(v.get("elapsed") or 0)
+        if what != self.last:
+            self.last, self.second, self.marked = what, second, self.chosen
+            return self.page.draw(v, art, tiles, self.chosen, arts, shift, self.note), []
+        parts = []
+        if tiles and self.chosen != self.marked:
+            oy = self.page.px(shift[1])
+            parts = [self.page.tile(i, tiles[i], i == self.chosen, arts[i], oy)
+                     for i in (self.marked, self.chosen) if i < len(tiles)]
+            self.marked = self.chosen
+        if self.page.bar and second != self.second:
+            self.second = second
+            parts.append(self.page.progress(v))
+        return None, parts
+
+    def wanted(self, now):
+        idle = self.blank_after and now - self.busy_at > self.blank_after
+        if now_view(self.model)["mode"] != "idle":
+            idle = False
+        return self.tv.wants_picture() and not idle
+
+    def step(self, wait=0.2):
+        """One round: keys, then the picture."""
+        for k in self.tv.poll(wait):
+            self.key(k)
+        now = time.monotonic()
+        want = self.wanted(now)
+        if self.out.on and not (want and self.plugged(now)):
+            self.out.stop()
+        elif not self.out.on and want and self.plugged(now):
+            size = self.out.start()
+            if not self.page or (self.page.w, self.page.h) != size:
+                self.sized(*size)
+            self.last = None
+        if self.out.on:
+            img, parts = self.render(now)
+            if img:
+                self.out.show(img)
+            for p in parts:
+                self.out.part(*p)
+
+    plug, plug_at = False, -1e9
+
+    def plugged(self, now):
+        """The connection, asked every 3 s: that also gives the remote its
+        address back after the cable or the TV was away."""
+        if now - self.plug_at > 3:
+            self.plug_at = now
+            plug = self.out.connected()
+            if plug != self.plug:
+                log.info("screen %s", "connected" if plug else "gone")
+                if plug and self.out.on:        # a new screen: from the start
+                    self.out.stop()
+            self.plug = plug
+        return self.plug
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--conf", default=CONF)
+    ap.add_argument("--api")
+    ap.add_argument("--png", help="draw one picture into this file")
+    ap.add_argument("--size", default="1920x1080")
+    ap.add_argument("--status", help="read the status from this JSON file")
+    ap.add_argument("--favourites", type=int, help="with --png: this one (from 0) chosen")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    a = ap.parse_args()
+
+    conf = configparser.ConfigParser()
+    here = os.path.join(os.path.dirname(os.path.realpath(__file__)), "tvscreen.conf")
+    conf.read([here, a.conf, LOCAL_CONF] if a.conf == CONF else [a.conf])
+    os.environ["TZ"] = conf["screen"].get("timezone", "UTC")
+    time.tzset()
+    log.setLevel(logging.DEBUG if a.verbose else logging.INFO)
+    if os.path.exists("/dev/log") and not sys.stderr.isatty() and not a.png:
+        h = logging.handlers.SysLogHandler("/dev/log")
+        h.setFormatter(logging.Formatter("tvscreen: %(message)s"))
+    else:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    log.addHandler(h)
+
+    model = NP.Model(a.api or conf["api"]["url"], a.status)
+    fav = Favourites(conf["favourites"]["list"].split("\n"), model.api)
+    fav.wanted = [w.strip() for w in fav.wanted if w.strip()]
+    if a.png:
+        model.poll()
+        fav.load()
+        app = App(conf, model, fav)
+        app.sized(*(int(n) for n in a.size.split("x")))
+        if a.favourites is not None:
+            app.key("ok")
+            app.chosen = a.favourites
+        end, img = time.monotonic() + 6, None
+        while time.monotonic() < end:           # the covers arrive
+            app.shift_every = 0
+            img = app.render(time.monotonic())[0] or img
+            time.sleep(0.2)
+        img.save(a.png)
+        return
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    out = None
+    while not out:
+        try:
+            out = Output(conf["screen"]["modes"].split())
+        except OSError as e:
+            log.info("%s; trying again in a minute", e)
+            time.sleep(60)
+    try:
+        remote = HDMI.Remote()
+    except OSError as e:
+        log.warning("no remote: %s", e)
+        remote = None
+    model.poll()
+    threading.Thread(target=model.poll_forever, daemon=True).start()
+
+    def refresh():
+        while True:
+            fav.load()
+            time.sleep(300 if fav.items else 20)
+    threading.Thread(target=refresh, daemon=True).start()
+    app = App(conf, model, fav, out, Tv(remote))
+    while True:
+        try:
+            app.step()
+        except (OSError, TimeoutError) as e:
+            log.warning("%s; starting the picture again", e)
+            out.stop()
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()

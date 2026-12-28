@@ -510,6 +510,7 @@ def services():
             8765, lambda: read("/run/soloist/state").strip() == "running", r("soloist"))),
         Service("genremap", pidfile=r("genremap"), reboot=False, probe=PortProbe(8099),
                 needs="/home/petalinux/genre-map/site/towns.json"),
+        Service("tvscreen", pidfile=r("tvscreen"), reboot=False, needs="/dev/cec0"),
         Service("radiokeep", pidfile=r("radiokeep"), reboot=False, probe=PortProbe(8098)),
         Service("avahi-daemon", exe="/usr/sbin/avahi-daemon", reboot=False),
         Service("sshd", pidfile=r("sshd"), reboot=False, kin=False),

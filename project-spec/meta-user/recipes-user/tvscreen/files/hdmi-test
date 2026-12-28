@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """HDMI output of the box: list the screen's modes, show a picture, time it.
 
-    hdmi-test.py                  the screen and its modes
-    hdmi-test.py bars [SECONDS]   colour bars, ramps and a one-pixel frame
-    hdmi-test.py flip [SECONDS]   two frames in turn, on every vertical blank
-    hdmi-test.py remote [SECONDS] colour bars, and what the TV's remote sends
+    hdmi-test                  the screen and its modes
+    hdmi-test bars [SECONDS]   colour bars, ramps and a one-pixel frame
+    hdmi-test flip [SECONDS]   two frames in turn, on every vertical blank
+    hdmi-test remote [SECONDS] colour bars, and what the TV's remote sends
     -m 1280x720@60                another mode than the screen's preferred one
 
-Runs on the box (Python only). The output goes off when it ends. Class Screen
-talks to the kernel's display interface (DRM/KMS) itself and can be imported.
+Runs on the box; stop tvscreen first (/etc/init.d/tvscreen stop). The output
+goes off when it ends. tvscreen uses the classes: Screen talks to the kernel's
+display interface (DRM/KMS) and Remote to its CEC interface, in Python only.
 """
 import argparse
 import ctypes as C
@@ -124,9 +125,32 @@ class Screen:
             mem = mmap.mmap(self.fd, size, offset=off)
             mem[:] = bytes(size)
             self.frames.append((fb, mem))
+        self._set(0)
+        return self.w, self.h, self.pitch
+
+    def _set(self, i):
         conn = C.c_uint32(self.conn)
-        self._ioctl(0xA2, struct.pack("<Q7I", C.addressof(conn), 1, self.crtc,
-                                      self.frames[0][0], 0, 0, 0, 1) + self.mode[3])
+        try:
+            self._ioctl(0xA2, struct.pack("<Q7I", C.addressof(conn), 1, self.crtc,
+                                          self.frames[i][0], 0, 0, 0, 1) + self.mode[3])
+        except PermissionError:
+            raise OSError("another program has the screen (tvscreen?)") from None
+
+    def stop(self):
+        """The output goes off, the clock to the screen too. The frames stay."""
+        self._ioctl(0xA2, bytes(struct.pack("<Q7I", 0, 0, self.crtc, 0, 0, 0, 0, 0)) + bytes(68))
+
+    def resume(self, want=None):
+        """On again after stop(), with the frames of start(); another size
+        gets new ones."""
+        self.mode = self.pick(want)
+        if struct.unpack_from("<4xH8xH", self.mode[3]) != (self.w, self.h):
+            for fb, mem in self.frames:
+                mem.close()
+                self._ioctl(0xAF, struct.pack("<I", fb))
+            self.frames = []
+            return self.start(want, 2)
+        self._set(0)
         return self.w, self.h, self.pitch
 
     def flip(self, i, timeout=1.0):
@@ -193,6 +217,14 @@ class Remote:
         self.active = bool(at) and self.send(self.ALL, 0x82, at[0] >> 8, at[0] & 255)
         return self.active
 
+    def ask_power(self):
+        """Is the TV on? The answer comes as ("power", "on" or "standby")."""
+        self.send(self.TV, 0x8F)
+
+    def ask_source(self):
+        """Who has the picture? The answer comes as "chosen" or "other"."""
+        self.send(self.ALL, 0x85)
+
     def events(self, timeout=0):
         """What came: ("key", name), ("key up", ""), ("chosen", ""): the TV
         switched to this input, ("other", ""): to another one, ("standby", "")."""
@@ -219,6 +251,8 @@ class Remote:
         op, rest = m[1], m[2:]
         if op == 0x44 and rest:
             return "key", self.KEYS.get(rest[0], "0x%02x" % rest[0])
+        if op == 0x90 and rest and m[0] >> 4 == self.TV:
+            return "power", "on" if rest[0] in (0, 2) else "standby"
         if op == 0x45:
             return "key up", ""
         if op == 0x36:

@@ -65,17 +65,35 @@ Downloads and sstate are shared with the other PetaLinux projects in
 `hdmi_out` in the PL and the Z-turn's SiI9022A, drivers `audioone-hdmi`
 (kernel patch 0011) and `sii902x`: 720p and 1080p, RGB565, no sound. The
 output is off until a program sets a mode; `/dev/fb0` stays the TFT.
-`tools/hdmi-test.py` on the box lists the screen's modes, shows colour bars
+`hdmi-test` on the box lists the screen's modes, shows colour bars
 or times page flips. Design: audio_fpga `docs/hdmi-plan.md`.
 
 The TV's remote comes over the same cable (HDMI CEC; Philips calls it
 EasyLink): the SiI9022A has a CEC controller, which patch 0012 adds to
-`sii902x` as `/dev/cec0`. `hdmi-test.py remote` prints the keys the TV passes
-on. The box never wakes the TV, and the TV's standby never stops the music.
-After the cable or the TV was away, the program that shows the picture has to
-ask for the modes again, or the remote has no address.
-Not tried on
-the board yet (2026-12-28), only in QEMU with simulated hardware.
+`sii902x` as `/dev/cec0`. `hdmi-test remote` prints the keys the TV passes on
+(stop tvscreen first). After the cable or the TV was away, the program that
+shows the picture has to ask for the modes again, or the remote has no address.
+
+`tvscreen` is the page on the TV: a large cover, the song, and six favourites
+(`/etc/tvscreen.conf`, or `/data/etc/tvscreen.conf` for this box alone).
+
+| Key | |
+|---|---|
+| arrows, OK | bring up the favourites, move, play the chosen one |
+| Back | put them away (they go by themselves after 10 s) |
+| play, pause, next, previous | control the music, where the source allows it |
+
+- The box never wakes the TV: the picture comes when the TV is on and shows
+  this input. The TV's standby stops the picture, never the music.
+- Nothing playing for 10 minutes: the picture goes off, until music or a key.
+  The layout wanders by a few pixels, for OLED TVs.
+- What plays comes from `/api/status`, through nowplaying's own code.
+- On the box (Pillow, one core, nice 10): a new song about 1.3 s, the
+  favourites 0.5 s, moving among them 25 ms, the progress bar 1 % of a core.
+  Hence the caches and the parts drawn on their own.
+- `tvscreen --png x.png --api http://BOX --favourites 1` draws it on a PC.
+
+Not tried on the board yet (2026-12-28), only in QEMU with simulated hardware.
 
 ## PL loaded at runtime (FPGA manager)
 
