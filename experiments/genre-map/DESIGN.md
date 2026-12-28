@@ -7,8 +7,8 @@ the user, the others are choices that can be changed.
 ## What it is for
 
 A visual way to choose what plays next, by genre, seen on a PC and mainly for
-discoveries (user). A click adds one song; a line drawn over the map becomes
-the queue. It isn't a background picture: that idea ("Landscape") is parked in
+discoveries (user). A click adds one song, a line drawn over the map
+several; a button puts them in Spotify's queue. It isn't a background picture: that idea ("Landscape") is parked in
 `../landscape`.
 
 ## The parts
@@ -18,7 +18,7 @@ the queue. It isn't a background picture: that idea ("Landscape") is parked in
 | Collecting | `collect_lib.py`, `pool.py`, `layout.py`, `choose.py`, `liked.py`, `mine.py` | songs per genre, the places, the user's own artists. Run by hand on the PC, rarely |
 | Building | `build.py` | puts it all into one `index.html`, and `towns.json` for the box |
 | The page | `page.html` | map, drawing, picking the towns of a line |
-| The service | `box/route.py` | keeps the route, finds songs, hands them to Spotify |
+| The service | `box/route.py` | keeps the staging area, finds songs, commits them to Spotify's queue |
 | The draw | `box/songs.py` | which song a town plays, and what was heard |
 
 The service holds the truth. Pages ask for the state every 1.5 s and send the
@@ -91,8 +91,8 @@ whole route when it is changed, so several can be open.
   for discoveries; artists heard in the last 3 days as 70 further.
 - An artist comes once per line, even with several towns.
 - A click on an artist or a country adds a song at the end of the route (user),
-  as a line does. On a phone the card can also play it next.
-- A click on a song of the route takes it off (user), on the map as in the bar,
+  as a line does. On a phone the card can also put it first.
+- A click on a song staged takes it off (user), on the map as in the bar,
   with Undo.
 - **Two to stay, two next door** (user): the dotted lines' suggestions. There was a
   third kind, "Far away": pure chance, a line across the whole map, and never in
@@ -121,31 +121,49 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 
 ## Playing
 
-- **One song at a time, 30 s before the end of the current one.** Spotify's
-  client can add to its queue but not remove; whatever isn't handed over yet
-  can still be changed.
-- **Next brings the music to the box.** If a phone has Spotify, the box first
-  becomes the active device; else the song would start on the phone, and the box
-  only feeds a queue it plays itself.
+- **Staging, then commit** (user). Songs chosen on the map wait in a staging
+  area: a broken line, free to add to, take from, clear and undo. One button
+  puts them all at the tail of Spotify's queue: a whole line, grey
+  frames and numbers (user). What is chosen after that is staged again, and the next commit goes to the tail
+  again. Nothing reaches Spotify without the button.
+- **On whatever device Spotify plays** (user). The box's client controls the
+  account's active device, so the map works for a laptop or a phone as well.
+- **The button says what it does.** "Add 6 to the queue" while Spotify plays
+  anywhere; "Play 6 on the box" while it doesn't: the first song starts there,
+  the others go to the queue, and a station ends. With queued songs waiting and
+  nothing staged it is "Play on the box", and just goes on.
+- **No Next, no taking back.** Spotify's client can add to its queue but not
+  remove, so skipping and removing committed songs is done in the Spotify app.
+  More than twenty songs ask once more for that reason.
+- **Before 28 December 2026** the service handed over one song at a time, 30 s
+  before the end of the current one, so that all could still be changed. It
+  only did so when the box itself played, which made the map useless for music
+  elsewhere.
 - **It says "ok" to anything**, so the service looks in the queue whether the
-  song has arrived.
-- **A song removed after it was handed over** is skipped when it comes. If it is
-  wanted again before that, the one in the queue is used.
+  songs have arrived; twelve take about six seconds to show. One that didn't
+  gives way to another by the same artist, in staging. If Spotify fails halfway,
+  the rest stays in staging: nothing lost, nothing twice. Songs still looked
+  for, or missing (grey), stay too.
+- **The queue is followed, not owned.** Committed songs leave the map's line as
+  they begin, and also when they were cleared or skipped in Spotify's app (seen
+  within about half a minute). The client shows some 80 songs ahead; what lies
+  beyond is taken as there.
 - **Spotify may play another edition**, with its own address: songs are also
   recognised by title and artist, and else by having left the queue.
 - **Pages can be a moment behind.** They send the state they last saw; what
-  began since isn't added again.
+  was committed or began since isn't added again.
 - **A mast starts its station** (user), through the box's own library page. The
-  box pauses Spotify for it, the marker goes to the mast, and the route waits;
-  Next goes on with it and ends the station. Radio songs don't colour the land.
+  box pauses Spotify for it, the marker goes to the mast, and Spotify's queue
+  waits; "Play on the box" goes on with it and ends the station. Radio songs don't colour the land.
 - **As few searches as possible.** Spotify allows an account a number of searches a
   day (it doesn't say how many) and then none for hours: on 27 December 2026 the
   route stood still for it. So `uris.py` gets the songs' addresses from
   ListenBrainz beforehand, for nine in ten artists of the mainland; pointing at a
-  town never searches; and when Spotify says to wait, the box does, plays the
-  songs it has addresses for, and keeps the others on the route.
-- **Failures**: no answer from Spotify leaves the route as it is and tries
-  again, less and less often. A question it refuses is put aside and the next
+  town never searches; and when Spotify says to wait, the box does, finds
+  the songs it has addresses for, and keeps the others in staging. Adding to the
+  queue doesn't count as a search.
+- **Failures**: a commit without an answer says so on the page, and is up to you
+  to repeat. A search Spotify refuses is put aside and the next
   song is looked for.
 
 ## On the box
@@ -166,10 +184,10 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   `?phone` in the address, to try it on a PC.
 - **One finger moves the map, two zoom.** Before, moving drew a route: 200 songs in
   one evening. Drawing has a button, for one line at a time.
-- **A tap shows a card** and its buttons (add to the route, play next, take it off,
+- **A tap shows a card** and its buttons (add to the route, put it first, take it off,
   listen, surprise me), since there is no pointing without touching. It takes
   the nearest town within a finger's width.
-- **The route is a list** under "songs to come"; a tap on one goes to its town.
+- **The route is a list** under "6 to add, 3 in the queue"; a tap on one goes to its town.
   Famous / In between / Hidden and the expeditions are under More.
 - It starts at the size a PC shows the whole map, around the song that plays.
 
@@ -195,7 +213,7 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - `test_route.py`, `test_review.py`: the rules above, one by one.
 - `test_evenings.py`: whole evenings against a pretend Spotify that loses the
   network, renames songs and doesn't have others, with a listener who draws,
-  clears, skips and pauses at random. `python3 test_evenings.py 100 1` runs more.
+  clears, commits, skips and pauses at random. `python3 test_evenings.py 100 1` runs more.
 - `test_page.mjs`: the real page and service in Chrome, with a pretend Spotify.
 
 Neither replaces an evening on the box: the pretend Spotify only has the quirks
@@ -254,10 +272,11 @@ we know.
 
 ## Known limits
 
-- No pause button (user): pausing is done in Spotify's app or on the box. A
-  route drawn while paused in a song's last second starts one song late.
-- With AirPlay or a CD playing the route waits. What Next
-  does then hasn't been tried.
+- No pause button (user): pausing is done in Spotify's app or on the box.
+- With AirPlay or a CD playing the button says "Play on the box". What it does
+  then hasn't been tried.
+- Paused on a laptop counts as not playing: the button then moves the music to
+  the box.
 - 167 liked artists have no known genre and aren't on the map. Songs liked since
   the list was made aren't gold.
 - An artist is one place, though some belong in several.

@@ -1,7 +1,8 @@
 # Genre map
 
 A page to choose what plays next: a map of genres where a click
-adds a song and a line drawn across it becomes the queue. It runs from a
+adds a song and a line drawn across it adds several. They wait, free to change,
+until the button puts them in Spotify's queue, on whatever device it plays. It runs from a
 local file on a PC, or on the box, where it plays. Why it is the way it is: `DESIGN.md`.
 
     python3 pool.py              songs and tags per genre, from ListenBrainz (pool.json)
