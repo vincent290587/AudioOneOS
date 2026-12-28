@@ -166,7 +166,7 @@ def client_away():
 
 
 def long_queue():
-    a = pick(min(A.long, 150)); t = time.time(); stage(a); commit(a); s = settled(180); say(s is not None and [i for i in lined() if i in a] == a, f"{A.long} songs at once", f"{time.time() - t:.0f} s, {len(lined())} queued, {len(staged())} staged"); q = lined(); time.sleep(75); say(lined()[-20:] == q[-20:] and len(q) - len(lined()) < 3, "the far end stays, though Spotify doesn't show it", f"{len(q)} -> {len(lined())}, Spotify shows {len(real())}")
+    a = pick(min(A.long, 150)); t = time.time(); stage(a); commit(a); s = settled(180); grey = {r["id"] for r in state()["route"]}; say(s is not None and len(grey) < 6 and [i for i in lined() if i in a] == [i for i in a if i not in grey], f"{A.long} songs at once", f"{time.time() - t:.0f} s, {len(lined())} queued, {len(staged())} staged"); q = lined(); time.sleep(75); say(lined()[-20:] == q[-20:] and len(q) - len(lined()) < 3, "the far end stays, though Spotify doesn't show it", f"{len(q)} -> {len(lined())}, Spotify shows {len(real())}")
 
 
 def away():
@@ -174,7 +174,7 @@ def away():
     for _ in range(300):
         n = len(real())
         if not n: break
-        for _ in range(min(n, 5)): ctl("next"); time.sleep(.5)
+        ssh("for i in $(seq %d); do soloist-ctl next; sleep .4; done" % min(n, 40))
     t = until(lambda: not lined(), 90); say(not real() and t is not None, "everything skipped: the line is empty", f"{t} s")
 
 

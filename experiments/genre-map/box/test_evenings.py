@@ -95,7 +95,7 @@ def evening(seed, hours=6):
         a = "Artist %c" % (65 + n); like = [{"t": "Liked %d of %s" % (k, a), "uri": w.track("Liked %d of %s" % (k, a), a), "img": ""} for k in range(n % 4)]
         T["t%d" % n] = {"k": packs.key(a), "a": a, "t": "Map song of " + a, "uri": w.track("Map song of " + a, a) if n % 3 else "", "img": "", "liked": like}
     route.time = type("Tm", (), {"strftime": staticmethod(lambda *a: ""), "gmtime": staticmethod(lambda *a: 0), "sleep": staticmethod(lambda s: w.tick(s)), "monotonic": lambda *_: w.t, "time": lambda *_: w.t}); packs.time = route.time
-    p = packs.Songs(w, T, rng=random.Random(seed + 1)); f = tempfile.mktemp(".json", dir="/dev/shm" if os.path.isdir("/dev/shm") else None); r = here(route.Route(w, p, f)); wrong, ready, count, wanted = [], 0.0, 0, []
+    p = packs.Songs(w, T, rng=random.Random(seed + 1)); f = tempfile.mktemp(".json", dir="/dev/shm" if os.path.isdir("/dev/shm") else None); r = here(route.Route(w, p, f)); wrong, ready, count, since = [], 0.0, 0, 0
     page = lambda: [{"id": s["id"]} for s in r.state()["route"]]
     while w.t < hours * 3600:
         count += bool(w.tick())
@@ -104,16 +104,18 @@ def evening(seed, hours=6):
         if x < .004:
             r.replace(page() + [{"id": i} for i in g.sample(sorted(T), g.randint(1, 7))], rev)
             if g.random() < .3:
+                at = len(w.asked)
                 try: r.commit()
-                except Off: r = here(route.Route(w, p, f))
+                except Off: r, since = here(route.Route(w, p, f)), at
                 ready = w.t
+        elif r.unsure and x < .006: pass        # just after a crash it doesn't know yet what arrived
         elif x < .0048: r.replace([], rev)
         elif x < .006: l = page(); l and l.pop(g.randrange(len(l))); r.replace(l, rev)
         elif x < .009:                          # commit
-            go = [s for s in r.songs if s["state"] != "missing"]; n = len(w.asked)
+            go = [s for s in r.songs if s["state"] != "missing"]; n, broken = len(w.asked), set(r.unsure)
             try: r.commit()
-            except Off: r = here(route.Route(w, p, f)); ready = w.t; continue
-            took = w.asked[n:]; ready = w.t; went = [s["uri"] for s in go if s["state"] == "queued"]
+            except Off: r, since, ready = here(route.Route(w, p, f)), n, w.t; continue
+            took = w.asked[n:]; ready = w.t; went = [s["uri"] for s in go if s["state"] == "queued" and not (s["id"] in broken and s["uri"] in w.asked[since:n])]     # not those from before a crash
             if took != went and w.t > w.down + 20: wrong.append("%d s: went %s, shown %s" % (w.t, took, went))
             if len(set(took)) < len(took): wrong.append("%d s: twice" % w.t)
             if any(s.get("go") for s in r.songs): wrong.append("%d s: left marked" % w.t)

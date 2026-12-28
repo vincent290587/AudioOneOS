@@ -45,7 +45,7 @@ class Songs:
         if file and os.path.exists(file):
             try:
                 with open(file) as f:
-                    self.mem = {k: {**self.blank(), **m} for k, m in json.load(f).items()}
+                    self.mem = {k: {**self.blank(), **m, "more": m.get("more") or None} for k, m in json.load(f).items()}     # nothing found: look again
             except (OSError, ValueError, AttributeError, TypeError):
                 log.warning("%s can't be read: starting anew", file)
 

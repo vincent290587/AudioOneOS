@@ -7,7 +7,7 @@ It keeps the staging area, where the route is made and can still be changed.
 A commit adds it to the tail of Spotify's queue, on whichever device plays:
 Spotify's client can add there but not take away. It uses the installed
 audiolib's code to search Spotify and to follow its client."""
-import functools, importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
+import difflib, functools, importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import living, songs
 
@@ -129,7 +129,25 @@ class Client:
                 break
         if not who:
             who = next((a["id"] for x in got if x for a in x["artists"][:1] if plain(a["name"]) == plain(town["a"])), None)
-        return songs.sift(got, who) if who else []
+        return (songs.sift(got, who) if who else []) or self.by_albums(town["a"])
+
+    def by_albums(self, name):
+        """The search for songs gave nothing: a short name drowns in others
+        (Arca in Arcane), or Spotify writes it a little differently. Then by
+        the artist, and a song in turn from each of a few albums."""
+        api = self.link.api
+        l = [x for x in (api("GET", "/search", query={"q": name, "type": "artist", "limit": 5}).get("artists") or {}).get("items") or [] if x]
+        a = plain(name)
+        same = [x for x in l if plain(x["name"]) == a]
+        like = [x for x in l if x not in same and len(a) >= 8 and difflib.SequenceMatcher(None, a, plain(x["name"])).ratio() >= .9]
+        for x in (same + like)[:3]:
+            rows = []
+            for al in (api("GET", "/artists/%s/albums" % x["id"], query={"include_groups": "album,single", "limit": 5}).get("items") or [])[:4]:
+                rows.append([{**t, "album": al} for t in api("GET", "/albums/%s/tracks" % al["id"], query={"limit": 10}).get("items") or [] if t])
+            got = songs.sift([r[n] for n in range(10) for r in rows if n < len(r)], x["id"])
+            if got:
+                return got
+        return []
 
 
 class Box:
@@ -403,7 +421,7 @@ class Route:
                 return []
             now = self.c.now()
             return [s for s in self.absent([s for s in sent if s in self.queue], q) if not self.same(now, s)]
-        if not sent or self.until(lambda: not lost(), 8 + len(sent) / 3):
+        if not sent or self.until(lambda: not lost(), 9):
             return
         with self.lock:
             for s in reversed(lost()):

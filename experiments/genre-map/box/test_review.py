@@ -137,6 +137,28 @@ class Review(unittest.TestCase):
         for _ in range(5): self.assertRaises(route.Busy, c.api, "GET", "/search")
         self.assertEqual((len(n), c.quiet), (1, 33000)); self.assertRaises(RuntimeError, c.api, "GET", "/tracks/x"); self.assertEqual(len(n), 2)
 
+    # -- artists the search for songs doesn't find --
+
+    def by_albums(self, name, artists):
+        """artists: (id, name) as Spotify's search gives them; each has two albums."""
+        def api(m, p, query=None, **k):
+            if p == "/search": return {"artists": {"items": [{"id": i, "name": n} for i, n in artists]}} if query["type"] == "artist" else {"tracks": {"items": []}}
+            if p.startswith("/artists/"): i = p.split("/")[2]; return {"items": [{"id": i + "A", "images": []}, {"id": i + "B", "images": []}]}
+            a = p.split("/")[2]; return {"items": [{"name": "%s song %d" % (a, n), "uri": "u:%s%d" % (a, n), "artists": [{"id": a[:-1]}]} for n in range(3)]}
+        c = route.Client.__new__(route.Client); c.link = type("L", (), {"api": staticmethod(api)})
+        return [x["t"] for x in c.songs_of({"a": name, "t": "", "uri": "", "liked": []})]
+
+    def test_a_short_name_drowned_by_others_is_found_by_its_albums(self):
+        self.assertEqual(self.by_albums("Arca", [("1", "Arcade Fire"), ("2", "Arca"), ("3", "Arcane")])[:3], ["2A song 0", "2B song 0", "2A song 1"])
+
+    def test_a_name_written_a_little_differently(self):
+        self.assertTrue(self.by_albums("Chris Stussy", [("1", "CHRIS STASSY")])); self.assertEqual(self.by_albums("Chris Stussy", [("1", "DJ Stussy"), ("2", "Toman")]), []); self.assertEqual(self.by_albums("Arca", [("1", "Arcane")]), [])
+
+    def test_nothing_found_is_looked_for_again_after_a_start(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(d + "/m", "w").write(json.dumps({"artist1": {"heard": ["x"], "more": []}})); p = packs.Songs(self.f, TOWNS, d + "/m")
+        self.assertIsNone(p.mem["artist1"]["more"]); self.assertEqual(p.mem["artist1"]["heard"], ["x"])
+
     # -- concert nights --
 
     def festival(self, night):
