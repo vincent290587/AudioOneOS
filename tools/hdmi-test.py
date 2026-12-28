@@ -4,6 +4,7 @@
     hdmi-test.py                  the screen and its modes
     hdmi-test.py bars [SECONDS]   colour bars, ramps and a one-pixel frame
     hdmi-test.py flip [SECONDS]   two frames in turn, on every vertical blank
+    hdmi-test.py remote [SECONDS] colour bars, and what the TV's remote sends
     -m 1280x720@60                another mode than the screen's preferred one
 
 Runs on the box (Python only). The output goes off when it ends. Class Screen
@@ -70,7 +71,11 @@ class Screen:
         return [list(a)[:c] for a, c in zip(arrays, counts)]
 
     def modes(self):
-        """None without a screen, else [(name, Hz, preferred, raw mode)]."""
+        """None without a screen, else [(name, Hz, preferred, raw mode)].
+
+        This reads the screen's EDID again, and only the program that shows
+        the picture can have that done: after the cable or the TV was away,
+        the remote has no address until it does."""
         def ask(modes, count):
             return self._ioctl(0xA7, struct.pack(
                 "<4Q12I", 0, C.addressof(modes) if count else 0, 0, 0,
@@ -137,6 +142,107 @@ class Screen:
         os.close(self.fd)
 
 
+class Remote:
+    """The TV's remote (HDMI CEC, /dev/cec0). The box is a playback device
+    called AudioOne; the kernel answers the routine questions. It never wakes
+    the TV, and claims the picture only when the TV has chosen this input, or
+    in claim()."""
+
+    KEYS = {0x00: "ok", 0x01: "up", 0x02: "down", 0x03: "left", 0x04: "right",
+            0x0D: "back", 0x44: "play", 0x45: "stop", 0x46: "pause", 0x61: "playpause",
+            0x4B: "next", 0x4C: "previous", 0x60: "play"}
+    TV, ALL = 0, 15
+
+    def __init__(self, path="/dev/cec0", name="AudioOne"):
+        self.fd = os.open(path, os.O_RDWR | os.O_CLOEXEC | os.O_NONBLOCK)
+        self.active = False         # the TV shows this input
+        fcntl.ioctl(self.fd, 1 << 30 | 4 << 16 | ord("a") << 8 | 9,
+                    struct.pack("<I", 0x11))        # initiator and follower
+        la = bytearray(92)
+        self._ioctl(3, la, 2)
+        if la[7]:                                   # left by a killed program
+            self._ioctl(4, bytearray(92))
+        #        addresses mask version count vendor flags name  types
+        struct.pack_into("<4xHBBII15s4B4B4B", la, 0, 0, 5, 1, 0xFFFFFFFF, 0,
+                         name.encode(), 4, 0, 0, 0, 3, 0, 0, 0, 0x10, 0, 0, 0)
+        self._ioctl(4, la)
+
+    def _ioctl(self, nr, buf, way=3):
+        fcntl.ioctl(self.fd, way << 30 | len(buf) << 16 | ord("a") << 8 | nr, buf)
+        return buf
+
+    def address(self):
+        """(place on the HDMI tree, own CEC address), None while not known."""
+        pa = struct.unpack("<H", self._ioctl(1, bytearray(2), 2))[0]
+        la = self._ioctl(3, bytearray(92), 2)
+        mask = struct.unpack_from("<H", la, 4)[0]
+        return (pa, la[0]) if pa != 0xFFFF and mask else None
+
+    def send(self, to, *data):
+        """Queue a message; its outcome isn't waited for."""
+        at = self.address()
+        if not at:
+            return False
+        msg = bytes([at[1] << 4 | to]) + bytes(data)
+        self._ioctl(5, bytearray(struct.pack("<QQIIII16s8x", 0, 0, len(msg), 0, 0, 0, msg)))
+        return True
+
+    def claim(self):
+        """Say that the picture comes from here; a TV that is on switches over."""
+        at = self.address()
+        self.active = bool(at) and self.send(self.ALL, 0x82, at[0] >> 8, at[0] & 255)
+        return self.active
+
+    def events(self, timeout=0):
+        """What came: ("key", name), ("key up", ""), ("chosen", ""): the TV
+        switched to this input, ("other", ""): to another one, ("standby", "")."""
+        p = select.poll()
+        p.register(self.fd, select.POLLIN)
+        out, wait = [], timeout
+        while p.poll(wait * 1000):
+            wait = 0
+            try:
+                buf = self._ioctl(6, bytearray(struct.pack("<QQIIII16s8x", 0, 0, 0, 1, 0, 0, b"")))
+            except OSError:
+                break
+            n = struct.unpack_from("<I", buf, 16)[0]
+            if not buf[49] & 1:             # rx_status: the outcome of a send
+                continue
+            ev = self._event(bytes(buf[32:32 + n]))
+            if ev:
+                out.append(ev)
+        return out
+
+    def _event(self, m):
+        if len(m) < 2:
+            return None
+        op, rest = m[1], m[2:]
+        if op == 0x44 and rest:
+            return "key", self.KEYS.get(rest[0], "0x%02x" % rest[0])
+        if op == 0x45:
+            return "key up", ""
+        if op == 0x36:
+            self.active = False
+            return "standby", ""
+        if op == 0x8F:                      # the TV asks: is it on?
+            self.send(m[0] >> 4, 0x90, 0)
+            return None
+        at = self.address()
+        if op in (0x86, 0x80, 0x82) and at and len(rest) >= 2:
+            new = rest[2:4] if op == 0x80 else rest[:2]
+            here = int.from_bytes(new, "big") == at[0]
+            self.active = here
+            if op == 0x86 and here:
+                self.claim()
+            return ("chosen" if here else "other"), ""
+        if op == 0x85 and self.active:      # who has the picture? we do
+            self.claim()
+        return None
+
+    def close(self):
+        os.close(self.fd)
+
+
 def rgb(r, g, b):
     return struct.pack("<H", (r >> 3) << 11 | (g >> 2) << 5 | b >> 3)
 
@@ -162,7 +268,7 @@ def picture(w, h, pitch):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    a.add_argument("what", nargs="?", choices=("modes", "bars", "flip"), default="modes")
+    a.add_argument("what", nargs="?", choices=("modes", "bars", "flip", "remote"), default="modes")
     a.add_argument("seconds", nargs="?", type=float, default=10)
     a.add_argument("-m", "--mode")
     a = a.parse_args()
@@ -182,6 +288,21 @@ def main():
         print("left to right: white yellow cyan green magenta red blue black")
         s.flip(1)
         time.sleep(a.seconds)
+    elif a.what == "remote":
+        s.flip(1)
+        r, end = Remote(), time.time() + a.seconds
+        while not r.address() and time.time() < end:
+            time.sleep(0.2)
+        at = r.address()
+        print("CEC: at %x.%x.%x.%x, address %d" % (*(at[0] >> i & 15 for i in (12, 8, 4, 0)), at[1])
+              if at else "CEC: no address", flush=True)
+        r.claim()
+        while time.time() < end:
+            for what, name in r.events(0.5):
+                print(what, name, flush=True)
+            if not r.address():
+                s.modes()
+        r.close()
     else:
         s.frames[0][1][:len(img)] = img[::-1][:len(img)]
         t0, n0 = s.flip(1)

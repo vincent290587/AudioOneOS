@@ -1,0 +1,429 @@
+From: Vincent Golle
+Subject: [PATCH] drm/bridge: sii902x: CEC
+
+The SiI9022A has a CEC controller, at an I2C address of its own; its events
+come over the same interrupt line as hot-plug. With it the TV's remote
+reaches /dev/cec0. Lattice's manual for these registers (SiI-PR-0041) isn't
+public: addresses and bits are those the vendor's own drivers use.
+
+---
+--- a/drivers/gpu/drm/bridge/Kconfig	2026-12-28 16:29:44.280393655 +0100
++++ b/drivers/gpu/drm/bridge/Kconfig	2026-12-28 16:29:44.312503584 +0100
+@@ -270,6 +270,7 @@
+ config DRM_SII902X
+ 	tristate "Silicon Image sii902x RGB/HDMI bridge"
+ 	depends on OF
++	select CEC_CORE
+ 	select DRM_KMS_HELPER
+ 	select REGMAP_I2C
+ 	select I2C_MUX
+--- a/drivers/gpu/drm/bridge/sii902x.c	2026-12-28 16:29:44.278881121 +0100
++++ b/drivers/gpu/drm/bridge/sii902x.c	2026-12-28 16:29:44.281357354 +0100
+@@ -28,6 +28,8 @@
+ #include <drm/drm_print.h>
+ #include <drm/drm_probe_helper.h>
+ 
++#include <media/cec.h>
++
+ #include <sound/hdmi-codec.h>
+ 
+ #define SII902X_TPI_VIDEO_DATA			0x0
+@@ -145,6 +147,7 @@
+ #define SII902X_INT_ENABLE			0x3c
+ #define SII902X_INT_STATUS			0x3d
+ #define SII902X_HOTPLUG_EVENT			BIT(0)
++#define SII902X_CEC_EVENT			BIT(3)
+ #define SII902X_PLUGGED_STATUS			BIT(2)
+ 
+ #define SII902X_REG_TPI_RQB			0xc7
+@@ -164,6 +167,40 @@
+ #define SII902X_AUDIO_PORT_INDEX		3
+ 
+ /*
++ * CEC controller ("CPI"), at an I2C address of its own: 0x60 with the
++ * transmitter at 0x39, 0x62 with 0x3b.
++ */
++#define SII902X_CEC_ADDR_OFFSET			0x27
++#define SII902X_CEC_DEBUG_3			0x87
++#define SII902X_CEC_FLUSH_TX			BIT(7)
++#define SII902X_CEC_TX_INIT			0x88
++#define SII902X_CEC_TX_DEST			0x89
++#define SII902X_CEC_TX_POLL			BIT(7)
++#define SII902X_CEC_TX_COMMAND			0x8f
++#define SII902X_CEC_TX_OPERAND			0x90
++#define SII902X_CEC_TX_DATA			0x9f
++#define SII902X_CEC_TX_SEND			BIT(4)
++#define SII902X_CEC_CAPTURE_ID			0xa2
++#define SII902X_CEC_INT_ENABLE			0xa4
++#define SII902X_CEC_INT_STATUS			0xa6
++#define SII902X_CEC_INT0_TX_FULL		BIT(6)
++#define SII902X_CEC_INT0_TX_SENT		BIT(5)
++#define SII902X_CEC_INT0_TX_EMPTY		BIT(2)
++#define SII902X_CEC_INT0_RX_MSG			BIT(1)
++#define SII902X_CEC_INT1_RX_OVERRUN		BIT(3)
++#define SII902X_CEC_INT1_TX_FAILED		BIT(1)
++#define SII902X_CEC_RX_CONTROL			0xac
++#define SII902X_CEC_RX_CLEAR_ONE		BIT(0)
++#define SII902X_CEC_RX_CLEAR_ALL		BIT(1)
++#define SII902X_CEC_RX_COUNT			0xad
++#define SII902X_CEC_RX_ERROR			BIT(7)
++#define SII902X_CEC_RX_FRAMES			GENMASK(6, 4)
++#define SII902X_CEC_RX_OPERANDS			GENMASK(3, 0)
++#define SII902X_CEC_RX_HEADER			0xae
++#define SII902X_CEC_ABORT			0xc0
++#define SII902X_CEC_ABORT_LEN			32
++
++/*
+  * The maximum resolution supported by the HDMI bridge is 1080p@60Hz
+  * and 1920x1200 requiring a pixel clock of 165MHz and the minimum
+  * resolution supported is 480p@60Hz requiring a pixel clock of 25MHz
+@@ -190,6 +227,12 @@
+ 		struct clk *mclk;
+ 		u32 i2s_fifo_sequence[4];
+ 	} audio;
++	struct sii902x_cec {
++		struct cec_adapter *adap;
++		struct regmap *regmap;
++		struct mutex lock;	/* a transmission and its outcome */
++		bool sending;
++	} cec;
+ };
+ 
+ static int sii902x_read_unlocked(struct i2c_client *i2c, u8 reg, u8 *val)
+@@ -265,8 +308,11 @@
+ 
+ 	mutex_unlock(&sii902x->mutex);
+ 
+-	return (status & SII902X_PLUGGED_STATUS) ?
+-	       connector_status_connected : connector_status_disconnected;
++	if (status & SII902X_PLUGGED_STATUS)
++		return connector_status_connected;
++
++	cec_phys_addr_invalidate(sii902x->cec.adap);
++	return connector_status_disconnected;
+ }
+ 
+ static enum drm_connector_status
+@@ -314,6 +360,8 @@
+ 	}
+ 
+ 	sii902x->sink_is_hdmi = connector->display_info.is_hdmi;
++	cec_s_phys_addr(sii902x->cec.adap,
++			connector->display_info.source_physical_address, false);
+ 
+ 	return num;
+ }
+@@ -911,23 +959,250 @@
+ 	.cache_type = REGCACHE_NONE,
+ };
+ 
+-static irqreturn_t sii902x_interrupt(int irq, void *data)
++static const struct regmap_config sii902x_cec_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = 0xff,
++};
++
++static int sii902x_cec_log_addr(struct cec_adapter *adap, u8 log_addr)
+ {
+-	struct sii902x *sii902x = data;
+-	unsigned int status = 0;
++	struct sii902x *sii902x = cec_get_drvdata(adap);
++	u16 mask = log_addr == CEC_LOG_ADDR_INVALID ? 0 : BIT(log_addr);
++	u8 capture[2] = { mask & 0xff, mask >> 8 };
+ 
+-	mutex_lock(&sii902x->mutex);
++	return regmap_bulk_write(sii902x->cec.regmap, SII902X_CEC_CAPTURE_ID,
++				 capture, sizeof(capture));
++}
+ 
+-	regmap_read(sii902x->regmap, SII902X_INT_STATUS, &status);
+-	regmap_write(sii902x->regmap, SII902X_INT_STATUS, status);
++static int sii902x_cec_enable(struct cec_adapter *adap, bool enable)
++{
++	struct sii902x *sii902x = cec_get_drvdata(adap);
++	struct regmap *regmap = sii902x->cec.regmap;
++	static const u8 no_abort[SII902X_CEC_ABORT_LEN];
++	static const u8 none[2], all[2] = { 0x7f, 0xff };
++	static const u8 wanted[2] = {
++		SII902X_CEC_INT0_TX_SENT | SII902X_CEC_INT0_RX_MSG,
++		SII902X_CEC_INT1_TX_FAILED | SII902X_CEC_INT1_RX_OVERRUN,
++	};
++	int ret;
+ 
+-	mutex_unlock(&sii902x->mutex);
++	mutex_lock(&sii902x->cec.lock);
++	sii902x->cec.sending = false;
++
++	ret = regmap_bulk_write(regmap, SII902X_CEC_INT_ENABLE, none, 2);
++	ret = ret ?: sii902x_cec_log_addr(adap, CEC_LOG_ADDR_INVALID);
++	if (ret || !enable)
++		goto out;
++
++	/* the CEC core answers what isn't supported, not the chip */
++	ret = regmap_bulk_write(regmap, SII902X_CEC_ABORT, no_abort,
++				sizeof(no_abort));
++	ret = ret ?: regmap_write(regmap, SII902X_CEC_DEBUG_3,
++				  SII902X_CEC_FLUSH_TX);
++	ret = ret ?: regmap_write(regmap, SII902X_CEC_RX_CONTROL,
++				  SII902X_CEC_RX_CLEAR_ALL);
++	ret = ret ?: regmap_bulk_write(regmap, SII902X_CEC_INT_STATUS, all, 2);
++	ret = ret ?: regmap_bulk_write(regmap, SII902X_CEC_INT_ENABLE,
++				       wanted, 2);
++out:
++	mutex_unlock(&sii902x->cec.lock);
++	return ret;
++}
++
++/* The chip does the retries and the signal free time. */
++static int sii902x_cec_transmit(struct cec_adapter *adap, u8 attempts,
++				u32 signal_free_time, struct cec_msg *msg)
++{
++	static const u8 stale[2] = {
++		SII902X_CEC_INT0_TX_FULL | SII902X_CEC_INT0_TX_SENT |
++		SII902X_CEC_INT0_TX_EMPTY,
++		SII902X_CEC_INT1_TX_FAILED,
++	};
++	struct sii902x *sii902x = cec_get_drvdata(adap);
++	struct regmap *regmap = sii902x->cec.regmap;
++	int ret;
++
++	mutex_lock(&sii902x->cec.lock);
+ 
+-	if ((status & SII902X_HOTPLUG_EVENT) && sii902x->bridge.dev) {
+-		drm_helper_hpd_irq_event(sii902x->bridge.dev);
+-		drm_bridge_hpd_notify(&sii902x->bridge, (status & SII902X_PLUGGED_STATUS)
+-								? connector_status_connected
+-								: connector_status_disconnected);
++	ret = regmap_write(regmap, SII902X_CEC_DEBUG_3, SII902X_CEC_FLUSH_TX);
++	ret = ret ?: regmap_bulk_write(regmap, SII902X_CEC_INT_STATUS, stale, 2);
++	ret = ret ?: regmap_write(regmap, SII902X_CEC_TX_INIT,
++				  cec_msg_initiator(msg));
++	if (ret)
++		goto out;
++
++	sii902x->cec.sending = true;
++	if (msg->len == 1) {
++		ret = regmap_write(regmap, SII902X_CEC_TX_DEST,
++				   SII902X_CEC_TX_POLL | cec_msg_destination(msg));
++	} else {
++		ret = regmap_write(regmap, SII902X_CEC_TX_DEST,
++				   cec_msg_destination(msg));
++		ret = ret ?: regmap_write(regmap, SII902X_CEC_TX_COMMAND,
++					  msg->msg[1]);
++		if (!ret && msg->len > 2)
++			ret = regmap_bulk_write(regmap, SII902X_CEC_TX_OPERAND,
++						&msg->msg[2], msg->len - 2);
++		ret = ret ?: regmap_write(regmap, SII902X_CEC_TX_DATA,
++					  SII902X_CEC_TX_SEND | (msg->len - 2));
++	}
++	if (ret)
++		sii902x->cec.sending = false;
++out:
++	mutex_unlock(&sii902x->cec.lock);
++	return ret;
++}
++
++static const struct cec_adap_ops sii902x_cec_ops = {
++	.adap_enable = sii902x_cec_enable,
++	.adap_log_addr = sii902x_cec_log_addr,
++	.adap_transmit = sii902x_cec_transmit,
++};
++
++static void sii902x_cec_receive(struct sii902x *sii902x)
++{
++	struct regmap *regmap = sii902x->cec.regmap;
++	unsigned int count;
++	int i;
++
++	for (i = 0; i < 8; i++) {
++		struct cec_msg msg = {};
++		int ret;
++
++		if (regmap_read(regmap, SII902X_CEC_RX_COUNT, &count) ||
++		    !(count & SII902X_CEC_RX_FRAMES))
++			return;
++
++		msg.len = min_t(u32, 2 + (count & SII902X_CEC_RX_OPERANDS),
++				CEC_MAX_MSG_SIZE);
++		ret = regmap_bulk_read(regmap, SII902X_CEC_RX_HEADER, msg.msg,
++				       msg.len);
++		if (regmap_write(regmap, SII902X_CEC_RX_CONTROL,
++				 SII902X_CEC_RX_CLEAR_ONE))
++			return;
++		if (!ret && !(count & SII902X_CEC_RX_ERROR))
++			cec_received_msg(sii902x->cec.adap, &msg);
++	}
++}
++
++/* Returns whether there was anything to do. */
++static bool sii902x_cec_interrupt(struct sii902x *sii902x)
++{
++	struct regmap *regmap = sii902x->cec.regmap;
++	bool sent, failed;
++	u8 status[2];
++
++	if (!sii902x->cec.adap)
++		return false;
++
++	mutex_lock(&sii902x->cec.lock);
++	if (regmap_bulk_read(regmap, SII902X_CEC_INT_STATUS, status, 2)) {
++		mutex_unlock(&sii902x->cec.lock);
++		return false;
++	}
++	status[0] &= SII902X_CEC_INT0_TX_SENT | SII902X_CEC_INT0_RX_MSG;
++	status[1] &= SII902X_CEC_INT1_TX_FAILED | SII902X_CEC_INT1_RX_OVERRUN;
++	if (!status[0] && !status[1]) {
++		mutex_unlock(&sii902x->cec.lock);
++		return false;
++	}
++
++	failed = sii902x->cec.sending && (status[1] & SII902X_CEC_INT1_TX_FAILED);
++	sent = sii902x->cec.sending && (status[0] & SII902X_CEC_INT0_TX_SENT);
++	if (failed || sent)
++		sii902x->cec.sending = false;
++	if (status[1] & SII902X_CEC_INT1_TX_FAILED)	/* or it is sent again */
++		regmap_write(regmap, SII902X_CEC_DEBUG_3, SII902X_CEC_FLUSH_TX);
++	regmap_bulk_write(regmap, SII902X_CEC_INT_STATUS, status, 2);
++	mutex_unlock(&sii902x->cec.lock);
++
++	if (failed)
++		cec_transmit_done(sii902x->cec.adap, CEC_TX_STATUS_NACK |
++				  CEC_TX_STATUS_MAX_RETRIES, 0, 1, 0, 0);
++	else if (sent)
++		cec_transmit_attempt_done(sii902x->cec.adap, CEC_TX_STATUS_OK);
++
++	if (status[0] & SII902X_CEC_INT0_RX_MSG ||
++	    status[1] & SII902X_CEC_INT1_RX_OVERRUN)
++		sii902x_cec_receive(sii902x);
++
++	return true;
++}
++
++/* Without CEC the picture still works: nothing here is fatal. */
++static void sii902x_cec_init(struct sii902x *sii902x)
++{
++	struct device *dev = &sii902x->i2c->dev;
++	struct i2c_client *client;
++	struct cec_adapter *adap;
++	int ret;
++
++	if (sii902x->i2c->irq <= 0)
++		return;
++
++	mutex_init(&sii902x->cec.lock);
++	client = devm_i2c_new_dummy_device(dev, sii902x->i2c->adapter,
++					   sii902x->i2c->addr +
++					   SII902X_CEC_ADDR_OFFSET);
++	if (IS_ERR(client)) {
++		ret = PTR_ERR(client);
++		goto err;
++	}
++	sii902x->cec.regmap = devm_regmap_init_i2c(client,
++						   &sii902x_cec_regmap_config);
++	if (IS_ERR(sii902x->cec.regmap)) {
++		ret = PTR_ERR(sii902x->cec.regmap);
++		goto err;
++	}
++
++	adap = cec_allocate_adapter(&sii902x_cec_ops, sii902x, "sii902x",
++				    CEC_CAP_DEFAULTS, 1);
++	ret = PTR_ERR_OR_ZERO(adap);
++	if (ret)
++		goto err;
++	ret = cec_register_adapter(adap, dev);
++	if (ret) {
++		cec_delete_adapter(adap);
++		goto err;
++	}
++	sii902x->cec.adap = adap;
++	return;
++err:
++	dev_warn(dev, "no CEC: %d\n", ret);
++}
++
++static irqreturn_t sii902x_interrupt(int irq, void *data)
++{
++	struct sii902x *sii902x = data;
++	int i;
++
++	/*
++	 * Hot-plug and CEC share the INT line. Go on until neither has
++	 * anything left, so that the line goes back and the next event makes
++	 * an edge.
++	 */
++	for (i = 0; i < 16; i++) {
++		unsigned int status = 0;
++		bool cec;
++
++		mutex_lock(&sii902x->mutex);
++		regmap_read(sii902x->regmap, SII902X_INT_STATUS, &status);
++		regmap_write(sii902x->regmap, SII902X_INT_STATUS, status);
++		mutex_unlock(&sii902x->mutex);
++
++		cec = sii902x_cec_interrupt(sii902x);
++
++		if ((status & SII902X_HOTPLUG_EVENT) && sii902x->bridge.dev) {
++			drm_helper_hpd_irq_event(sii902x->bridge.dev);
++			drm_bridge_hpd_notify(&sii902x->bridge,
++					      (status & SII902X_PLUGGED_STATUS) ?
++					      connector_status_connected :
++					      connector_status_disconnected);
++		}
++
++		if (!cec && !(status & SII902X_HOTPLUG_EVENT))
++			break;
+ 	}
+ 
+ 	return IRQ_HANDLED;
+@@ -1084,21 +1359,24 @@
+ 	regmap_read(sii902x->regmap, SII902X_INT_STATUS, &status);
+ 	regmap_write(sii902x->regmap, SII902X_INT_STATUS, status);
+ 
++	sii902x_cec_init(sii902x);
++
+ 	if (sii902x->i2c->irq > 0) {
+ 		regmap_write(sii902x->regmap, SII902X_INT_ENABLE,
+-			     SII902X_HOTPLUG_EVENT);
++			     SII902X_HOTPLUG_EVENT |
++			     (sii902x->cec.adap ? SII902X_CEC_EVENT : 0));
+ 
+ 		ret = devm_request_threaded_irq(dev, sii902x->i2c->irq, NULL,
+ 						sii902x_interrupt,
+ 						IRQF_ONESHOT, dev_name(dev),
+ 						sii902x);
+ 		if (ret)
+-			return ret;
++			goto err_unreg_cec;
+ 	}
+ 
+ 	ret = sii902x_audio_codec_init(sii902x, dev);
+ 	if (ret)
+-		return ret;
++		goto err_free_irq;
+ 
+ 	i2c_set_clientdata(sii902x->i2c, sii902x);
+ 
+@@ -1131,6 +1409,11 @@
+ err_unreg_audio:
+ 	if (!PTR_ERR_OR_ZERO(sii902x->audio.pdev))
+ 		platform_device_unregister(sii902x->audio.pdev);
++err_free_irq:
++	if (sii902x->i2c->irq > 0)
++		devm_free_irq(dev, sii902x->i2c->irq, sii902x);
++err_unreg_cec:
++	cec_unregister_adapter(sii902x->cec.adap);
+ 
+ 	return ret;
+ }
+@@ -1208,6 +1491,10 @@
+ 
+ 	if (!PTR_ERR_OR_ZERO(sii902x->audio.pdev))
+ 		platform_device_unregister(sii902x->audio.pdev);
++
++	if (sii902x->i2c->irq > 0)
++		devm_free_irq(&client->dev, sii902x->i2c->irq, sii902x);
++	cec_unregister_adapter(sii902x->cec.adap);
+ }
+ 
+ static const struct of_device_id sii902x_dt_ids[] = {

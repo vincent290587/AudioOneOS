@@ -66,7 +66,15 @@ Downloads and sstate are shared with the other PetaLinux projects in
 (kernel patch 0011) and `sii902x`: 720p and 1080p, RGB565, no sound. The
 output is off until a program sets a mode; `/dev/fb0` stays the TFT.
 `tools/hdmi-test.py` on the box lists the screen's modes, shows colour bars
-or times page flips. Design: audio_fpga `docs/hdmi-plan.md`. Not tried on
+or times page flips. Design: audio_fpga `docs/hdmi-plan.md`.
+
+The TV's remote comes over the same cable (HDMI CEC; Philips calls it
+EasyLink): the SiI9022A has a CEC controller, which patch 0012 adds to
+`sii902x` as `/dev/cec0`. `hdmi-test.py remote` prints the keys the TV passes
+on. The box never wakes the TV, and the TV's standby never stops the music.
+After the cable or the TV was away, the program that shows the picture has to
+ask for the modes again, or the remote has no address.
+Not tried on
 the board yet (2026-12-28), only in QEMU with simulated hardware.
 
 ## PL loaded at runtime (FPGA manager)
