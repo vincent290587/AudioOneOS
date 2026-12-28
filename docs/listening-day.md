@@ -94,6 +94,6 @@ clock is discussed after it; nothing is built before that.
 
 ## Before the day (Claude)
 
-- [ ] `tests/board/check.py` on the installed bundle, HDMI cable out
-- [ ] the same with the picture on (possible until the Panasonic leaves)
-- [ ] results written here
+- [x] `tests/board/check.py` with the picture on: 30 of 30 passed, 28 December
+  2026, bundle 20261228201202 (44.1 to 192 kHz, rate changes, impatient clicks)
+- [ ] the same with the HDMI cable out
