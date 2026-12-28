@@ -149,11 +149,43 @@ class RouteTest(unittest.TestCase):
     def test_no_answer_though_spotify_took_it(self):
         real = self.f.ctl; self.f.ctl = lambda *a: (real(*a), None)[1]; self.go(1, 2); self.r.commit(); self.assertEqual((self.lined(), self.f.q), (["s1", "s2"], [U % 1, U % 2]))
 
+    def test_the_power_goes_during_a_commit(self):
+        import tempfile
+        class Off(BaseException): pass
+        for early in (False, True):
+            with tempfile.TemporaryDirectory() as d:
+                self.setUp(); f = d + "/route.json"; self.r.file = f; self.go(1, 2, 3, 4); real = self.f.ctl; n = [0]
+                def dies(*a):
+                    n[0] += 1; real(*a)
+                    if n[0] == 2:
+                        with open(f) as x: kept.append(x.read())
+                        raise Off
+                kept = []; self.f.ctl = dies; self.assertRaises(Off, self.r.commit)
+                with open(f, "w") as x: x.write(kept[0])       # as it was that moment
+                self.f.ctl = real; self.r = here(route.Route(self.f, self.p, f))
+                route.time.monotonic = staticmethod(lambda: 20)
+                if not early: self.r.once(); self.assertEqual((self.lined(), self.ids()), (["s1", "s2"], [("s3", "found"), ("s4", "found")]))
+                self.r.commit(); self.assertEqual(self.f.q, [U % i for i in (1, 2, 3, 4)]); self.assertEqual(self.lined(), ["s1", "s2", "s3", "s4"])
+
+    def test_no_answer_and_it_began_at_once(self):
+        """Seen once in 1200 simulated evenings: added as the last song ended."""
+        real = self.f.ctl
+        def ends(*a): real(*a); self.f.start(self.f.q.pop(0)); return None
+        self.f.ctl = ends; self.go(1); self.r.commit(); self.r.step(); self.assertEqual((self.ids(), self.now()), ([], "s1"))
+
     def test_the_far_end_of_a_long_queue_isnt_shown(self):
         t = [0]; route.time.monotonic = staticmethod(lambda: t[0]); self.f.names["z"] = ("Someone's", "else"); real = self.f.queued; self.f.queued = lambda: real()[:80]
         self.f.q = ["z"] * 78; self.go(1, 2, 3, 4); self.r.commit(); self.assertEqual((self.lined(), self.ids()), (["s1", "s2", "s3", "s4"], []))
         for _ in range(90): t[0] += 1; self.r.step()
         self.assertEqual(self.lined(), ["s1", "s2", "s3", "s4"])
+
+    def test_a_song_out_of_sight_looks_like_one_in_sight(self):
+        """Seen on 29 December 2026: 85 songs, 38 taken for missing."""
+        t = [0]; route.time.monotonic = staticmethod(lambda: t[0]); T = {"s%d" % i: dict(TOWNS["s1"], k="k%d" % i, a="Somebody%d" % i, t="Title%d" % i, uri=U % i) for i in range(1, 100)}; T["s97"].update(a="Somebody3", t="Title3 again"); self.f.names.update({U % i: (T["s%d" % i]["t"], T["s%d" % i]["a"]) for i in range(1, 100)})
+        self.p = packs.Songs(self.f, T, rng=random.Random(1)); self.r = here(route.Route(self.f, self.p)); real = self.f.queued; self.f.queued = lambda: real()[:80]; self.f.bad.add(U % 40); self.go(*range(1, 100)); self.r.commit()
+        self.assertEqual([i for i, _ in self.ids()], ["s40"]); self.assertEqual(len(self.lined()), 98)
+        for _ in range(90): t[0] += 1; self.r.step()
+        self.assertEqual(len(self.lined()), 98)
 
     def test_changes_while_a_commit_is_on_its_way(self):
         real = self.f.ctl

@@ -7,7 +7,7 @@ It keeps the staging area, where the route is made and can still be changed.
 A commit adds it to the tail of Spotify's queue, on whichever device plays:
 Spotify's client can add there but not take away. It uses the installed
 audiolib's code to search Spotify and to follow its client."""
-import importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
+import functools, importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import living, songs
 
@@ -45,6 +45,7 @@ def who(artists):
     return songs.key((artists or "").split(",")[0])
 
 
+@functools.lru_cache(5000)
 def plain(s):
     return re.sub(r"[\W_]+", "", (s or "").lower())
 
@@ -212,6 +213,8 @@ class Route:
         self.playing, self.told, self.done = None, None, (None, None)
         self.busy, self.begun, self.fails, self.seen, self.look_at = False, [], 0, None, 0.0
         self.spawn = lambda f, *a: threading.Thread(target=f, args=a, daemon=True).start()
+        self.born = time.monotonic()
+        self.unsure = set()     # songs of a commit that a power cut or a crash ended
         self.taken_on = set()   # songs a finder is busy with
         self.stuck = set()      # songs that wait until Spotify allows a search again
         self.training = None
@@ -227,6 +230,7 @@ class Route:
                 l = [{**{k: s[k] for k in ("id", "a", "t", "uri", "img", "state")}, "night": s.get("night") or False} for s in waiting + d["songs"] if s["id"] in pick.towns]
                 self.queue = [s for s in l if s["state"] in ("queued", "handed")]       # handed: written before there was a staging area
                 self.songs = [s for s in l if s["state"] not in ("queued", "handed")]
+                self.unsure = {s["id"] for s in d["songs"] if s.get("go")}
                 self.done = tuple(d["done"])
                 self.trail = [i for i in d.get("trail", []) if i in pick.towns]
             except (OSError, ValueError, KeyError, TypeError) as e:
@@ -241,6 +245,13 @@ class Route:
             d = {"songs": self.songs, "queue": self.queue, "done": self.done, "trail": self.trail}
             songs.write(self.file, json.dumps(d))
             self.saved = self.rev
+
+    def note_down(self):
+        """Save, but a full disk doesn't stop a commit."""
+        try:
+            self.save()
+        except OSError as e:
+            say("save: %r", e)
 
     # -- what the page asks --
 
@@ -283,9 +294,10 @@ class Route:
             if not go and (not self.queue or self.plays(self.c.now())):
                 return False
             for s in go:
-                s["go"] = True
+                s["go"], s["late"] = True, s["state"] == "new"
             self.busy, self.note = True, ""
             self.rev += 1
+        self.note_down()                # so that a restart knows of it
         self.spawn(self.deliver, go)
         return True
 
@@ -300,7 +312,9 @@ class Route:
     def moved(self, s, over):
         """A song is in Spotify's queue now."""
         with self.lock:
-            s.pop("go", None)
+            if not any(x is s for x in self.songs):
+                return              # somebody was quicker
+            s.pop("go", None), s.pop("late", None)
             s.update(state="queued", over=over)
             self.songs = [x for x in self.songs if x is not s]
             self.queue.append(s)
@@ -312,13 +326,31 @@ class Route:
         self.until(lambda: s["state"] != "new" or s["id"] in self.stuck, seconds)
         return s["state"] == "found"
 
+    def clear_up(self):
+        """After a restart: which songs of the broken commit had arrived?
+        They may show in the queue some seconds late. True: settled."""
+        if not self.unsure:
+            return True
+        q = self.c.queued()
+        if q is None:
+            return False
+        st = self.c.now()
+        for s in [s for s in self.songs if s["id"] in self.unsure and s["state"] == "found"]:
+            if self.among(s, q) or self.same(st, s):
+                self.moved(s, None)
+                self.unsure.discard(s["id"])
+        if time.monotonic() - self.born > 9:
+            self.unsure = set()
+        return not self.unsure
+
     def deliver(self, go):
         """One at a time, so that a failure leaves the rest in staging."""
         sent, ok = [], False
         try:
             st, before, patience = self.c.now(), self.c.queued(), 25
-            if before is None:
+            if before is None or not self.until(self.clear_up, 12):
                 return
+            go = [s for s in go if s["state"] != "queued"]
             start, over = not self.plays(st), st.get("uri")
             if start:
                 if not st.get("active"):    # it would start on another device
@@ -331,6 +363,8 @@ class Route:
                 if not self.sought(s, patience):
                     patience = 0 if s["state"] == "new" and s["id"] not in self.stuck else patience     # waited enough: only what is there
                     continue
+                if s.pop("late", None):
+                    self.note_down()        # which song it is wasn't known yet
                 if fresh:                   # the first one starts the music
                     if self.c.ctl("play", s["uri"]) is None and not self.until(lambda: self.c.now().get("uri") == s["uri"], 3):
                         return
@@ -338,7 +372,7 @@ class Route:
                     self.until(lambda: self.same(self.c.now(), s), 8)
                     fresh, start, over = False, False, self.c.now().get("uri")
                     continue
-                if self.c.ctl("add-to-queue", s["uri"]) is None and (self.among(s, before) or not self.until(lambda: self.among(s, self.c.queued() or []), 8)):
+                if self.c.ctl("add-to-queue", s["uri"]) is None and (self.among(s, before) or not self.until(lambda: self.among(s, self.c.queued() or []) or self.same(self.c.now(), s), 8)):
                     return              # no answer, and it isn't there
                 self.moved(s, over if sent or not start else self.c.now().get("uri"))
                 sent.append(s)
@@ -350,6 +384,8 @@ class Route:
                 log.warning("commit: %r", e)
             with self.lock:
                 left = [s for s in self.songs if s.pop("go", None)]
+                for s in left:
+                    s.pop("late", None)
                 if not ok:
                     self.note = "Spotify didn't answer" + (": %d song%s still here" % (len(left), " is" if len(left) == 1 else "s are") if left else "")
                 self.busy, self.look_at = False, time.monotonic() + 10
@@ -389,11 +425,18 @@ class Route:
         return not t and not a or any(a and a in x and t[:5] in x or len(t) > 3 and t in x for x in map(plain, queue))
 
     def absent(self, l, q):
-        """Those of l that aren't in Spotify's queue q. Of a long queue its
-        client shows only the beginning: what comes after is taken as there."""
-        there = [self.among(s, q) for s in l]
-        end = len(l) - there[::-1].index(True) if len(q) >= 60 and True in there else 0 if len(q) >= 60 else len(l)
-        return [s for s, t in list(zip(l, there))[:end] if not t]
+        """Those of l that aren't in Spotify's queue q. Its client shows only
+        the first 80: in a long queue nothing is said about what comes after
+        the last one seen. Seen means in its order, for a song out of sight
+        can look like one in sight."""
+        gone, at, end = [], -1, 0
+        for n, s in enumerate(l):
+            p = next((p for p in range(at + 1, len(q)) if self.among(s, q[p:p + 1])), None)
+            if p is not None:
+                at, end = p, n + 1
+            elif not self.among(s, q):
+                gone.append((n, s))
+        return [s for n, s in gone if n < end or len(q) < 60]
 
     def same(self, st, s):
         """Spotify may play another edition of a track, with its own uri."""
@@ -601,7 +644,7 @@ class Route:
 
     def once(self):
         """A failure of one doesn't keep the others from running."""
-        for f in (self.step, self.save, self.pick.save, self.listen, self.stars):
+        for f in (self.clear_up, self.step, self.save, self.pick.save, self.listen, self.stars):
             try:
                 f()
             except Exception as e:

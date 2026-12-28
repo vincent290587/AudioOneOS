@@ -215,7 +215,7 @@ class Review(unittest.TestCase):
                 p = packs.Songs(self.f, TOWNS, d + "/a", random.Random(1)); self.assertTrue(p.draw("s1", True)); r = route.Route(self.f, p, d + "/b"); r.step(); self.assertEqual(r.state()["route"], [])
 
     def test_a_full_disk_doesnt_stop_the_music(self):
-        self.go(1, 2); self.p.file = "/proc/nowhere/memory.json"; self.r.file = "/proc/nowhere/route.json"; self.r.once(); self.end(); self.r.once(); self.assertEqual(self.f.q, [U % 1, U % 2])
+        self.go(1, 2); self.p.file = "/proc/nowhere/memory.json"; self.r.file = "/proc/nowhere/route.json"; self.r.once(); self.end(); self.r.once(); self.assertEqual(self.f.q, [U % 1, U % 2]); self.r.replace(songs(3)); self.end(); self.assertEqual(self.f.q[-1], U % 3)
 
     def test_spellings_of_an_artist(self):
         k = packs.key
