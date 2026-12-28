@@ -33,5 +33,17 @@ down a name, Keep stores the sound.
   it never waits for radiokeep outside of the Keep requests.
 - The price: the station is fetched twice, 1 Mbit/s more for Radio Paradise.
 
+Checked on the box in the night of 2026-12-28 (`tests/board/keep-soak.py`,
+Radio Paradise and FIP, half-hour blocks, two hours with Keep keeping every song
+and two without): no breaks, clicks, parity errors, lost locks, underruns or
+reconnections in either. Processor of the whole box on Radio Paradise 25-26 %
+with, 20-21 % without; on FIP 18 % with, 16-17 % without (one block without
+reached 26 %, cause not found, not seen again). At least 567 MB stayed
+available. `check.py` 30/30.
+The monitor's "gaps" on Radio Paradise differ from block to block, with and
+without Keep: they are songs fading to digital silence. The same stream
+recorded on a PC while the box played it for 75 minutes, Keep on, had the same
+ones: 227 and 38, in the same two places.
+
 Switch it off without a new bundle: `sudo touch /data/radiokeep/off` (takes
 3 s, plus a minute to forget the station); `sudo rm` it to switch it on.

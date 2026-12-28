@@ -5,7 +5,8 @@
 
 Plays each station in blocks, Keep off and on in turn (the order changes every
 round). While it is on every song is kept, the most work there is; what this
-kept is deleted at the end of the block. Counts what the monitor on the S/PDIF
+kept is deleted, at the end of the block or, for a song still being finished
+then, at the end of the test. Counts what the monitor on the S/PDIF
 wire saw, stops and reconnections of the player, processor and memory. Stops
 at once if somebody else takes over. One JSON line per block in results/."""
 import argparse
@@ -65,6 +66,17 @@ def seen(sid):
     return s["state"], {k: s["monitor"]["integrity"][k] for k in SEEN}
 
 
+ASKED = set()
+
+
+def clean(before):
+    """Songs of this test that were finished after their block."""
+    time.sleep(100)
+    for k in api("/api/kept")["items"]:
+        if k["id"] not in before and k["title"] in ASKED:
+            api("/api/unkeep", {"id": k["id"]})
+
+
 def block(sid, on):
     ssh("rm -f /data/radiokeep/off" if on else "touch /data/radiokeep/off")
     before = {i["id"] for i in api("/api/kept")["items"]}
@@ -83,6 +95,7 @@ def block(sid, on):
             for x in api("/api/keep")["songs"]:
                 if not x["state"] and x["title"] not in asked:
                     asked.add(x["title"])
+                    ASKED.add(x["title"])
                     try:
                         api("/api/keep", {"title": x["title"], "artist": x["artist"]})
                     except OSError:
@@ -107,6 +120,7 @@ def block(sid, on):
 if api("/api/status")["state"] in ("PLAYING", "TRANSITIONING") or api("/api/status")["output"].get("source"):
     sys.exit("the box is in use")
 code = 0
+START = {i["id"] for i in api("/api/kept")["items"]}
 try:
     for n in range(A.rounds):
         for sid in A.station:
@@ -118,4 +132,5 @@ except Taken as e:
     code = 2
 finally:
     ssh("rm -f /data/radiokeep/off")
+    clean(START)
 sys.exit(code)
