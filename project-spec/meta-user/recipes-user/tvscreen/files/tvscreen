@@ -469,6 +469,12 @@ class Tv:
             self.r.ask_power()
         return keys
 
+    def showing(self):
+        """The picture is on: ask for the keys. This also covers a TV that
+        already showed this input and so has nothing to announce."""
+        if self.r and self.had:
+            self.r.menu()
+
     def wants_picture(self):
         if not self.r or not self.had:
             return True                 # no CEC: connected is all there is
@@ -495,6 +501,7 @@ class App:
         self.note, self.note_until = None, 0.0
         self.busy_at = time.monotonic()
         self.last = self.second = self.marked = None
+        self.deaf_until = 0.0
 
     # -- keys
 
@@ -502,12 +509,17 @@ class App:
         log.info("remote: %s", name)
         now = time.monotonic()
         self.busy_at = now
+        if name == "ok" and now < self.deaf_until:
+            return
         was_up, self.key_at = self.up, now
         if name in ("left", "right", "up", "down", "ok"):
             if not was_up:
                 self.open()
             elif name == "ok":
                 self.play()
+                # Pressed again for want of an answer: not meant twice. Ends
+                # a second after the answer is on the screen (step).
+                self.deaf_until = float("inf")
             elif self.fav.items and name in ("left", "right"):
                 step = 1 if name == "right" else -1
                 self.chosen = (self.chosen + step) % len(self.fav.items)
@@ -636,6 +648,7 @@ class App:
             self.out.stop()
         elif not self.out.on and want and self.plugged(now):
             size = self.out.start()
+            self.tv.showing()
             if not self.page or (self.page.w, self.page.h) != size:
                 self.sized(*size)
             self.last = None
@@ -645,6 +658,8 @@ class App:
                 self.out.show(img)
             for p in parts:
                 self.out.part(*p)
+        if self.deaf_until == float("inf"):
+            self.deaf_until = time.monotonic() + 1
 
     plug, plug_at = False, -1e9
 

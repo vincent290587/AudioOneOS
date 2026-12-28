@@ -39,6 +39,9 @@ class FakeRemote:
     def ask_source(self):
         self.sent.append("source?")
 
+    def menu(self):
+        self.sent.append("menu")
+
 
 class FakeOut:
     def __init__(self):
@@ -175,6 +178,23 @@ class AppTest(unittest.TestCase):
         self.run_for(1, ("key", "ok"), ("key", "back"))
         self.assertEqual((self.app.up, self.posts), (False, []))
 
+    def test_ok_pressed_again_starts_it_once(self):
+        ok = ("key", "ok")
+        self.run_for(0, ("chosen", ""), ok, ok, ok, ok)
+        self.run_for(0, ok)                     # came while the answer was drawn
+        self.assertEqual(len(self.posts), 1)
+        self.assertFalse(self.app.up)
+        self.run_for(1)
+        self.run_for(0, ok)
+        self.assertTrue(self.app.up)
+
+    def test_asks_for_the_keys_with_every_picture(self):
+        self.r.queue = [("chosen", "")]
+        self.app.step(0)
+        self.assertEqual(self.r.sent.count("menu"), 1)
+        self.app.step(0)
+        self.assertEqual(self.r.sent.count("menu"), 1)
+
     def test_no_favourites(self):
         self.fav.items = []
         self.run_for(1, ("chosen", ""), ("key", "ok"), ("key", "right"), ("key", "ok"))
@@ -291,12 +311,16 @@ class RemoteTest(unittest.TestCase):
 
     def test_chosen_then_claims(self):
         self.assertEqual(self.ev("0f:86:10:00"), ("chosen", ""))
-        self.assertEqual(self.sent, [(15, 0x82, 0x10, 0)])
+        self.assertEqual(self.sent, [(15, 0x82, 0x10, 0), (0, 0x8E, 0)])
         self.ev("0f:85")
-        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(len(self.sent), 4)
         self.assertEqual(self.ev("0f:80:10:00:20:00"), ("other", ""))
         self.ev("0f:85")
-        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(len(self.sent), 4)
+
+    def test_says_that_a_menu_is_open(self):
+        self.ev("04:8d:02")
+        self.assertEqual(self.sent, [(0, 0x8E, 0)])
 
     def test_messages(self):
         for m, want in (("04:44:00", ("key", "ok")), ("04:44:0d", ("key", "back")),

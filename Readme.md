@@ -73,6 +73,9 @@ EasyLink): the SiI9022A has a CEC controller, which patch 0012 adds to
 `sii902x` as `/dev/cec0`. `hdmi-test remote` prints the keys the TV passes on
 (stop tvscreen first). After the cable or the TV was away, the program that
 shows the picture has to ask for the modes again, or the remote has no address.
+A Panasonic of 2011 passes the keys on only after it is told that a menu is
+open (`<Menu Status>`, sent with every picture and every claim), and only with
+VIERA Link on in its settings.
 
 `tvscreen` is the page on the TV: a large cover, the song, and six favourites
 (`/etc/tvscreen.conf`, or `/data/etc/tvscreen.conf` for this box alone).

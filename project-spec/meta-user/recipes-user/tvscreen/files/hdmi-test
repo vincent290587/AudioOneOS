@@ -215,7 +215,13 @@ class Remote:
         """Say that the picture comes from here; a TV that is on switches over."""
         at = self.address()
         self.active = bool(at) and self.send(self.ALL, 0x82, at[0] >> 8, at[0] & 255)
+        self.menu()
         return self.active
+
+    def menu(self):
+        """Say that a menu is open here. Without it a Panasonic of 2011 keeps
+        its keys to itself. It doesn't make a TV switch over."""
+        return self.send(self.TV, 0x8E, 0)
 
     def ask_power(self):
         """Is the TV on? The answer comes as ("power", "on" or "standby")."""
@@ -260,6 +266,9 @@ class Remote:
             return "standby", ""
         if op == 0x8F:                      # the TV asks: is it on?
             self.send(m[0] >> 4, 0x90, 0)
+            return None
+        if op == 0x8D:                      # the TV asks: is a menu open?
+            self.menu()
             return None
         at = self.address()
         if op in (0x86, 0x80, 0x82) and at and len(rest) >= 2:
