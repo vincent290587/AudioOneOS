@@ -37,7 +37,7 @@
   #commit { flex: none; background: var(--route); color: #fff; height: 40px; padding: 0 16px; border-radius: 2px; } #commit[hidden] { display: none; } #commit:disabled { background: none; color: var(--soft); cursor: default; }
   #queue { display: flex; flex: 1; min-width: 0; height: 100%; align-items: center; }
   /* two parts, each with its name: what Spotify has, and what is still yours to change */
-  .part { flex: 0 1 auto; min-width: 74px; } .part + .part { margin-left: 16px; padding-left: 16px; border-left: 2px solid var(--edge); } .part p { margin: 0 0 1px 4px; font-size: 13px; line-height: 17px; font-weight: 600; color: #6b6b6b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .part.sent p { color: var(--route); }
+  .part { flex: 0 1 auto; min-width: 74px; } .part + .part { margin-left: 16px; padding-left: 16px; border-left: 2px solid var(--edge); } .part p { margin: 0 0 1px 4px; font-size: 13px; line-height: 17px; font-weight: 600; color: #6b6b6b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .part.sent p { color: var(--route); } .part.sent:not(:last-child) { flex-shrink: 0; max-width: 45%; }
   .part div { display: flex; gap: 10px; padding: 4px; overflow-x: auto; scrollbar-width: thin; }
   .q { position: relative; flex: none; width: 54px; height: 54px; padding: 0; outline: 2px dashed #767676; outline-offset: 1px; }
   .q img { width: 54px; height: 54px; object-fit: cover; border-radius: 2px; display: block; }
@@ -165,6 +165,8 @@ const recent = RECENT.slice(0, 6).map((r, i) => { const g = by[r.g], a = i * 2.1
 // queue: the staging area, still ours to change. lined: committed, in Spotify's own queue
 let band = "between", queue = [], lined = [], now = recent[0] || { t: "Nothing yet", a: "Click a town or draw a route", g: by["alternative rock"], x: by["alternative rock"].x, y: by["alternative rock"].y + 40 }, played = new Set(), hover = null, rivers = [], undo = null, busy = false;
 let chart = CHARTS[0], cam = { x: (LEFT + W) / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
+// what lies over the water: from the mainland per festival, from an island all the rest
+const over = (p, l) => l.filter(s => p.ferry === CHARTS[0] ? s.g.chart !== p.from : s.g.chart === p.ferry).length;
 const STAGED = "#6b6b6b", images = {}, onWay = s => queue.includes(s) || lined.includes(s), way = () => [...lined, ...queue];
 const pic = src => { let i = images[src]; if (!i) { i = images[src] = new Image(); i.onload = () => needs = true; i.src = src; } return i.complete && i.naturalWidth ? i : null; };
 const fresh = g => { const l = [...g.songs[band], ...g.mine.filter(s => s.settler)].filter(s => !played.has(s) && !onWay(s) && !s.missing && s !== now); return l; };
@@ -351,6 +353,10 @@ function draw(T) {
   if (!route) for (const q of rivers) { const x = sx(q.s.x), y = sy(q.s.y); c.fillStyle = q.s.mine ? GOLD : "#8a5a4b"; c.strokeStyle = "#b01e28"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, q.s === hover ? 9 : 7, 0, 7); c.fill(); c.stroke();
     const w = wide(q.label, `600 14px ${SANS}`) + 16, t = q.up ? y - 33 : y + 13; c.fillStyle = "#b01e28"; c.fillRect(x - w / 2, t, w, 20); text(q.label, x, t + 10, `600 14px ${SANS}`, 0, null, "#fff"); text(cut(q.s.a, 22), x, q.up ? y - 43 : y + 43, `700 14px ${SANS}`, 0, "#fffaf0c0"); }
   const rq = r * onRoute(); way().forEach((s, i) => { const col = i < lined.length ? "#b01e28" : STAGED; cover(s, rq, col, i >= lined.length); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = col; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
+  for (const p of PORTS) if (p.from === chart) { // songs over there
+    if (over(p, [now])) { c.strokeStyle = "#b01e28"; c.lineWidth = 3; c.beginPath(); c.arc(sx(p.x), sy(p.y), 24, 0, 7); c.stroke(); }
+    const l = [[over(p, lined), "queued", "#b01e28"], [over(p, queue), "to add", STAGED]].filter(t => t[0]).map(([n, w, col]) => [`${n} ${w}`, col, wide(`${n} ${w}`, `600 13px ${SANS}`) + 14]), full = l.reduce((a, t) => a + t[2] + 4, -4); let x = clamp(p.end[0] - full / 2, 6, VW - full - 6);
+    for (const [say, col, w] of l) { c.fillStyle = col; c.fillRect(x, p.end[1] + 12, w, 19); text(say, x + w / 2, p.end[1] + 22, `600 13px ${SANS}`, 0, null, "#fff"); x += w + 4; } }
   if (PHONE && hover && hover.g && !hover.place) { c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.arc(sx(hover.x), sy(hover.y), onWay(hover) ? rq * .8 : 13, 0, 7); c.stroke(); }
   else if (queue.includes(hover)) { const x = sx(hover.x), y = sy(hover.y); cover(hover, rq, STAGED, true); c.fillStyle = "#35251eb8"; c.fillRect(x - rq / 2, y - rq / 2, rq, rq); text("×", x, y, `${rq / 2}px ${SANS}`, 0, null, "#fff"); } // as in the bar
   // you are here
@@ -380,13 +386,15 @@ const LIVE = location.protocol.startsWith("http"), ALL = new Map(); let sent = 0
 SONGS.forEach(s => ALL.set(s.id, s)); G.forEach(g => { g.mine.forEach(m => ALL.set(m.id, m)); if (g.island) g.songs.known.forEach(s => ALL.set(s.id, s)); });
 // a town is an artist: `pick` is the song the box drew for it, `lately` that the artist was heard in the last days
 const what = s => s.pick || s;
-async function box(path, body) { let bad = false;
+async function box(path, body) { let bad = false; if (body) box.posts++; // meanwhile nothing is asked: an older answer could come last
   const mine = body ? ++sent : sent;
   try { const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) } : { signal: AbortSignal.timeout(5000) }); if (!r.ok) throw Error(r.status); const st = await r.json(); if (offline > 2) toast("The box answers again"); offline = 0; if (st.world !== take.world) { take.world = st.world; exploring = explore(); } await exploring; loaded = true; // every answer waits: its route may lead to a newcomer
     if (mine === sent) take(st); }
   catch (e) { if (body) seen = -1; bad = true; if (++offline === 3) toast("The box doesn't answer"); }
+  if (body) box.posts--;
   return !bad;
 }
+box.posts = 0;
 const push = () => LIVE && (push.last = box("/api/route", { rev: seen, songs: queue.map(s => ({ id: s.id })) }));
 function spot(p) {
   if (p.radio) { const r = RADIO.find(q => q.id === p.radio), at = r || now; return { g: at.g, x: at.x, y: at.y, onAir: p.radio, station: p.station || (r ? r.name : "Radio"), t: p.title || (r ? r.name : "Radio"), a: p.artist || "", img: p.art || "", uri: p.uri }; }
@@ -456,7 +464,7 @@ function travel(e, l) { const more = l.filter(s => !onWay(s) && s !== now.town).
 if (LIVE) { $("trip").hidden = false; $("trip").onclick = () => { $("trips").hidden = !$("trips").hidden; $("trip").setAttribute("aria-expanded", !$("trips").hidden); };
   $("save").onsubmit = async e => { e.preventDefault(); const n = $("name").value.trim(); if (!way().length) return toast("Draw a route first"); if (!n) return $("name").focus(); if (trips.some(t => t.name.toLowerCase() === n.toLowerCase()) && $("save").dataset.sure !== n) { $("save").dataset.sure = n; return toast(`${n} exists. Save again to replace it`); } delete $("save").dataset.sure; await box("/api/trips", { name: n }); if (!offline) { $("name").value = ""; toast(`Saved: ${n}`); } };
   $("star").onclick = () => box("/api/star", { title: heard.title }); }
-if (LIVE) { box("/api/state"); let beat = 0, asking = false; setInterval(async () => { if (!asking && !document.hidden && (++beat % 3 === 0 || adding || queue.some(s => s.search && !s.waits))) { asking = true; await box("/api/state"); asking = false; } }, 500); /* quicker while something is on its way */ addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
+if (LIVE) { box("/api/state"); let beat = 0, asking = false; setInterval(async () => { if (!asking && !box.posts && !document.hidden && (++beat % 3 === 0 || adding || queue.some(s => s.search && !s.waits))) { asking = true; await box("/api/state"); asking = false; } }, 500); /* quicker while something is on its way */ addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
 
 /* ------------------------------------------------------------ playing -- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
@@ -465,7 +473,7 @@ function bar() {
   $("queue").innerHTML = way().length ? "" : `<div id="empty">Nothing after this. Click an artist, click a genre for a surprise, or drag across the map to draw a route.</div>`;
   const at = {}; for (const e of $("queue").querySelectorAll(".part div")) at[e.parentNode.className] = e.scrollLeft; $("queue").querySelectorAll(".part").forEach(e => e.remove());
   const part = (name, l, say) => { if (!l.length) return; const d = document.createElement("div"), p = document.createElement("p"), row = document.createElement("div"); d.className = name; p.textContent = say; d.append(p, row); $("queue").append(d); return row; }, rows = [part("part sent", lined, `In Spotify's queue: ${lined.length}`), part("part", queue, `Not added yet: ${queue.length}`)];
-  way().forEach((s, i) => { const b = document.createElement("button"), sent = i < lined.length; b.className = "q" + (s.missing ? " gone" : sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : sent ? `In Spotify's queue: ${st}, ${s.a}` : `Remove ${st || "a song"}, ${s.a}`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => sent ? theirs() : remove(s); rows[sent ? 0 : 1].append(b); }); for (const e of rows) if (e) e.scrollLeft = at[e.parentNode.className] || 0;
+  way().forEach((s, i) => { const b = document.createElement("button"), sent = i < lined.length; b.className = "q" + (s.missing ? " gone" : sent ? " sent" : ""); const st = what(s).t; b.title = s.missing ? `Not on Spotify: ${s.a}. Click to remove` : sent ? `In Spotify's queue: ${st}, ${s.a} (${s.g.name})` : `Remove ${st || "a song"}, ${s.a} (${s.g.name})`; b.setAttribute("aria-label", b.title); const im = what(s).img || s.img; b.innerHTML = im ? `<img alt="" src="${esc(im)}">` : `<span class="noart" style="display:grid;place-items:center;width:100%;height:100%;color:#fffaf0;background:${s.g.css}">${esc(s.a[0].toUpperCase())}</span>`; b.onclick = () => sent ? theirs() : remove(s); rows[sent ? 0 : 1].append(b); }); for (const e of rows) if (e) e.scrollLeft = at[e.parentNode.className] || 0;
   $("clear").hidden = !queue.length; button(); if (PHONE) songList(); needs = true;
 }
 const count = n => `${n} song${n > 1 ? "s" : ""}`, theirs = () => toast("It is in Spotify's queue already: take it out in the Spotify app"), MANY = 20;
@@ -557,7 +565,7 @@ const tally = g => { const l = new Map(); for (const s of ALL.values()) if (s.g 
 const act = s => PHONE ? "" : s; // the card has buttons instead
 function about(h) {
   const w = what(h);
-  return h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${h.place.coming && !h.place.songs.known.length ? "No names yet" : `${fog.on ? tally(h.place) + act("<br>") : ""}${act("Click for a surprise")}`}</span>` : h.radio ? `<b>${esc(h.name)}</b><span>${now.onAir === h.id ? `On air${now.a ? ": " + esc(now.t) + ", " + esc(now.a) : ""}` : "Radio" + act(". Click to listen now")}</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${h.settler ? `<br><span>Settled here because you starred ${esc(h.why)}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>${h.pick.night === "live" ? "From their concerts these days" : `Played here in ${h.g.short}`}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${lined.includes(h) ? "<br><span>In Spotify's queue</span>" : queue.includes(h) ? `<br><span>On your route${act(". Click to remove it")}</span>` : ""}`;
+  return h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}${over(h, lined) ? `<br>${count(over(h, lined))} in Spotify's queue` : ""}${over(h, queue) ? `<br>${count(over(h, queue))} not added yet` : ""}${over(h, [now]) ? "<br>The music is there now" : ""}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${h.place.coming && !h.place.songs.known.length ? "No names yet" : `${fog.on ? tally(h.place) + act("<br>") : ""}${act("Click for a surprise")}`}</span>` : h.radio ? `<b>${esc(h.name)}</b><span>${now.onAir === h.id ? `On air${now.a ? ": " + esc(now.t) + ", " + esc(now.a) : ""}` : "Radio" + act(". Click to listen now")}</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${h.settler ? `<br><span>Settled here because you starred ${esc(h.why)}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>${h.pick.night === "live" ? "From their concerts these days" : `Played here in ${h.g.short}`}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${lined.includes(h) ? "<br><span>In Spotify's queue</span>" : queue.includes(h) ? `<br><span>On your route${act(". Click to remove it")}</span>` : ""}`;
 }
 const hint = h => PHONE ? card(h) : $("tip").innerHTML = about(h);
 function place(h, x, y) { const t = $("tip");
@@ -584,7 +592,11 @@ const SHEETS = ["card", "songs", "menu"];
 function sheet(id) { for (const x of SHEETS) $(x).hidden = x !== id; document.documentElement.classList.toggle("sheet", !!id); if (id !== "card") hover = null; needs = true; }
 const press = (label, f, main) => { const b = document.createElement("button"); b.textContent = label; if (main) b.className = "main"; b.onclick = f; return b; };
 function pencil(on) { drawing = on; $("draw").setAttribute("aria-pressed", on); if (on) { sheet(); toast("Draw a line with one finger"); } }
+// A tap opens the card and moves the message: what comes under the finger then
+// isn't meant, but gets the click that ends the tap.
+let tapped = -1e9; addEventListener("click", e => { if (e.isTrusted && e.target !== cv && performance.now() - tapped < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
 function tap(x, y) {
+  tapped = performance.now();
   const h = hit(x, y); if (!$("songs").hidden || !$("menu").hidden) return sheet(); if (!h) return sheet(); if (h.ferry) { sheet(); return sail(h.ferry); }
   hover = h; card(h); if (LIVE && h.id && ALL.has(h.id) && !onWay(h)) peek(h);
 }

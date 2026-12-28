@@ -99,6 +99,8 @@ whole route when it is changed, so several can be open.
   view when zoomed in. Until then all of them were chance; now they go by taste
   and by what was heard (details in `GUIDE.md`), and don't change under your eyes.
 - A new line is added to the route, it doesn't replace it (user).
+- **The harbours say what lies over the water** (user): how many songs of that
+  festival are queued or still to add, and a red ring when the music is there.
 
 ## From a town to a song
 
@@ -192,6 +194,9 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - **A tap shows a card** and its buttons (add to the route, put it first, take it off,
   listen, surprise me), since there is no pointing without touching. It takes
   the nearest town within a finger's width.
+- **A tap on the map only does that.** The card that opens, or the message that
+  moves out of its way, can come under the finger: for a third of a second it
+  takes no presses, else it pressed Undo unasked.
 - **The route is a list** under "6 to add, 3 in the queue"; a tap on one goes to its town.
   Famous / In between / Hidden and the expeditions are under More.
 - It starts at the size a PC shows the whole map, around the song that plays.
