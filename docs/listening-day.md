@@ -96,4 +96,4 @@ clock is discussed after it; nothing is built before that.
 
 - [x] `tests/board/check.py` with the picture on: 30 of 30 passed, 28 December
   2026, bundle 20261228201202 (44.1 to 192 kHz, rate changes, impatient clicks)
-- [ ] the same with the HDMI cable out
+- [x] the same with the HDMI cable out: 30 of 30, same evening
