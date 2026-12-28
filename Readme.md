@@ -74,8 +74,7 @@ EasyLink): the SiI9022A has a CEC controller, which patch 0012 adds to
 (stop tvscreen first). After the cable or the TV was away, the program that
 shows the picture has to ask for the modes again, or the remote has no address.
 A Panasonic of 2011 passes the keys on only after it is told that a menu is
-open (`<Menu Status>`, sent with every picture and every claim), and only with
-VIERA Link on in its settings.
+open (`<Menu Status>`, sent with every picture and every claim).
 
 `tvscreen` is the page on the TV: a large cover, the song, and six favourites
 (`/etc/tvscreen.conf`, or `/data/etc/tvscreen.conf` for this box alone).
@@ -96,7 +95,9 @@ VIERA Link on in its settings.
   Hence the caches and the parts drawn on their own.
 - `tvscreen --png x.png --api http://BOX --favourites 1` draws it on a PC.
 
-Not tried on the board yet (2026-12-28), only in QEMU with simulated hardware.
+Tried on the board on 2026-12-28 with a Panasonic of 2011: 1080p60, colours,
+edges and the remote's arrows and OK. The sound with this PL design is still to
+be listened to, and the Philips to be tried: `docs/listening-day.md`.
 
 ## PL loaded at runtime (FPGA manager)
 
