@@ -15,7 +15,7 @@ class Shelves(unittest.TestCase):
         """The PC makes songs.db: rows from its lists, with the box's finds."""
         f, was = self.d + "/songs.db", ([], [])
         if os.path.exists(f): c = sqlite3.connect(f); was = c.execute("select * from song").fetchall(), c.execute("select * from looked").fetchall(); c.close()
-        out = {(k, songs.title(t)): (k, songs.title(t), t, i, "", r, 0) for r, (k, t, i) in enumerate(rows)}
+        out = {(k, songs.title(t)): (k, songs.title(t), t, i, "", r) for r, (k, t, i) in enumerate(rows)}
         out, l = songsdb.merge(out, was, box or {"song": [], "looked": [], "memory": {}}, self.t); songsdb.write(f, out, {**l, **dict(looked)})
 
     def home(self):
@@ -60,6 +60,20 @@ class Shelves(unittest.TestCase):
 
     def test_the_boxs_word_counts(self):
         self.pc([("a", "One", "old")]); s = self.box(); s.put("a", [S("One", "new")]); self.assertEqual(s.uri("a", "One"), "spotify:track:new"); self.pc([("a", "One", "old")], box=self.home()); self.assertEqual(self.box().uri("a", "One"), "spotify:track:new")
+
+    def dates(self): c = sqlite3.connect(self.d + "/songs.db"); r = {x[0]: x[1:] for x in c.execute("select t, at - 1800000000, src, sure from song")}; c.close(); return r
+
+    def test_every_address_has_its_date_and_who_filled_it_in(self):
+        self.pc([("a", "One", "1")]); self.assertEqual(self.dates(), {"One": (0, "listenbrainz", 0)})       # the first time: who knows since when
+        self.t += 50; self.box().put("a", [S("Two", "2")]); self.t += 50; self.pc([("a", "One", "1"), ("a", "Three", "3")], box=self.home()); self.assertEqual(self.dates(), {"One": (0, "listenbrainz", 0), "Two": (50, "box", 1), "Three": (100, "listenbrainz", 1)})
+        self.t += 50; self.pc([("a", "One", "new"), ("a", "Three", "3")]); self.assertEqual(self.dates(), {"One": (150, "listenbrainz", 1), "Two": (50, "box", 1), "Three": (100, "listenbrainz", 1)})
+
+    def test_a_file_from_before_there_were_dates(self):
+        c = sqlite3.connect(self.d + "/songs.db"); c.executescript("create table song (k, n, t, id, img, r, at); create table looked (k, at); insert into song values ('a', 'one', 'One', '1', '', 0, 0), ('a', 'two', 'Two', '2', '', 0, 1700000000)"); c.commit(); c.close()
+        self.pc([("a", "One", "1")]); self.assertEqual(self.dates(), {"One": (0, "listenbrainz", 0), "Two": (0, "box", 0)})
+
+    def test_a_find_the_pc_never_got_stays(self):
+        s = self.box(); s.put("a", [S("One", "box")]); self.t += 50; self.pc([("a", "One", "lb")]); self.assertEqual(self.box().uri("a", "One"), "spotify:track:box")
 
     def test_the_pc_lost_its_file(self):
         self.pc(); self.box().put("a", [S("One", "1")]); self.pc(box=self.home()); box = self.home(); os.rename(self.d + "/songs.db", self.d + "/x"); self.pc(box=box); self.assertEqual(self.box().uri("a", "One"), "spotify:track:1")

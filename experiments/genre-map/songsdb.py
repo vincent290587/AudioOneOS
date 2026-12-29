@@ -5,7 +5,8 @@
 
 send.sh does this. From the PC's lists (pool, more, tops, setlists, with uris.json), and
 from the box's own searches (finds.db there), which stay in songs.db: when both know a
-song, the box's word counts, for it asked Spotify itself. If songs.db is lost, the
+song, the box's word counts, for it asked Spotify itself. Each address has the date it was
+filled in, and by whom (box/shelf.py says how). If songs.db is lost, the
 box's copy is where they are. Nothing in it says what was heard or liked."""
 import json, os, sqlite3, subprocess, sys, time
 sys.path.insert(0, "box"); sys.dont_write_bytecode = True
@@ -20,7 +21,7 @@ g = os.path.expanduser("~/genre-map/"); out = {"song": [], "looked": [], "memory
 for f in ("site/songs.db", "finds.db"):
     if os.path.exists(g + f):
         c = sqlite3.connect("file:%s?mode=ro" % (g + f), uri=True, timeout=20)
-        out["song"] += c.execute("select * from song where at > 0").fetchall(); out["looked"] += c.execute("select * from looked").fetchall()
+        out["song"] += c.execute("select * from song where src = 'box'").fetchall(); out["looked"] += c.execute("select * from looked").fetchall()
 try: out["memory"] = {k: m["more"] for k, m in json.load(open(g + "memory.json")).items() if m.get("more")}
 except FileNotFoundError: pass
 print(json.dumps(out))
@@ -38,7 +39,7 @@ def lists():
     uris, out = load("uris.json", {}), {}
     def add(a, t, img, r):
         k, n = key(a), title(t); i = uris.get(k + "/" + n)
-        if i and ((k, n) not in out or r < out[k, n][5]): out[k, n] = (k, n, t, i, img or (out[k, n][4] if (k, n) in out else ""), r, 0)
+        if i and ((k, n) not in out or r < out[k, n][5]): out[k, n] = (k, n, t, i, img or (out[k, n][4] if (k, n) in out else ""), r)
     for x in load("tops.json", {}).values():
         for r, s in enumerate(x["s"]): add(x["a"], s[0], s[3], r)
     for p in load("pool.json", []) + load("more.json", []):
@@ -51,17 +52,22 @@ def lists():
 
 
 def merge(out, was, box, now):
-    """out: the lists' rows, to which the box's are added. was: songs.db so
-    far, (songs, looked); box: what fetch says."""
-    looked = {}
-    for x in sorted([r for r in was[0] if r[6]] + [tuple(r) for r in box["song"]], key=lambda r: r[6]):       # the later word counts
+    """out: the lists' rows, without a date, to which the box's are added. was:
+    songs.db so far, (songs, looked); box: what fetch says."""
+    now, looked = int(now), {}
+    # until 2026-12-29 there were no dates, only 0 for the lists' songs
+    was = [r if len(r) > 7 else (*r[:6], now, "box" if r[6] else "listenbrainz", 0) for r in was[0]], was[1]
+    old = {(r[0], r[1]): r for r in was[0] if r[7] == "listenbrainz"}
+    for i, r in out.items():        # the same address keeps its date
+        o = old.get(i); out[i] = (*r, *(o[6:] if o and o[3] == r[3] else (now, "listenbrainz", int(bool(was[0])))))
+    for x in sorted([r for r in was[0] if r[7] == "box"] + [tuple(r) for r in box["song"]], key=lambda r: r[6]):       # the later word counts
         if x[3]: out[x[0], x[1]] = x
-        elif now - x[6] < AGAIN and not (o := out.get((x[0], x[1])) or (0,) * 7)[6]: out[x[0], x[1]] = x         # Spotify hasn't got it
+        elif now - x[6] < AGAIN and (x[0], x[1]) not in out: out[x[0], x[1]] = x         # Spotify hasn't got it
     for k, at in [*was[1], *box["looked"]]: looked[k] = max(at, looked.get(k, 0))
     for k, l in box["memory"].items():
         for r, s in enumerate(l):
             i = (s.get("uri") or "").rpartition(":")[2]
-            if i and (k, title(s["t"])) not in out: out[k, title(s["t"])] = (k, title(s["t"]), s["t"], i, short(s.get("img") or ""), r, int(now))
+            if i and (k, title(s["t"])) not in out: out[k, title(s["t"])] = (k, title(s["t"]), s["t"], i, short(s.get("img") or ""), r, now, "box", 0)
     return out, looked
 
 
@@ -71,7 +77,7 @@ def write(file, out, looked):
     c = sqlite3.connect(new)
     with c:
         c.executescript(SCHEMA)
-        c.executemany("insert into song values (?, ?, ?, ?, ?, ?, ?)", out.values()); c.executemany("insert into looked values (?, ?)", looked.items())
+        c.executemany("insert into song values (?, ?, ?, ?, ?, ?, ?, ?, ?)", out.values()); c.executemany("insert into looked values (?, ?)", looked.items())
     c.execute("vacuum"); c.close(); os.replace(new, file)
 
 
@@ -83,7 +89,9 @@ def main():
     out, looked = merge(lists(), was, box, time.time())
     if len(out) < .8 * len(was[0]): sys.exit("Only %d songs, there were %d: is a list missing? songs.db is as it was" % (len(out), len(was[0])))
     write(FILE, out, looked)
-    print(len(out), "songs by", len({k for k, _ in out}), "artists;", sum(r[6] > 0 for r in out.values()), "found by the box,", sum(not r[3] for r in out.values()), "not on Spotify;", os.path.getsize(FILE) // 1024, "KB")
+    print(len(out), "songs by", len({k for k, _ in out}), "artists;", sum(r[7] == "box" for r in out.values()), "found by the box,", sum(not r[3] for r in out.values()), "not on Spotify;", os.path.getsize(FILE) // 1024, "KB")
+    day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t)); l = [r[6] for r in out.values()]
+    print("filled in from", day(min(l)), "to", day(max(l)) + ";", sum(r[6] >= time.time() - 86400 and r[8] for r in out.values()), "in the last day;", sum(not r[8] for r in out.values()), "then or earlier")
 
 
 if __name__ == "__main__": main()

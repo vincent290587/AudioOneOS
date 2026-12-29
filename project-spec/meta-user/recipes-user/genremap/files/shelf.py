@@ -11,8 +11,9 @@ AGAIN = 30 * 86400      # not on Spotify, or few songs: look again after this lo
 LEAST = 3               # so many songs of an artist will do without a search
 SPOTIFY, COVERS = "spotify:track:", "https://coverartarchive.org/release/"
 # k, n: artist and title as songs.key and songs.title write them. id: Spotify's, "" if it
-# hasn't the song. r: the best known first. at: when the box found it, 0: from the PC's lists
-SCHEMA = """create table if not exists song (k text, n text, t text, id text, img text, r integer, at integer, primary key (k, n)) without rowid;
+# hasn't the song. r: the best known first. at: when the address was filled in (s); sure 0: then or
+# earlier. src: "box", by a search on Spotify, or "listenbrainz"
+SCHEMA = """create table if not exists song (k text, n text, t text, id text, img text, r integer, at integer, src text, sure integer, primary key (k, n)) without rowid;
 create table if not exists looked (k text primary key, at integer) without rowid;"""
 log = logging.getLogger("route")
 
@@ -65,7 +66,7 @@ class Shelf:
         try:
             with self.lock, self.finds as f:
                 for k, n, at in f.execute("select k, n, at from song").fetchall():
-                    if self.files[0].execute("select 1 from song where k = ? and n = ? and at >= ?", (k, n, at)).fetchone():
+                    if self.files[0].execute("select 1 from song where k = ? and n = ? and at >= ? and src = 'box'", (k, n, at)).fetchone():
                         f.execute("delete from song where k = ? and n = ?", (k, n))
                 for k, at in f.execute("select k, at from looked").fetchall():
                     if self.files[0].execute("select 1 from looked where k = ? and at >= ?", (k, at)).fetchone():
@@ -117,7 +118,7 @@ class Shelf:
                     was = have.get(n)
                     if was and was[1] and (was[1] == i or not i):
                         continue                    # known already
-                    f.execute("insert or replace into song values (?, ?, ?, ?, ?, ?, ?)", (k, n, s["t"], i, short(s.get("img") or ""), r if looked else 60, now))
+                    f.execute("insert or replace into song values (?, ?, ?, ?, ?, ?, ?, 'box', 1)", (k, n, s["t"], i, short(s.get("img") or ""), r if looked else 60, now))
                 if looked:
                     f.execute("insert or replace into looked values (?, ?)", (k, now))
         except sqlite3.Error as e:                  # a full card: it goes on

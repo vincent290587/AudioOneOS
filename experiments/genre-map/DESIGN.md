@@ -221,7 +221,8 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   writes `songs.db`, the box only `finds.db`, what it had to search for since the last map.
   `send.sh` brings the finds home first, and the box drops those that the new `songs.db`
   has. So either can be away or lost for months. The box's word counts over ListenBrainz's; "not on
-  Spotify" holds for 30 days. Nothing in it says what was heard or liked. (`towns.json` still has
+  Spotify" holds for 30 days. Every address has the date it was filled in and by whom, so that old ones can be
+  checked again some day. Nothing in it says what was heard or liked. (`towns.json` still has
   songs too, for a box with an older service.)
 - **One count for the whole box.** The quota is the developer account's, for all its
   programs, so `audiolib` (starred songs) and this service count in one file,
