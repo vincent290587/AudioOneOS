@@ -34,9 +34,10 @@ def title(t):
 
 
 class Songs:
-    def __init__(self, client, towns, file=None, rng=None):
+    def __init__(self, client, towns, file=None, rng=None, shelf=None):
         self.c, self.towns, self.file, self.rng = client, towns, file, rng or random.Random()
         self.lock, self.mem, self.changed = threading.RLock(), {}, False
+        self.shelf = shelf      # songs known by their address (shelf.py)
         self.stars = {}         # artist -> songs starred on the box
         self.new = {}           # towns founded since the map was made (living.py)
         self.by = {}
@@ -52,7 +53,12 @@ class Songs:
             m = self.mem.get(t["k"])
             if m and m["more"] and len(m["more"]) < KEEP:
                 have = {title(s["t"]) for s in m["more"]}
-                m["more"] += [dict(s) for s in t.get("more") or [] if title(s["t"]) not in have][:KEEP - len(m["more"])]
+                m["more"] += [dict(s) for s in self.ready(t) if title(s["t"]) not in have][:KEEP - len(m["more"])]
+
+    def ready(self, t):
+        """The songs of a town's artist that need no search."""
+        l = self.shelf.songs(t["k"])[:KEEP] if self.shelf else []
+        return l if len(l) >= 3 or not t.get("more") else t["more"]
 
     def settle(self, i, t):
         """A new town, or a change to one."""
@@ -127,6 +133,8 @@ class Songs:
             return []
         used = set(m["heard"]) | set(m["gone"]) | {title(s["t"]) for x, s in m["next"].items() if x != i}
         known = {title(s["t"]): s for s in (m["more"] or []) + self.liked(t)}
+        for s in self.shelf.songs(t["k"]) if self.shelf else []:
+            known.setdefault(title(s["t"]), s)
         return [{"t": n, "uri": known.get(title(n), {}).get("uri") or (t.get("uris") or {}).get(n, ""), "img": known.get(title(n), {}).get("img", ""), "night": True if t.get("night") else "live"} for n in first if title(n) not in used]
 
     def draw(self, i, ask, concert=True):
@@ -137,8 +145,8 @@ class Songs:
         t = self.towns[i]
         with self.lock:
             m = self.of(t["k"])
-            if m["more"] is None and t.get("more"):     # known from the PC: no search
-                m["more"], self.changed = [dict(x) for x in t["more"]], True
+            if m["more"] is None and (l := self.ready(t)):      # no search
+                m["more"], self.changed = [dict(x) for x in l], True
             night, n = self.night(i, m) if concert else [], m["next"].get(i)
             if n and (n.get("night") or not night):     # else drawn before the concert was known
                 return n

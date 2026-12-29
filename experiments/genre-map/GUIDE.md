@@ -126,6 +126,10 @@ Artists of whom few songs are known: `python3 tops.py` asks ListenBrainz for the
 played ones, 15 minutes at a time; again until nothing is left, then `build.py`. It needs
 the user token of a free ListenBrainz account (their site, Settings) in `~/listenbrainz.token`.
 
+All of them go into `songs.db`, which `send.sh` makes and sends, after fetching what the box
+found by itself. How it stands: `python3 songsdb.py`. If the file is lost, `./send.sh`
+gets the box's finds back from the copy there; the rest comes from the lists here.
+
 How many searches the box did, and when Spotify said no: `ssh` to it, `audiolib searches`.
 Before trying things out there, `audiolib searches allow 15 60`: no more than 15 in the
 next hour, for all of the box together; `audiolib searches allow` ends that.

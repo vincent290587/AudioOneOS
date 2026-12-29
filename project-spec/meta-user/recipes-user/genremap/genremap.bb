@@ -12,6 +12,7 @@ SRC_URI = "file://route.py \
            file://living.py \
            file://lineups.py \
            file://voyage.py \
+           file://shelf.py \
            file://genremap.init \
           "
 
@@ -30,9 +31,10 @@ do_install() {
     install -m 0644 ${S}/living.py ${D}${datadir}/genremap/living.py
     install -m 0644 ${S}/lineups.py ${D}${datadir}/genremap/lineups.py
     install -m 0644 ${S}/voyage.py ${D}${datadir}/genremap/voyage.py
+    install -m 0644 ${S}/shelf.py ${D}${datadir}/genremap/shelf.py
     install -m 0755 ${S}/genremap.init ${D}${sysconfdir}/init.d/genremap
 }
 
 RDEPENDS:${PN} = "audiolib soloist python3-core python3-json python3-logging \
                   python3-io python3-netclient python3-netserver \
-                  python3-threading"
+                  python3-threading python3-sqlite3"

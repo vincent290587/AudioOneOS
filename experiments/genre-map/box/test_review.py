@@ -1,6 +1,7 @@
 """Faults looked for in the review of 27 December 2026, one test each."""
 import json, os, random, tempfile, threading, unittest
 import route, songs as packs
+import shelf
 from test_route import Fake, TOWNS, U, here, liked, songs
 
 
@@ -133,7 +134,7 @@ class Review(unittest.TestCase):
     def client(self, api, spare=9):
         """The real Client, without its Spotify."""
         class LinkBusy(Exception): pass
-        c = route.Client.__new__(route.Client); q = [0.0]
+        c = route.Client.__new__(route.Client); q = [0.0]; c.shelf = shelf.Shelf()
         c.link = type("L", (), {"token": staticmethod(lambda: "t"), "api": staticmethod(c.api), "searches": type("S", (), {"until": staticmethod(lambda: q[0]), "spare": staticmethod(lambda w: spare)})})
         c.renew, c._api = threading.Lock(), lambda *a, **k: api(q, LinkBusy, *a, **k); return c
 
@@ -161,7 +162,7 @@ class Review(unittest.TestCase):
             if p == "/search": return {"artists": {"items": [{"id": i, "name": n} for i, n in artists]}} if query["type"] == "artist" else {"tracks": {"items": []}}
             if p.startswith("/artists/"): i = p.split("/")[2]; return {"items": [{"id": i + "A", "images": []}, {"id": i + "B", "images": []}]}
             a = p.split("/")[2]; return {"items": [{"name": "%s song %d" % (a, n), "uri": "u:%s%d" % (a, n), "artists": [{"id": a[:-1]}]} for n in range(3)]}
-        c = route.Client.__new__(route.Client); c.link = type("L", (), {"api": staticmethod(api)})
+        c = route.Client.__new__(route.Client); c.shelf = shelf.Shelf(); c.link = type("L", (), {"api": staticmethod(api)})
         return [x["t"] for x in c.songs_of({"a": name, "t": "", "uri": "", "liked": []})]
 
     def test_a_short_name_drowned_by_others_is_found_by_its_albums(self):

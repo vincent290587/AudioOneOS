@@ -19,6 +19,7 @@ several; a button puts them in Spotify's queue. It isn't a background picture: t
 | Building | `build.py` | puts it all into one `index.html`, and `towns.json` for the box |
 | The page | `page.html` | map, drawing, picking the towns of a line |
 | The service | `box/route.py` | keeps the staging area, finds songs, commits them to Spotify's queue |
+| Songs | `songsdb.py`, `box/shelf.py` | all known Spotify addresses: `songs.db` from the PC, `finds.db` from the box |
 | Voyages | `crew.py`, `box/voyage.py` | who can come along (PC); the course and its artists (box) |
 | The draw | `box/songs.py` | which song a town plays, and what was heard |
 
@@ -215,6 +216,13 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   town never searches; and when Spotify says to wait, the box does, finds
   the songs it has addresses for, and keeps the others in staging. Adding to the
   queue doesn't count as a search.
+- **Nothing is searched twice.** `songs.db` has all songs whose address is known, some
+  7,000 artists, on the map or not. Two files, each with one writer (user: "who updates it?"): the PC
+  writes `songs.db`, the box only `finds.db`, what it had to search for since the last map.
+  `send.sh` brings the finds home first, and the box drops those that the new `songs.db`
+  has. So either can be away or lost for months. The box's word counts over ListenBrainz's; "not on
+  Spotify" holds for 30 days. Nothing in it says what was heard or liked. (`towns.json` still has
+  songs too, for a box with an older service.)
 - **One count for the whole box.** The quota is the developer account's, for all its
   programs, so `audiolib` (starred songs) and this service count in one file,
   `searches.json` beside the login, which outlives a restart. When Spotify says no after a
@@ -275,7 +283,7 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 
 ## Tests
 
-    cd box; python3 -B -m unittest test_route test_review test_living test_voyage test_evenings
+    cd box; python3 -B -m unittest test_route test_review test_living test_voyage test_shelf test_evenings
     cd tests; for i in 1 2 3 4; do node test_page.mjs $i/4 & done; wait
 
 - `test_route.py`, `test_review.py`: the rules above, one by one.

@@ -9,7 +9,7 @@ Spotify's client can add there but not take away. It uses the installed
 audiolib's code to search Spotify and to follow its client."""
 import difflib, functools, importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import living, songs, voyage
+import living, shelf, songs, voyage
 
 CTL = "/usr/bin/soloist-ctl"
 MEMORY = os.path.expanduser("~/genre-map/memory.json")    # what was heard; stays over reboots
@@ -18,6 +18,7 @@ ROUTE = os.path.expanduser("~/genre-map/route.json")
 COMING = os.path.expanduser("~/genre-map/festivals.json")
 SETLISTFM = os.path.expanduser("~/genre-map/setlistfm.key")
 SETTLERS = os.path.expanduser("~/genre-map/settlers.json")
+FINDS = os.path.expanduser("~/genre-map/finds.db")
 VOYAGES = os.path.expanduser("~/genre-map/voyages.json")
 log = logging.getLogger("route")
 
@@ -66,9 +67,10 @@ class Busy(RuntimeError):
 
 
 class Client:
-    """Spotify's client on the box."""
+    """Spotify's client on the box. shelf: the songs known already."""
 
-    def __init__(self, lib):
+    def __init__(self, lib, known=None):
+        self.shelf = known or shelf.Shelf()
         self.spotify, self.link = lib.Spotify(), lib.SpotifyLink(type("Stars", (), {"items": []})())
         self.spotify.start()
         # audiolib counts the searches, waits when Spotify says so, and keeps
@@ -123,10 +125,26 @@ class Client:
         return q
 
     def find(self, song, artist):
-        return self.link.match({"title": song["t"], "artist": artist})[0]
+        """A song's address, or None if Spotify hasn't got it."""
+        k = songs.key(artist)
+        uri = self.shelf.uri(k, song["t"])
+        if uri is None:
+            uri = self.link.match({"title": song["t"], "artist": artist})[0] or ""
+            self.shelf.put(k, [{"t": song["t"], "uri": uri}])
+        return uri or None
 
     def songs_of(self, town):
-        """More songs of the town's artist. Known by a track of theirs, since
+        """More songs of the town's artist, from the shelf if it has some."""
+        k = songs.key(town["a"])
+        l = self.shelf.songs(k)
+        if len(l) < shelf.LEAST and not self.shelf.looked(k):
+            got = self.search(town)
+            self.shelf.put(k, got, True)
+            l = max(self.shelf.songs(k), got, key=len)      # the shelf's, unless it can't be written
+        return l[:songs.KEEP]
+
+    def search(self, town):
+        """Spotify's songs of an artist. Known by a track of theirs, since
         artists share names."""
         uri = next((x["uri"] for x in (town.get("liked") or []) + [town] if x.get("uri")), None) or (self.find(town, town["a"]) if town["t"] else None)
         api, who = self.link.api, None
@@ -866,11 +884,11 @@ def main():
     folder, port = os.path.abspath(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 8099
     srv = ThreadingHTTPServer(("", port), Handler)
     srv.daemon_threads = True
-    client = Client(load_audiolib())
+    client = Client(load_audiolib(), shelf.Shelf(os.path.join(folder, "songs.db"), FINDS))
     towns = os.path.join(folder, "towns.json")
     was = os.stat(towns).st_mtime_ns
     with open(towns) as f:
-        pick = songs.Songs(client, json.load(f), MEMORY)
+        pick = songs.Songs(client, json.load(f), MEMORY, shelf=client.shelf)
     # before the route: it may lead to a settler, or a festival to come
     training = living.Training(pick, os.path.join(folder, "coming.json"), COMING, SETLISTFM)
     training.taste = taste = living.Taste(os.path.join(folder, "taste.json"))
