@@ -19,7 +19,7 @@ several; a button puts them in Spotify's queue. It isn't a background picture: t
 | Building | `build.py` | puts it all into one `index.html`, and `towns.json` for the box |
 | The page | `page.html` | map, drawing, picking the towns of a line |
 | The service | `box/route.py` | keeps the staging area, finds songs, commits them to Spotify's queue |
-| Songs | `songsdb.py`, `box/shelf.py` | all known Spotify addresses: `songs.db` from the PC, `finds.db` from the box |
+| Songs | `songsdb.py`, `box/shelf.py`, `box/nightly.py` | all known Spotify addresses: `songs.db` from the PC, `finds.db` from the box |
 | Voyages | `crew.py`, `box/voyage.py` | who can come along (PC); the course and its artists (box) |
 | The draw | `box/songs.py` | which song a town plays, and what was heard |
 
@@ -221,9 +221,15 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   writes `songs.db`, the box only `finds.db`, what it had to search for since the last map.
   `send.sh` brings the finds home first, and the box drops those that the new `songs.db`
   has. So either can be away or lost for months. The box's word counts over ListenBrainz's; "not on
-  Spotify" holds for 30 days. Every address has the date it was filled in and by whom, so that old ones can be
-  checked again some day. Nothing in it says what was heard or liked. (`towns.json` still has
+  Spotify" holds for 30 days. Every address has the date it was filled in and by whom. Nothing in it says what was heard or liked. (`towns.json` still has
   songs too, for a box with an older service.)
+- **The box fills its songs at night** (user; `nightly.py`). From 3 to 5, when nothing plays
+  from any source and hasn't for ten minutes, it asks ListenBrainz about artists with fewer than three songs,
+  then about those asked or filled in longest ago, more than 90 days. 500 artists at most.
+  One question at a time, with the PC's rests when they are busy; music ends it at once. The PC's
+  collectors keep out of those hours, for the two count as one there. It writes only
+  `finds.db`, as "nightly": that counts over the PC's lists, but never over what a search on
+  Spotify gave. An address stays as long as ListenBrainz still names it for the song.
 - **One count for the whole box.** The quota is the developer account's, for all its
   programs, so `audiolib` (starred songs) and this service count in one file,
   `searches.json` beside the login, which outlives a restart. When Spotify says no after a

@@ -1,8 +1,8 @@
 """The songs known by their Spotify address, so that nothing is searched twice.
 
 Two files, each with one writer: songs.db comes with the map from the PC
-(songsdb.py) and is only read here; finds.db is what this box had to search for
-since. The next map brings them home, and then they leave finds.db.
+(songsdb.py) and is only read here; finds.db is what this box had to search for,
+or asked ListenBrainz at night (nightly.py), since. The next map brings them home, and then they leave finds.db.
 Nothing in them says what was heard or liked."""
 import json, logging, os, sqlite3, threading, time
 import songs
@@ -12,9 +12,12 @@ LEAST = 3               # so many songs of an artist will do without a search
 SPOTIFY, COVERS = "spotify:track:", "https://coverartarchive.org/release/"
 # k, n: artist and title as songs.key and songs.title write them. id: Spotify's, "" if it
 # hasn't the song. r: the best known first. at: when the address was filled in (s); sure 0: then or
-# earlier. src: "box", by a search on Spotify, or "listenbrainz"
+# earlier. src: "box", by a search on Spotify; "listenbrainz", from the PC's lists; "nightly", from
+# ListenBrainz too, by this box (nightly.py)
 SCHEMA = """create table if not exists song (k text, n text, t text, id text, img text, r integer, at integer, src text, sure integer, primary key (k, n)) without rowid;
 create table if not exists looked (k text primary key, at integer) without rowid;"""
+# when an artist was last asked about at night, and who that is; it stays here
+ASKED = "create table if not exists asked (k text primary key, at integer, mb text) without rowid;"
 log = logging.getLogger("route")
 
 
@@ -55,7 +58,7 @@ class Shelf:
     @staticmethod
     def open(file):
         c = sqlite3.connect(file, check_same_thread=False, timeout=5)
-        c.executescript(SCHEMA)
+        c.executescript(SCHEMA + ASKED)
         c.execute("select 1 from song limit 1").fetchone()
         return c
 
@@ -66,7 +69,7 @@ class Shelf:
         try:
             with self.lock, self.finds as f:
                 for k, n, at in f.execute("select k, n, at from song").fetchall():
-                    if self.files[0].execute("select 1 from song where k = ? and n = ? and at >= ? and src = 'box'", (k, n, at)).fetchone():
+                    if self.files[0].execute("select 1 from song where k = ? and n = ? and at >= ? and src <> 'listenbrainz'", (k, n, at)).fetchone():
                         f.execute("delete from song where k = ? and n = ?", (k, n))
                 for k, at in f.execute("select k, at from looked").fetchall():
                     if self.files[0].execute("select 1 from looked where k = ? and at >= ?", (k, at)).fetchone():
@@ -84,9 +87,9 @@ class Shelf:
                     log.warning("songs: %s", e)
         return out
 
-    def rows(self, k):
-        """title -> (t, id, img, r, at) of an artist"""
-        return {x[0]: x[1:] for x in self.ask("select n, t, id, img, r, at from song where k = ?", (k,))}
+    def rows(self, k, src=False):
+        """title -> (t, id, img, r, at) of an artist, and src if asked for"""
+        return {x[0]: x[1:] for x in self.ask("select n, t, id, img, r, at%s from song where k = ?" % (", src" if src else ""), (k,))}
 
     def songs(self, k):
         """The artist's songs that Spotify has, the best known first."""
@@ -123,3 +126,32 @@ class Shelf:
                     f.execute("insert or replace into looked values (?, ?)", (k, now))
         except sqlite3.Error as e:                  # a full card: it goes on
             log.warning("finds: %s", e)
+
+    # -- for the nights (nightly.py) --
+
+    def count(self):
+        """artist -> (songs that Spotify has, the oldest address that isn't the box's own)"""
+        out = {}
+        for k, n, at in self.ask("select k, count(*), min(case when src <> 'box' then at end) from song where id <> '' group by k", ()):
+            m, first = out.get(k, (0, None))
+            out[k] = m + n, min((x for x in (first, at) if x), default=None)
+        return {k: (n, at or time.time()) for k, (n, at) in out.items()}
+
+    def asked(self):
+        with self.lock:
+            return {k: (at, mb) for k, at, mb in self.finds.execute("select k, at, mb from asked")} if self.finds else {}
+
+    def asked_since(self, t):
+        with self.lock:
+            return self.finds.execute("select count(*) from asked where at >= ?", (int(t),)).fetchone()[0]
+
+    def learn(self, k, l, mb):
+        """What ListenBrainz said about an artist. l: [(n, t, id, img, r)]. A song that
+        the box has searched for itself in the meantime stays as it is."""
+        now = int(time.time())
+        with self.lock, self.finds as f:
+            have = self.rows(k, True)
+            for n, t, i, img, r in l:
+                if n not in have or not have[n][1] or have[n][5] != "box":
+                    f.execute("insert or replace into song values (?, ?, ?, ?, ?, ?, ?, 'nightly', 1)", (k, n, t, i, img, r, now))
+            f.execute("insert or replace into asked values (?, ?, ?)", (k, now, mb))

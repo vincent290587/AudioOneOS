@@ -21,7 +21,7 @@ g = os.path.expanduser("~/genre-map/"); out = {"song": [], "looked": [], "memory
 for f in ("site/songs.db", "finds.db"):
     if os.path.exists(g + f):
         c = sqlite3.connect("file:%s?mode=ro" % (g + f), uri=True, timeout=20)
-        out["song"] += c.execute("select * from song where src = 'box'").fetchall(); out["looked"] += c.execute("select * from looked").fetchall()
+        out["song"] += c.execute("select * from song where src <> 'listenbrainz'").fetchall(); out["looked"] += c.execute("select * from looked").fetchall()
 try: out["memory"] = {k: m["more"] for k, m in json.load(open(g + "memory.json")).items() if m.get("more")}
 except FileNotFoundError: pass
 print(json.dumps(out))
@@ -60,7 +60,7 @@ def merge(out, was, box, now):
     old = {(r[0], r[1]): r for r in was[0] if r[7] == "listenbrainz"}
     for i, r in out.items():        # the same address keeps its date
         o = old.get(i); out[i] = (*r, *(o[6:] if o and o[3] == r[3] else (now, "listenbrainz", int(bool(was[0])))))
-    for x in sorted([r for r in was[0] if r[7] == "box"] + [tuple(r) for r in box["song"]], key=lambda r: r[6]):       # the later word counts
+    for x in sorted([r for r in was[0] if r[7] != "listenbrainz"] + [tuple(r) for r in box["song"]], key=lambda r: (r[7] == "box", r[6])):       # the later word counts, and a search most
         if x[3]: out[x[0], x[1]] = x
         elif now - x[6] < AGAIN and (x[0], x[1]) not in out: out[x[0], x[1]] = x         # Spotify hasn't got it
     for k, at in [*was[1], *box["looked"]]: looked[k] = max(at, looked.get(k, 0))
@@ -89,7 +89,7 @@ def main():
     out, looked = merge(lists(), was, box, time.time())
     if len(out) < .8 * len(was[0]): sys.exit("Only %d songs, there were %d: is a list missing? songs.db is as it was" % (len(out), len(was[0])))
     write(FILE, out, looked)
-    print(len(out), "songs by", len({k for k, _ in out}), "artists;", sum(r[7] == "box" for r in out.values()), "found by the box,", sum(not r[3] for r in out.values()), "not on Spotify;", os.path.getsize(FILE) // 1024, "KB")
+    print(len(out), "songs by", len({k for k, _ in out}), "artists;", sum(r[7] == "box" for r in out.values()), "found by the box,", sum(r[7] == "nightly" for r in out.values()), "at night,", sum(not r[3] for r in out.values()), "not on Spotify;", os.path.getsize(FILE) // 1024, "KB")
     day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t)); l = [r[6] for r in out.values()]
     print("filled in from", day(min(l)), "to", day(max(l)) + ";", sum(r[6] >= time.time() - 86400 and r[8] for r in out.values()), "in the last day;", sum(not r[8] for r in out.values()), "then or earlier")
 

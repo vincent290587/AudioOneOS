@@ -13,6 +13,7 @@ SRC_URI = "file://route.py \
            file://lineups.py \
            file://voyage.py \
            file://shelf.py \
+           file://nightly.py \
            file://genremap.init \
           "
 
@@ -32,6 +33,7 @@ do_install() {
     install -m 0644 ${S}/lineups.py ${D}${datadir}/genremap/lineups.py
     install -m 0644 ${S}/voyage.py ${D}${datadir}/genremap/voyage.py
     install -m 0644 ${S}/shelf.py ${D}${datadir}/genremap/shelf.py
+    install -m 0644 ${S}/nightly.py ${D}${datadir}/genremap/nightly.py
     install -m 0755 ${S}/genremap.init ${D}${sysconfdir}/init.d/genremap
 }
 

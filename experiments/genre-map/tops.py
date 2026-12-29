@@ -11,10 +11,10 @@ scrapers overran them. When they are busy it rests, and goes on (collect_lib.py)
 import json, os, sys, time, urllib.error
 sys.path.insert(0, "box"); sys.dont_write_bytecode = True
 from collect_lib import LB, Later, fetch
-from songs import key, title, ODD
+from songs import key, title
+from nightly import PLAIN as FEW, top       # artists with fewer known songs than FEW
 import uris
 from living import Web
-FEW, SONGS = 6, 15       # artists with fewer known songs than this; how many to ask for
 TOKEN = open(os.path.expanduser("~/listenbrainz.token")).read().strip() if os.path.exists(os.path.expanduser("~/listenbrainz.token")) else ""
 load = lambda f, d: json.load(open(f)) if os.path.exists(f) else d
 
@@ -29,15 +29,7 @@ class Who(Web):
     def ask(self, url, body=None): return ask(url)
 
 
-def songs(mbid):
-    """[title, album, recording, "release/cover"], the most played first, plain editions only if there are enough"""
-    out = {}
-    for x in ask(LB + "/popularity/top-recordings-for-artist/" + mbid) or []:
-        if not x.get("recording_name") or (x.get("artist_mbids") or [mbid])[0] != mbid: continue       # as a guest
-        out.setdefault(title(x["recording_name"]), [x["recording_name"], x.get("release_name") or "", x["recording_mbid"], "%s/%s" % (x["caa_release_mbid"], x["caa_id"]) if x.get("caa_id") and x.get("caa_release_mbid") else ""])
-        if len(out) >= 3 * SONGS: break
-    l = list(out.values()); plain = [s for s in l if not ODD.search(s[0])]
-    return (plain if len(plain) >= FEW else l)[:SONGS]
+def songs(mbid): return top(ask(LB + "/popularity/top-recordings-for-artist/" + mbid), mbid)
 
 
 def save(tops):

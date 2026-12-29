@@ -136,6 +136,11 @@ Then the scripts here rest, 5, 10, 30, 60, 120 seconds and so on up to half an h
 of it they save what they have, and a later run continues. The box leaves them alone for
 half an hour, then longer. So give them time rather than starting them again.
 
+The box does the same by itself, from 3 to 5 at night when nothing plays, for up to 500 artists: first those
+with few songs, then the oldest addresses. For this it needs the token once: `./send.sh --key`.
+What came of it: on the box, `grep nightly: /var/log/messages`. Off: `touch ~/genre-map/nightly.off` there; on
+again: delete that file. The scripts here wait during those two hours.
+
 How many searches the box did, and when Spotify said no: `ssh` to it, `audiolib searches`.
 Before trying things out there, `audiolib searches allow 15 60`: no more than 15 in the
 next hour, for all of the box together; `audiolib searches allow` ends that.

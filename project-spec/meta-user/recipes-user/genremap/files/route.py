@@ -9,7 +9,7 @@ Spotify's client can add there but not take away. It uses the installed
 audiolib's code to search Spotify and to follow its client."""
 import difflib, functools, importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import living, shelf, songs, voyage
+import living, nightly, shelf, songs, voyage
 
 CTL = "/usr/bin/soloist-ctl"
 MEMORY = os.path.expanduser("~/genre-map/memory.json")    # what was heard; stays over reboots
@@ -208,6 +208,14 @@ class Box:
         n = r.get("now") or {}
         return {"radio": r["id"], "station": r["name"], "title": n.get("title") or r["name"], "artist": n.get("artist") or "", "art": n.get("art") or "",
                 "uri": "radio:%s:%s" % (r["id"], n.get("title") or ""), "status": "playing", "active": True}
+
+    def sounds(self):
+        """Does anything play, whatever the source? Yes, if it can't be told."""
+        try:
+            d = self.ask("/api/status")
+            return d.get("state") in ("PLAYING", "TRANSITIONING") or bool(d["output"]["source"] or d["output"]["bypass"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return True
 
     def entry(self, title, artist):
         """The star of a song, if it has one."""
@@ -881,6 +889,8 @@ def main():
     log.addHandler(h)
     logging.getLogger("searches").addHandler(h)     # audiolib's count of them
     log.setLevel(logging.INFO)
+    os.environ.setdefault("TZ", nightly.ZONE)
+    time.tzset()
     folder, port = os.path.abspath(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 8099
     srv = ThreadingHTTPServer(("", port), Handler)
     srv.daemon_threads = True
@@ -899,6 +909,7 @@ def main():
     srv.route.settlers, srv.route.training, srv.route.voyages = settlers, training, voyages
     threading.Thread(target=training.run, daemon=True).start()
     threading.Thread(target=settlers.run, name="settlers", args=(srv.route.box,), daemon=True).start()
+    threading.Thread(target=nightly.Nightly(pick, srv.route.box.sounds).run, name="nightly", daemon=True).start()
     threading.Thread(target=srv.route.run, daemon=True).start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log.info("the map is on port %d", port)

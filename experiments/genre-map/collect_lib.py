@@ -16,6 +16,10 @@ if os.environ.get("NEW_GENRE") and os.environ["NEW_GENRE"] not in TAGS: TAGS.app
 class Later(Exception): """They stayed busy for longer than we wait."""
 PAUSES = [5, 10, 30, 60, 120, 240, 480, 960, 1800, 1800, 1800]    # s, when they are busy (user); after these two hours it is enough for today
 _one, _last, _sites = threading.RLock(), [-9.0], {}
+def box_time():
+    """The hours of the box's own questions (box/nightly.py): together we'd be too fast"""
+    while 3 <= (t := time.localtime(time.time())).tm_hour < 5:
+        print(time.strftime("%H:%M"), "the box asks now: waiting until 5", flush=True); time.sleep((5 - t.tm_hour) * 3600 - t.tm_min * 60 - t.tm_sec + 1)
 def pace():
     """Their rule: never more than one call a second, all of ours together"""
     with _one: time.sleep(max(0, _last[0] + 1.1 - time.monotonic())); _last[0] = time.monotonic()
@@ -29,6 +33,7 @@ def fetch(url, body=None, headers={}, tries=None):
         n, shed, _s = 0, 0, _sites.setdefault(site, {"busy": 0, "fine": 0, "over": False})
         while True:
             if _s["over"]: raise Later(site + " is busy")
+            if site.endswith("brainz.org"): box_time()
             pace(); wait = 0
             try:
                 with urllib.request.urlopen(urllib.request.Request(url, headers={**ua(url), **headers}, data=None if body is None else json.dumps(body).encode()), timeout=40) as f:
