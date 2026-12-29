@@ -215,6 +215,13 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   town never searches; and when Spotify says to wait, the box does, finds
   the songs it has addresses for, and keeps the others in staging. Adding to the
   queue doesn't count as a search.
+- **One count for the whole box.** The quota is the developer account's, for all its
+  programs, so `audiolib` (starred songs) and this service count in one file,
+  `searches.json` beside the login, which outlives a restart. When Spotify says no after a
+  whole day of counting, the number tells the limit. Settlers, whom nobody waits
+  for, get 40 a day, and none once half of the known limit is used. A search for one
+  that breaks off goes on where it was. A second page of an artist's songs
+  is fetched only if the first has fewer than six.
 - **Two ways to an artist's songs.** The search for songs drowns short names in
   longer ones (Arca in Arcane), so if it gives nothing, the artist is
   searched by name, allowing a small difference in spelling for names of 8 letters or more, and a song in

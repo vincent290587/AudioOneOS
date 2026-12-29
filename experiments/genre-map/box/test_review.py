@@ -130,12 +130,28 @@ class Review(unittest.TestCase):
         while self.r.look(): pass
         self.assertEqual(self.searches, 0)
 
+    def client(self, api, spare=9):
+        """The real Client, without its Spotify."""
+        class LinkBusy(Exception): pass
+        c = route.Client.__new__(route.Client); q = [0.0]
+        c.link = type("L", (), {"token": staticmethod(lambda: "t"), "api": staticmethod(c.api), "searches": type("S", (), {"until": staticmethod(lambda: q[0]), "spare": staticmethod(lambda w: spare)})})
+        c.renew, c._api = threading.Lock(), lambda *a, **k: api(q, LinkBusy, *a, **k); return c
+
     def test_the_client_heeds_the_waiting_time(self):
-        c = route.Client.__new__(route.Client); n = []
-        def api(m, p, **k): n.append(p); raise RuntimeError('GET %s: HTTP 429 {"reason":"QUOTA_EXCEEDED"}' % p)
-        c.quiet, c._api, c.wait, c.renew, c.link = 0.0, api, lambda: 28000, threading.Lock(), type("L", (), {"token": staticmethod(lambda: "t")})
+        n = []
+        def api(q, busy, m, p, **k):
+            n.append(p); q[0] = 33000.0
+            raise busy("HTTP 429") if p == "/search" else RuntimeError("HTTP 500")
+        c = self.client(api)
         for _ in range(5): self.assertRaises(route.Busy, c.api, "GET", "/search")
         self.assertEqual((len(n), c.quiet), (1, 33000)); self.assertRaises(RuntimeError, c.api, "GET", "/tracks/x"); self.assertEqual(len(n), 2)
+
+    def test_a_second_page_only_if_the_first_has_too_few(self):
+        for there, asked in ((10, 1), (3, 2)):
+            n = []
+            def api(q, busy, m, p, query=None, **k):
+                n.append(query["offset"]); return {"tracks": {"items": [{"name": "Song%d" % (x + query["offset"]), "uri": "u:%d" % (x + query["offset"]), "artists": [{"id": "1" if x < there else "2", "name": "Artist" if x < there else "Other"}]} for x in range(10)]}}
+            c = self.client(api); got = c.songs_of({"a": "Artist", "t": "", "uri": "", "liked": []}); self.assertEqual((len(n), len(got)), (asked, there * asked))
 
     # -- artists the search for songs doesn't find --
 
@@ -153,6 +169,12 @@ class Review(unittest.TestCase):
 
     def test_a_name_written_a_little_differently(self):
         self.assertTrue(self.by_albums("Chris Stussy", [("1", "CHRIS STASSY")])); self.assertEqual(self.by_albums("Chris Stussy", [("1", "DJ Stussy"), ("2", "Toman")]), []); self.assertEqual(self.by_albums("Arca", [("1", "Arcane")]), [])
+
+    def test_a_new_map_brings_more_songs_of_an_artist(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + "/m", "w") as f: json.dump({"artist1": {"heard": ["x"], "more": [{"t": "A", "uri": "u:a", "img": ""}]}, "artist2": {"more": None}}, f)
+            T = {i: {**t, "more": [{"t": "A - 2011 Remaster", "uri": "u:b", "img": ""}, {"t": "B", "uri": "u:c", "img": ""}]} for i, t in TOWNS.items()}; p = packs.Songs(self.f, T, d + "/m")
+        self.assertEqual([s["uri"] for s in p.mem["artist1"]["more"]], ["u:a", "u:c"]); self.assertIsNone(p.mem["artist2"]["more"])
 
     def test_nothing_found_is_looked_for_again_after_a_start(self):
         with tempfile.TemporaryDirectory() as d:

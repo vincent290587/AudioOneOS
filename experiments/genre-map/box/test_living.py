@@ -29,6 +29,20 @@ class Settling(unittest.TestCase):
         self.c = Client(); self.p = packs.Songs(self.c, T, rng=random.Random(seed)); self.web = Web(kin if kin is not None else {k: ["%s kin %d" % (k, n) for n in range(30)] for k in ("star", "other", "third")})
         taste = living.Taste(); taste.tags = {"soul": {"soul": 2}, "jazz": {"jazz": 2}, "bebop": {"jazz": 1}}; self.s = living.Settlers(self.p, taste, {"soul", "jazz"}, file, self.web, random.Random(seed)); return self.s
 
+    def test_no_searches_left_nobody_is_asked(self):
+        s = self.make(); self.c.spare = lambda: 2; self.assertIsNone(s.tick({"star": "Star"}, 2e9)); self.assertEqual(self.web.asked, []); self.assertEqual(s.wait, 0.0)
+        self.c.spare = lambda: 3; self.assertTrue(s.tick({"star": "Star"}, 2e9))
+
+    def test_a_search_that_broke_off_goes_on_where_it_was(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = self.make(file=d + "/s"); n = []
+            def songs_of(t):
+                n.append(t["a"])
+                if len(n) == 5: raise RuntimeError("no more searches")
+                return []
+            self.c.songs_of = songs_of; self.assertIsNone(s.tick({"star": "Star"}, 2e9)); self.assertEqual(len(n), 5); self.assertEqual(s.d["none"], [])
+            s = self.make(file=d + "/s", seed=2); self.c.songs_of = songs_of; s.tick({"star": "Star"}, 2e9 + 2000); self.assertGreater(len(n), 5); self.assertFalse(set(n[:4]) & set(n[5:]))
+
     def test_seven_a_week_three_a_star(self):
         s = self.make(towns=[("Star%d" % n, "soul") for n in range(8)]); self.web.k.update({"star%d" % n: ["s%d kin %d" % (n, m) for m in range(9)] for n in range(8)}); stars = {"star": "Star", **{"star%d" % n: "Star%d" % n for n in range(8)}}; came = []
         for m in range(30 * 24): 

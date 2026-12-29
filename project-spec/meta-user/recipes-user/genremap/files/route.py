@@ -58,6 +58,9 @@ class Seen(list):
     whole = True
 
 
+ENOUGH = 6      # songs of an artist, to begin with
+
+
 class Busy(RuntimeError):
     """Spotify allows no more searches for now."""
 
@@ -68,36 +71,32 @@ class Client:
     def __init__(self, lib):
         self.spotify, self.link = lib.Spotify(), lib.SpotifyLink(type("Stars", (), {"items": []})())
         self.spotify.start()
-        # Spotify allows an account a number of searches a day and then says
-        # when to come back, hours later: until then don't ask
-        self.quiet, self._api, self.link.api = 0.0, self.link.api, self.api
+        # audiolib counts the searches, waits when Spotify says so, and keeps
+        # some from the settlers: see its Searches
+        self.link.who = lambda: "settlers" if threading.current_thread().name == "settlers" else "map"
+        self._api, self.link.api = self.link.api, self.api
         self.renew = threading.Lock()       # of the login: by one at a time
 
+    @property
+    def quiet(self):
+        """No searches before this time."""
+        return self.link.searches.until()
+
+    def spare(self):
+        """How many searches the settlers may still do today."""
+        return self.link.searches.spare("settlers")
+
     def api(self, method, path, *a, **k):
-        if path == "/search" and time.time() < self.quiet:
+        if path == "/search" and self.quiet:
             raise Busy("no searches until %s" % time.strftime("%H:%M UTC", time.gmtime(self.quiet)))
         try:
             with self.renew:
                 self.link.token()
             return self._api(method, path, *a, **k)
         except Exception as e:
-            if path != "/search" or "HTTP 429" not in str(e):
-                raise
-            self.quiet = time.time() + (self.wait() if "QUOTA" in str(e) else 60)
-            log.warning("Spotify: %s; no searches until %s", str(e)[:90], time.strftime("%H:%M UTC", time.gmtime(self.quiet)))
-            raise Busy(str(e))
-
-    def wait(self):
-        """How long, in seconds: it's in the answer's header, which
-        audiolib's code doesn't pass on."""
-        try:
-            urllib.request.urlopen(urllib.request.Request("https://api.spotify.com/v1/search?q=a&type=track&limit=1", headers={"Authorization": "Bearer " + self.link.token()}), timeout=15).close()
-            return 60
-        except urllib.error.HTTPError as e:
-            t = e.headers.get("Retry-After") or ""
-            return min(int(t), 86400) + 30 if t.isdigit() else 3600
-        except Exception:
-            return 3600
+            if type(e).__name__ == "LinkBusy":
+                raise Busy(str(e))
+            raise
 
     def now(self):
         return self.spotify.status()
@@ -138,10 +137,9 @@ class Client:
         for off in (0, 10):
             r = (api("GET", "/search", query={"q": 'artist:"%s"' % town["a"].replace('"', ""), "type": "track", "limit": 10, "offset": off}).get("tracks") or {}).get("items") or []
             got += r
-            if not r:
+            who = who or next((a["id"] for x in got if x for a in x["artists"][:1] if plain(a["name"]) == plain(town["a"])), None)
+            if not r or who and len(songs.sift(got, who)) >= ENOUGH:     # the second page is another search
                 break
-        if not who:
-            who = next((a["id"] for x in got if x for a in x["artists"][:1] if plain(a["name"]) == plain(town["a"])), None)
         return (songs.sift(got, who) if who else []) or self.by_albums(town["a"])
 
     def by_albums(self, name):
@@ -863,6 +861,7 @@ def main():
         h = logging.StreamHandler()
         h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     log.addHandler(h)
+    logging.getLogger("searches").addHandler(h)     # audiolib's count of them
     log.setLevel(logging.INFO)
     folder, port = os.path.abspath(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 8099
     srv = ThreadingHTTPServer(("", port), Handler)
@@ -881,7 +880,7 @@ def main():
     srv.route.box, srv.route.trips = Box(), Expeditions(EXPEDITIONS)
     srv.route.settlers, srv.route.training, srv.route.voyages = settlers, training, voyages
     threading.Thread(target=training.run, daemon=True).start()
-    threading.Thread(target=settlers.run, args=(srv.route.box,), daemon=True).start()
+    threading.Thread(target=settlers.run, name="settlers", args=(srv.route.box,), daemon=True).start()
     threading.Thread(target=srv.route.run, daemon=True).start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log.info("the map is on port %d", port)

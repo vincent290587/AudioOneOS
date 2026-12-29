@@ -48,6 +48,11 @@ class Songs:
                     self.mem = {k: {**self.blank(), **m, "more": m.get("more") or None} for k, m in json.load(f).items()}     # nothing found: look again
             except (OSError, ValueError, AttributeError, TypeError):
                 log.warning("%s can't be read: starting anew", file)
+        for t in towns.values():        # a new map knows more songs of an artist
+            m = self.mem.get(t["k"])
+            if m and m["more"] and len(m["more"]) < KEEP:
+                have = {title(s["t"]) for s in m["more"]}
+                m["more"] += [dict(s) for s in t.get("more") or [] if title(s["t"]) not in have][:KEEP - len(m["more"])]
 
     def settle(self, i, t):
         """A new town, or a change to one."""

@@ -16,6 +16,7 @@ import calendar
 import collections
 import configparser
 import csv
+import fcntl
 import html
 import http.client
 import io
@@ -1817,6 +1818,162 @@ class LinkError(Exception):
     pass
 
 
+class LinkBusy(LinkError):
+    """No search now: Spotify said to wait, or the reserve is reached."""
+
+
+class Searches:
+    """How often this box searches on Spotify, and until when it must not.
+    Spotify allows a developer account a number of searches in about a day,
+    all its programs together, and doesn't tell how many: so audiolib and
+    genremap count in one file, beside the login, which also outlives a
+    restart. Each time Spotify says no, what was counted tells the limit.
+
+    hours: {hour: {who: searches}}, two weeks; since: counting from; quiet: no
+    searches until then; full: [{at, n, until}] the refusals; cap: {left,
+    until}, an allowance for tests."""
+    DAY, KEEP = 86400, 14 * 24
+    log = logging.getLogger("searches")     # of whichever program asked
+    SPARE = {"settlers": 40}    # a day at most, for what nobody waits for
+
+    def __init__(self, path):
+        self.path, self.seen, self.d = path, None, {}
+
+    def read(self):
+        p = self.path()
+        try:
+            st = os.stat(p)
+            now = (st.st_mtime_ns, st.st_ino)
+            if now != self.seen:
+                with open(p) as f:
+                    d = json.load(f)
+                self.d, self.seen = d if isinstance(d, dict) else {}, now
+        except (OSError, ValueError):
+            self.d, self.seen = {}, None
+        return self.d
+
+    def edit(self, change):
+        """change(d) under a lock, and written. A full disk, or no login
+        folder: it goes on without counting."""
+        p = self.path()
+        try:
+            with _locked(os.path.dirname(p)):
+                d = json.loads(json.dumps(self.read()))
+                out = change(d)
+                st = os.stat(os.path.dirname(p))
+                tmp = "%s.%d.tmp" % (p, os.getpid())
+                with open(tmp, "w") as f:
+                    json.dump(d, f)
+                if os.getuid() == 0:            # the other service isn't root
+                    os.chown(tmp, st.st_uid, st.st_gid)
+                os.replace(tmp, p)
+                return out
+        except OSError as e:
+            self.log.debug("searches: %s", e)
+            return change(json.loads(json.dumps(self.d)))
+
+    @staticmethod
+    def count(d, now, who=None, span=DAY):
+        return sum(n for h, w in (d.get("hours") or {}).items() if int(h) > (now - span) // 3600
+                   for k, n in w.items() if who in (None, k))
+
+    @staticmethod
+    def limit(d):
+        """The fewest searches in a day after which Spotify said no, or None."""
+        return min((f["n"] for f in d.get("full") or [] if f.get("sure")), default=None)
+
+    def until(self):
+        """No searches before this time (0: go on)."""
+        d, now = self.read(), time.time()
+        t = d.get("quiet") or 0
+        c = d.get("cap") or {}
+        if c.get("left", 1) <= 0 and c.get("until", 0) > now:
+            t = max(t, c["until"])
+        return t if now < t < now + 2 * self.DAY else 0         # else the clock was wrong
+
+    def spare(self, who):
+        """How many searches are left for who, of those nobody waits for."""
+        d, now = self.read(), time.time()
+        if self.until():
+            return 0
+        n, lim = self.SPARE[who] - self.count(d, now, who), self.limit(d)
+        return max(0, n if lim is None else min(n, lim // 2 - self.count(d, now)))
+
+    def ask(self, who):
+        """Before every search: count it, or LinkBusy."""
+        t = self.until()
+        if t:
+            raise LinkBusy("no searches until %s" % time.strftime("%H:%M UTC", time.gmtime(t)))
+        if who in self.SPARE and not self.spare(who):
+            raise LinkBusy("the other searches are kept for the listener")
+        now = time.time()
+        if now < 1.7e9:
+            return                              # the clock isn't set yet
+
+        def change(d):
+            hours = d.setdefault("hours", {})
+            d.setdefault("since", int(now))
+            w = hours.setdefault(str(int(now // 3600)), {})
+            w[who] = w.get(who, 0) + 1
+            for h in [h for h in hours if int(h) < now // 3600 - self.KEEP]:
+                del hours[h]
+            if (d.get("cap") or {}).get("until", 0) > now:
+                d["cap"]["left"] -= 1
+            else:
+                d.pop("cap", None)
+        self.edit(change)
+
+    def refused(self, wait, quota):
+        """Spotify said no, for wait seconds."""
+        now = time.time()
+
+        def change(d):
+            d["quiet"] = int(now + wait)
+            n = self.count(d, now)
+            if quota:
+                # counted for a whole day, or the number says nothing
+                sure = now - d.get("since", now) > self.DAY
+                d["full"] = (d.get("full") or [])[-19:] + [{"at": int(now), "n": n, "until": d["quiet"], "sure": sure}]
+            return n, self.by(d, now)
+        n, by = self.edit(change)
+        self.log.warning("spotify: no searches until %s, says Spotify, after %d in a day (%s)%s",
+                    time.strftime("%H:%M UTC", time.gmtime(now + wait)), n, by, "" if quota else "; too fast")
+
+    def by(self, d, now):
+        l = sorted({k for w in (d.get("hours") or {}).values() for k in w})
+        return ", ".join("%s %d" % (k, n) for k in l if (n := self.count(d, now, k))) or "none counted"
+
+    def allow(self, n, seconds):
+        """An allowance for tests, for all programs together; n None: no more."""
+        def change(d):
+            d.pop("cap", None)
+            if n is not None:
+                d["cap"] = {"left": n, "until": int(time.time() + seconds)}
+        self.edit(change)
+
+    def status(self):
+        d, now = self.read(), time.time()
+        days = {}
+        for h, w in sorted((d.get("hours") or {}).items(), key=lambda x: int(x[0])):
+            k = time.strftime("%Y-%m-%d", time.gmtime(int(h) * 3600))
+            days[k] = days.get(k, 0) + sum(w.values())
+        return {"day": self.count(d, now), "days": days, "by": self.by(d, now), "limit": self.limit(d), "until": int(self.until()), "full": d.get("full") or []}
+
+
+class _locked:
+    """One program at a time; the folder itself is the lock."""
+
+    def __init__(self, folder):
+        self.folder = folder
+
+    def __enter__(self):
+        self.fd = os.open(self.folder, os.O_RDONLY)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+
+    def __exit__(self, *a):
+        os.close(self.fd)
+
+
 class SpotifyLink(threading.Thread):
     """Copies starred songs to the playlist PLAYLIST_NAME in the listener's
     Spotify account, through the Web API. tools/spotify-link.py (on a PC:
@@ -1834,6 +1991,8 @@ class SpotifyLink(threading.Thread):
         self.access, self.exp = None, 0.0
         self.error = None
         self.flock = threading.Lock()
+        self.searches = Searches(lambda: os.path.join(os.path.dirname(self.path()), "searches.json"))
+        self.who = lambda: "stars"      # whose searches these are
 
     @staticmethod
     def path():
@@ -1949,6 +2108,8 @@ class SpotifyLink(threading.Thread):
         return self.access
 
     def api(self, method, path, body=None, query=None, retry=True):
+        if path == "/search":
+            self.searches.ask(self.who())
         url = SPOTIFY_API + path + ("?" + urllib.parse.urlencode(query) if query else "")
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(url, data=data, method=method, headers={
@@ -1965,6 +2126,10 @@ class SpotifyLink(threading.Thread):
             if e.code == 403 and "not be registered" in msg:
                 raise LinkError("this account isn't allowed to use the app "
                                 "(Spotify dashboard, User Management)")
+            if e.code == 429 and path == "/search":
+                quota, t = "QUOTA" in msg, e.headers.get("Retry-After") or ""
+                self.searches.refused(min(int(t), 86400) + 30 if t.isdigit() else 3600 if quota else 60, quota)
+                raise LinkBusy(f"{method} {path}: HTTP 429 {msg}")
             raise LinkError(f"{method} {path}: HTTP {e.code} {msg}")
 
     def playlist(self):
@@ -2033,6 +2198,8 @@ class SpotifyLink(threading.Thread):
 
     def sync(self):
         pending = [dict(i) for i in reversed(list(self.stars.items)) if not i.get("spotify")]
+        if self.searches.until():       # only those that need no search
+            pending = [i for i in pending if i.get("spotify_uri")]
         if not pending:
             return
         pid = self.playlist()
@@ -2108,7 +2275,8 @@ class SpotifyLink(threading.Thread):
         out = {"linked": bool(d and d.get("refresh_token")), "playlist": PLAYLIST_NAME,
                "error": self.error, "added": st("added"), "not_found": st("not_found"),
                "skipped": st("skipped"),
-               "pending": sum(1 for i in items if not i.get("spotify"))}
+               "pending": sum(1 for i in items if not i.get("spotify")),
+               "searches": self.searches.status()}
         if d:
             pid = d.get("playlist_id")
             out["playlist_url"] = "https://open.spotify.com/playlist/" + pid if pid else None
@@ -3172,7 +3340,19 @@ def strip(r):
     return r
 
 
+def searches(args):
+    """audiolib searches                  how many, and what Spotify said
+    audiolib searches allow N MINUTES    no more than N until then, for tests
+    audiolib searches allow              as usual again"""
+    s = SpotifyLink(None).searches
+    if args[:1] == ["allow"]:
+        s.allow(*((int(args[1]), 60 * int(args[2])) if args[1:] else (None, 0)))
+    print(json.dumps(s.status(), indent=1))
+
+
 def main():
+    if sys.argv[1:2] == ["searches"]:
+        return searches(sys.argv[2:])
     conf = configparser.ConfigParser()
     conf.read_dict({"library": {"server": "ZyXEL Digital Media Server",
                                 "fallback": ""},
@@ -3188,6 +3368,7 @@ def main():
         h = logging.StreamHandler()
         h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     log.addHandler(h)
+    Searches.log.addHandler(h)
     srv = ThreadingHTTPServer(("", conf["http"].getint("port")), Handler)
     srv.daemon_threads = True
     srv.lib = Library(conf["library"]["server"], conf["library"]["fallback"])

@@ -117,12 +117,12 @@ class Settlers:
     def __init__(self, pick, taste, countries, file=None, web=None, rng=None):
         self.pick, self.taste, self.countries, self.file = pick, taste, set(countries), file
         self.web, self.rng, self.lock = web or Web(), rng or random.Random(), threading.RLock()
-        self.d, self.wait = {"towns": {}, "none": [], "skips": {}}, 0.0
+        self.d, self.wait = {"towns": {}, "none": [], "skips": {}, "poor": []}, 0.0     # poor: with hardly a song on Spotify
         try:
             if file:
                 with open(file) as f:
                     d = json.load(f)
-                self.d = {"towns": dict(d["towns"]), "none": list(d["none"]), "skips": dict(d["skips"])}
+                self.d = {"towns": dict(d["towns"]), "none": list(d["none"]), "skips": dict(d["skips"]), "poor": list(d.get("poor") or [])}
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -162,7 +162,7 @@ class Settlers:
         """Once a minute or so. stars: {key: name}, the latest first."""
         with self.lock:
             k = self.due(list(stars), now) if now > 1.7e9 and now >= self.wait else None    # the clock is set
-        if not k:
+        if not k or getattr(self.pick.c, "spare", lambda: 9)() < 3:      # not enough searches left for one: ask nobody
             return None
         try:
             t = self.find(k, stars[k])
@@ -189,7 +189,7 @@ class Settlers:
             return None
         home = self.home() | {k}
         l = [(n, i, a, songs.key(a)) for n, (i, a) in enumerate(self.web.kin(mbid))]
-        l = [x for x in l if x[3] not in home and "various artists" != x[2].lower()]
+        l = [x for x in l if x[3] not in home and x[3] not in self.d["poor"] and "various artists" != x[2].lower()]
         if not l:
             return None
         users = self.web.users([x[1] for x in l])
@@ -207,6 +207,9 @@ class Settlers:
             if len(got) >= 3:       # Spotify's first is the best known: the introduction
                 self.pick.found(x[3], got)
                 return {**t, "t": got[0]["t"], "uri": got[0]["uri"], "img": got[0].get("img", "")}
+            with self.lock:         # when the searches run out here, it goes on after this one
+                self.d["poor"] = self.d["poor"][-999:] + [x[3]]
+                self.save()
         return None
 
     # -- leaving --

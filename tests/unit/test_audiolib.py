@@ -1,5 +1,6 @@
 """audiolib: clicks, the queue, the caches, the stars and the HTTP API."""
 import http.client
+import io
 import json
 import os
 import socket
@@ -1333,6 +1334,133 @@ class CdTest(unittest.TestCase):
         self.addCleanup(setattr, A, "AUDIOCD", real)
         self.p.disc.look()
         self.assertEqual(self.p.disc.status(), {"state": "nodrive", "items": []})
+
+
+class SpotifySearches(unittest.TestCase):
+    """Counted for both services, and none while Spotify says no."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.t = 1.8e9
+        p = unittest.mock.patch.object(A.time, "time", lambda: self.t)
+        p.start()
+        self.addCleanup(p.stop)
+        A.Searches.log.disabled = True
+
+    def other(self):
+        """Another program, or the same after a restart."""
+        return A.Searches(lambda: self.dir.name + "/searches.json")
+
+    def link(self, answers, stars=()):
+        """The real link; answers: what Spotify says to each request, a
+        dict, or (code, headers, body)."""
+        l = A.SpotifyLink(unittest.mock.Mock(items=[dict(i) for i in stars]))
+        l.path = lambda: self.dir.name + "/webapi.json"
+        l.token = lambda: "t"
+        self.asked = []
+
+        def urlopen(req, timeout=0):
+            self.asked.append(req.full_url)
+            a = answers(req.full_url)
+            if isinstance(a, tuple):
+                raise A.urllib.error.HTTPError(req.full_url, a[0], "", a[1], io.BytesIO(a[2]))
+            return io.BytesIO(json.dumps(a).encode())
+        p = unittest.mock.patch.object(A.urllib.request, "urlopen", urlopen)
+        p.start()
+        self.addCleanup(p.stop)
+        return l
+
+    FULL = (429, {"Retry-After": "7000"}, b'{"error":{"status":429,"reason":"QUOTA_EXCEEDED"}}')
+
+    def test_two_programs_count_together(self):
+        a, b = self.other(), self.other()
+        for _ in range(3):
+            a.ask("map")
+            b.ask("stars")
+        self.assertEqual((a.status()["day"], b.status()["by"]), (6, "map 3, stars 3"))
+        self.t += 25 * 3600
+        self.assertEqual(self.other().status()["day"], 0)
+
+    def test_many_at_once_lose_none(self):
+        l = [threading.Thread(target=lambda: [self.other().ask("map") for _ in range(20)]) for _ in range(6)]
+        [x.start() for x in l]
+        [x.join() for x in l]
+        self.assertEqual(self.other().status()["day"], 120)
+
+    def test_spotify_says_no_and_both_wait_also_after_a_restart(self):
+        l = self.link(lambda u: self.FULL)
+        for _ in range(4):
+            self.assertRaises(A.LinkBusy, l.api, "GET", "/search", query={"q": "x"})
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(self.other().until(), self.t + 7030)
+        self.assertRaises(A.LinkBusy, self.other().ask, "map")
+        self.t += 7031
+        self.other().ask("map")
+
+    def test_too_fast_is_a_short_wait_and_no_limit(self):
+        l = self.link(lambda u: (429, {"Retry-After": "3"}, b"{}"))
+        self.assertRaises(A.LinkBusy, l.api, "GET", "/search", query={"q": "x"})
+        self.assertEqual((l.searches.until(), l.searches.status()["full"]), (self.t + 33, []))
+
+    def test_the_limit_is_learned_after_a_whole_day_of_counting(self):
+        s = self.other()
+        [s.ask("map") for _ in range(5)]
+        s.refused(60, True)
+        self.assertIsNone(s.status()["limit"])
+        self.t += 90000
+        [s.ask("map") for _ in range(50)]
+        s.refused(60, True)
+        self.assertEqual(self.other().status()["limit"], 50)
+
+    def test_settlers_stop_first(self):
+        s = self.other()
+        [s.ask("settlers") for _ in range(40)]
+        self.assertRaises(A.LinkBusy, s.ask, "settlers")
+        self.assertEqual((s.spare("settlers"), s.until()), (0, 0))
+        s.ask("map")
+        self.t += 90000
+        [s.ask("map") for _ in range(50)]
+        s.refused(60, True)                     # the limit is 50: half is for the listener alone
+        self.t += 90000
+        [s.ask("map") for _ in range(20)]
+        self.assertEqual(s.spare("settlers"), 5)
+        [s.ask("map") for _ in range(9)]
+        self.assertEqual(s.spare("settlers"), 0)
+
+    def test_an_allowance_for_tests(self):
+        s = self.other()
+        s.allow(2, 600)
+        [self.other().ask(w) for w in ("map", "stars")]
+        self.assertRaises(A.LinkBusy, s.ask, "map")
+        self.assertEqual(s.until(), self.t + 600)
+        self.t += 601
+        s.ask("map")
+        s.allow(0, 600)
+        s.allow(None, 0)
+        s.ask("map")
+
+    def test_a_broken_file_or_a_wrong_clock_blocks_nothing(self):
+        for text in ("{broken", "[]", json.dumps({"quiet": self.t + 9e6})):
+            with open(self.dir.name + "/searches.json", "w") as f:
+                f.write(text)
+            s = self.other()
+            self.assertEqual(s.until(), 0)
+            s.ask("map")
+        A.Searches(lambda: "/nowhere/searches.json").ask("map")
+
+    def test_a_star_waits_without_asking_every_minute(self):
+        l = self.link(lambda u: self.FULL if "/search" in u else {"items": []},
+                      [{"id": "1", "artist": "A", "title": "T"}])
+        l.playlist = lambda: "p"
+        self.assertRaises(A.LinkBusy, l.sync)
+        n = len(self.asked)
+        for _ in range(5):
+            self.t += 60
+            l.sync()
+        self.assertEqual(len(self.asked), n)
+        self.t += 7000
+        self.assertRaises(A.LinkBusy, l.sync)
 
 
 if __name__ == "__main__":

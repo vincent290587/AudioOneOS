@@ -3,10 +3,11 @@
 
     tests/board/map-check.py [--host IP] [--long N] [PART...]
 
+It may do 15 searches on Spotify (--searches): the account has only so many a day.
 Plays on the box and fills its account's queue, which only the Spotify app can
 clear: the test skips what it added. Changes what the map remembers as heard;
 keep ~/genre-map/*.json aside first. Never stars anything. Parts: see the end."""
-import argparse, json, random, subprocess, sys, time, urllib.request
+import argparse, atexit, json, random, subprocess, sys, time, urllib.request
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--host", default="192.168.1.33")
@@ -15,6 +16,7 @@ ap.add_argument("--long", type=int, default=85)
 ap.add_argument("--seed", type=int, default=int(time.time()))
 ap.add_argument("--port", type=int, default=8099, help="another service than the installed one")
 ap.add_argument("--after", type=float, default=.9, help="seconds into the commit before something is killed")
+ap.add_argument("--searches", type=int, default=15)
 ap.add_argument("part", nargs="*")
 A = ap.parse_args()
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "HostKeyAlias=192.168.1.47", "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/map-check-%C", "-o", "ControlPersist=60", "petalinux@" + A.host]
@@ -179,6 +181,8 @@ def away():
     t = until(lambda: not lined(), 90); say(not real() and t is not None, "everything skipped: the line is empty", f"{t} s")
 
 
+print(ssh(f"audiolib searches allow {A.searches} 120"))      # for two hours at most, whatever happens to us
+atexit.register(lambda: print("searches afterwards:", ssh("audiolib searches allow")))
 PARTS = [restart_keeps, starts_here, follows, tail, at_the_end_of_a_song, twice, station, paused, killed, client_away, long_queue, away]
 print("seed", A.seed)
 for p in PARTS:
