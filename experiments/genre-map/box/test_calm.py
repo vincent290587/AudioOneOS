@@ -29,11 +29,11 @@ class Calm(unittest.TestCase):
                 p = unittest.mock.patch.object(m, n, f); p.start(); self.addCleanup(p.stop)
         p = unittest.mock.patch("builtins.print"); p.start(); self.addCleanup(p.stop)
 
-    def rests(self): return [s for s in self.slept if s >= 60]
+    def rests(self): return [s for s in self.slept if s >= 5]
 
     def test_busy_then_the_same_question_again(self):
         for bad in (PAGE, FULL, (429, "text/html", b"", ()), (0, "", b"", ())):
-            c._sites.clear(); self.slept.clear(); self.s.asked = 0; self.s.say = lambda n: bad if n <= 3 else FINE; self.assertEqual(c.fetch(self.u), b"[1]"); self.assertEqual((self.s.asked, self.rests()), (4, [60, 120, 300]))
+            c._sites.clear(); self.slept.clear(); self.s.asked = 0; self.s.say = lambda n: bad if n <= 3 else FINE; self.assertEqual(c.fetch(self.u), b"[1]"); self.assertEqual((self.s.asked, self.rests()), (4, [5, 10, 30]))
 
     def test_it_says_how_long(self):
         self.s.say = lambda n: (429, "text/html", b"", (("Retry-After", "700"),)) if n == 1 else FINE; c.fetch(self.u); self.assertEqual(self.rests(), [700])
@@ -41,13 +41,13 @@ class Calm(unittest.TestCase):
     def test_one_that_slips_through_doesnt_end_the_patience(self):
         self.s.say = lambda n: FINE if n % 3 == 0 else PAGE
         for _ in range(3): c.fetch(self.u)
-        self.assertEqual(self.rests(), c.PAUSES[:6]); self.s.say = lambda n: FINE; [c.fetch(self.u) for _ in range(30)]; self.slept.clear(); self.s.asked = 0; self.s.say = lambda n: PAGE if n == 1 else FINE; c.fetch(self.u); self.assertEqual(self.rests(), [60])
+        self.assertEqual(self.rests(), c.PAUSES[:6]); self.s.say = lambda n: FINE; [c.fetch(self.u) for _ in range(30)]; self.slept.clear(); self.s.asked = 0; self.s.say = lambda n: PAGE if n == 1 else FINE; c.fetch(self.u); self.assertEqual(self.rests(), [5])
 
     def test_enough_for_today(self):
         self.s.say = lambda n: PAGE; self.assertRaises(c.Later, c.fetch, self.u); n = self.s.asked; self.assertEqual(n, len(c.PAUSES) + 1); self.assertIsNone(c.get(self.u)); self.assertRaises(c.Later, c.fetch, self.u); self.assertEqual(self.s.asked, n)
 
     def test_turned_away_by_chance_is_no_reason_to_rest(self):
-        self.s.say = lambda n: SHED if n <= 3 else FINE; self.assertEqual(c.fetch(self.u), b"[1]"); self.assertEqual(self.rests(), [])
+        self.s.say = lambda n: SHED if n <= 3 else FINE; self.assertEqual(c.fetch(self.u), b"[1]"); self.assertEqual(c._sites["127.0.0.1"]["busy"], 0)
 
     def test_not_there_or_not_allowed(self):
         self.s.say = lambda n: (404, "text/html", b"", ()); self.assertIsNone(c.fetch(self.u)); self.s.say = lambda n: (401, "application/json", b"", ()); self.assertRaises(c.urllib.error.HTTPError, c.fetch, self.u); self.assertEqual(self.s.asked, 2)

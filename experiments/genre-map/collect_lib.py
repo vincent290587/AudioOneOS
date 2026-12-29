@@ -14,7 +14,7 @@ TAGS = ["classical","soundtrack","ambient","downtempo","folk","chanson","bossa n
 if os.path.exists("layout.json"): TAGS += [g for g in json.load(open("layout.json"))["g"] if g not in TAGS]
 if os.environ.get("NEW_GENRE") and os.environ["NEW_GENRE"] not in TAGS: TAGS.append(os.environ["NEW_GENRE"])
 class Later(Exception): """They stayed busy for longer than we wait."""
-PAUSES = [60, 120, 300, 600, 900, 1200, 1800, 1800]    # s, when they are busy: longer each time, then enough for today
+PAUSES = [5, 10, 30, 60, 120, 240, 480, 960, 1800, 1800, 1800]    # s, when they are busy (user); after these two hours it is enough for today
 _one, _last, _sites = threading.RLock(), [-9.0], {}
 def pace():
     """Their rule: never more than one call a second, all of ours together"""
@@ -22,7 +22,7 @@ def pace():
 def fetch(url, body=None, headers={}, tries=None):
     """What a site says; None: it has nothing there (404). One request at a time.
     Busy (429, 5xx, no connection, a page for browsers instead of data) is no reason to
-    insist: everything rests for minutes, then goes on with the same question. Later
+    insist: everything rests, longer each time, then goes on with the same question. Later
     if it lasts; what that site is asked after that fails at once."""
     site = urllib.parse.urlsplit(url).hostname
     with _one:
@@ -50,7 +50,7 @@ def fetch(url, body=None, headers={}, tries=None):
             if tries and n >= tries: return None            # nothing important
             if _s["busy"] >= len(PAUSES): _s["over"] = True; continue
             s = max(PAUSES[_s["busy"]], min(wait, 7200)); _s["busy"] += 1
-            print(time.strftime("%H:%M"), site, "is busy (%s): resting %d min" % (why, round(s / 60)), flush=True); time.sleep(s)
+            print(time.strftime("%H:%M"), site, "is busy (%s): resting %d s" % (why, s), flush=True); time.sleep(s)
 def get(url, body=None, tries=None):
     """fetch, and None too if it can't be had"""
     try: return fetch(url, body, tries=tries)

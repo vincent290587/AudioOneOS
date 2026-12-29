@@ -132,7 +132,7 @@ gets the box's finds back from the copy there; the rest comes from the lists her
 
 ListenBrainz and MusicBrainz allow one call a second for all of a program together
 (`collect_lib.py` here, `Web` in `living.py` on the box), and both are often overloaded.
-Then the scripts here rest, from 1 minute to half an hour, and go on where they were; after some two hours
+Then the scripts here rest, 5, 10, 30, 60, 120 seconds and so on up to half an hour, and go on where they were; after some two hours
 of it they save what they have, and a later run continues. The box leaves them alone for
 half an hour, then longer. So give them time rather than starting them again.
 
