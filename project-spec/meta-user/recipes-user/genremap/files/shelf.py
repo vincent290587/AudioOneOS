@@ -18,6 +18,9 @@ SCHEMA = """create table if not exists song (k text, n text, t text, id text, im
 create table if not exists looked (k text primary key, at integer) without rowid;"""
 # when an artist was last asked about at night, and who that is; it stays here
 ASKED = "create table if not exists asked (k text primary key, at integer, mb text) without rowid;"
+# addresses that didn't play: how often, and when last. Once is a suspicion, and the song
+# rests for a day; twice, or once for sure, and the address is never used again. It stays here too
+DEAD = "create table if not exists dead (id text primary key, k text, n integer, at integer) without rowid;"
 log = logging.getLogger("route")
 
 
@@ -33,7 +36,7 @@ class Shelf:
     """known: songs.db; finds: finds.db. Either may be missing."""
 
     def __init__(self, known=None, finds=None):
-        self.lock, self.files, self.finds = threading.RLock(), [], None
+        self.lock, self.files, self.finds, self.dead = threading.RLock(), [], None, {}
         if known and os.path.exists(known):
             try:
                 c = sqlite3.connect("file:%s?mode=ro" % known, uri=True, check_same_thread=False)
@@ -54,11 +57,12 @@ class Shelf:
             if self.finds:
                 self.files.append(self.finds)       # the last word is the box's
                 self.home()
+                self.dead = {i: (k, n, at) for i, k, n, at in self.ask("select id, k, n, at from dead", (), self.files[-1:])}
 
     @staticmethod
     def open(file):
         c = sqlite3.connect(file, check_same_thread=False, timeout=5)
-        c.executescript(SCHEMA + ASKED)
+        c.executescript(SCHEMA + ASKED + DEAD)
         c.execute("select 1 from song limit 1").fetchone()
         return c
 
@@ -77,10 +81,49 @@ class Shelf:
         except sqlite3.Error as e:
             log.warning("finds: %s", e)
 
-    def ask(self, q, a):
+    # -- addresses that don't play --
+
+    def bad(self, uri):
+        x = self.dead.get((uri or "").rpartition(":")[2])
+        return bool(x and (x[1] > 1 or 0 <= time.time() - x[2] < 86400))
+
+    def fail(self, k, uri, sure=False):
+        """It didn't play. sure: others did at that moment."""
+        i, now = uri.rpartition(":")[2], int(time.time())
+        if not i or not self.finds:
+            return
+        with self.lock:
+            x = self.dead[i] = (k, 2 if sure else self.dead.get(i, (k, 0))[1] + 1, now)
+            log.warning("%s: %s", "a dead address" if x[1] > 1 else "it didn't play, once", uri)
+            self.note("insert or replace into dead values (?, ?, ?, ?)", (i, *x))
+
+    def fine(self, uri):
+        """It plays after all."""
+        i = (uri or "").rpartition(":")[2]
+        with self.lock:
+            if self.dead.pop(i, None):
+                self.note("delete from dead where id = ?", (i,))
+
+    def note(self, q, a):
+        try:
+            with self.finds as f:
+                f.execute(q, a)
+        except sqlite3.Error as e:
+            log.warning("finds: %s", e)
+
+    def broken(self):
+        """artist -> when an address of theirs was last given up"""
+        out = {}
+        with self.lock:
+            for k, n, at in self.dead.values():
+                if n > 1:
+                    out[k] = max(at, out.get(k, 0))
+        return out
+
+    def ask(self, q, a, files=None):
         out = []
         with self.lock:
-            for c in self.files:
+            for c in files or self.files:
                 try:
                     out += c.execute(q, a).fetchall()
                 except sqlite3.Error as e:
@@ -88,8 +131,9 @@ class Shelf:
         return out
 
     def rows(self, k, src=False):
-        """title -> (t, id, img, r, at) of an artist, and src if asked for"""
-        return {x[0]: x[1:] for x in self.ask("select n, t, id, img, r, at%s from song where k = ?" % (", src" if src else ""), (k,))}
+        """title -> (t, id, img, r, at) of an artist, and src if asked for.
+        One that doesn't play has id "" and at 0."""
+        return {x[0]: (x[1], "", x[3], x[4], 0, *x[6:]) if x[2] and self.bad(x[2]) else x[1:] for x in self.ask("select n, t, id, img, r, at%s from song where k = ?" % (", src" if src else ""), (k,))}
 
     def songs(self, k):
         """The artist's songs that Spotify has, the best known first."""
@@ -119,6 +163,10 @@ class Shelf:
                 for r, s in enumerate(l):
                     n, i = songs.title(s["t"]), (s.get("uri") or "").rpartition(":")[2]
                     was = have.get(n)
+                    if i and self.bad(i):
+                        if self.dead[i][1] < 2:
+                            continue
+                        i = ""                      # still the one that doesn't play
                     if was and was[1] and (was[1] == i or not i):
                         continue                    # known already
                     f.execute("insert or replace into song values (?, ?, ?, ?, ?, ?, ?, 'box', 1)", (k, n, s["t"], i, short(s.get("img") or ""), r if looked else 60, now))

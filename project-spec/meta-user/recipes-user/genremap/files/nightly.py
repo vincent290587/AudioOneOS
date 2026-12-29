@@ -136,8 +136,8 @@ class Nightly:
     # -- what --
 
     def artists(self, now):
-        """[(key, name, id or None)] to ask about: those with few songs first, then the
-        longest ago; equals by chance, so that nobody stands in the way every night."""
+        """[(key, name, id or None)] to ask about: those with a dead address first,
+        then those with few songs, then the longest ago; equals by chance, so that nobody stands in the way every night."""
         with self.pick.lock:
             who = {}
             for t in self.pick.towns.values():
@@ -145,16 +145,18 @@ class Nightly:
                     a = who.setdefault(t["k"], [t["a"], None])
                     a[1] = a[1] or t.get("mb")
         asked, have = self.shelf.asked(), self.shelf.count()
-        few, old = [], []
+        broken, new, few, old = self.shelf.broken(), [], [], []
         for k, (a, mb) in who.items():
             at, was = asked.get(k, (0, None))
             n, first = have.get(k, (0, 0))
-            if n < shelf.LEAST:
+            if broken.get(k, 0) > at:       # an address was given up: is there another?
+                new.append((0, n, random.random(), k, a, mb or was))
+            elif n < shelf.LEAST:
                 if now - at >= shelf.AGAIN:
                     few.append((at, n, random.random(), k, a, mb or was))
             elif now - (at or first) >= OLD:
                 old.append((at or first, n, random.random(), k, a, mb or was))
-        return [x[3:] for x in sorted(few, key=lambda x: x[:3]) + sorted(old, key=lambda x: x[:3])]
+        return [x[3:] for x in new + sorted(few, key=lambda x: x[:3]) + sorted(old, key=lambda x: x[:3])]
 
     def addresses(self, l, by):
         """l: [title, album, recording, ...] -> {title: [Spotify's ids]}, for those that have one"""
@@ -181,14 +183,16 @@ class Nightly:
         # and by name: what has no address by its recording, and old ones that aren't among the most played
         known = {songs.title(s[0]) for s in l}
         rest = [s for s in l if songs.title(s[0]) not in ids]
+        rest += [[x[0], "", None, x[2]] for n, x in have.items() if n not in known and not x[1] and not x[4]]        # it didn't play
         rest += [[x[0], "", None, x[2]] for n, x in have.items() if n not in known and x[1] and x[5] != "box" and now - x[4] >= OLD][:50]
         ids.update(self.addresses(rest, a))
+        ids = {n: [i for i in l if not self.shelf.bad(i)] for n, l in ids.items()}
         rank = {songs.title(s[0]): r for r, s in enumerate(l)}
         got = []
         for s in l + [s for s in rest if s[2] is None]:
             n = songs.title(s[0])
             was = have.get(n)
-            if n in ids and not (was and was[1] and (was[5] == "box" or was[1] in ids[n])):     # the box asked Spotify itself; or it is still right
+            if ids.get(n) and not (was and was[1] and (was[5] == "box" or was[1] in ids[n])):     # the box asked Spotify itself; or it is still right
                 got.append((n, s[0], ids[n][0], s[3], rank[n] if n in rank else was[3]))
         self.shelf.learn(k, got, mb)
         new = sum(not (have.get(g[0]) or (0, 0))[1] for g in got)

@@ -110,11 +110,20 @@ class Songs:
     def of(self, k):
         return self.mem.setdefault(k, self.blank())
 
+    def gone(self, k, m):
+        """Titles not to choose. One that has got an address since may come back."""
+        have = self.shelf.rows(k) if self.shelf and m["gone"] else {}
+        return {n for n in m["gone"] if not (have.get(n) or (0, 0))[1]}
+
+    def good(self, k, s):
+        """The song, with another address if its own doesn't play."""
+        return {**s, "uri": self.shelf.uri(k, s["t"]) or ""} if self.shelf and s.get("uri") and self.shelf.bad(s["uri"]) else s
+
     def pack(self, i, m):
         """(liked, others): what is left for this town. Without the songs
         drawn for the artist's other towns, if they have any."""
         t = self.towns[i]
-        used = set(m["heard"]) | set(m["gone"]) | {title(s["t"]) for x, s in m["next"].items() if x != i}
+        used = set(m["heard"]) | self.gone(t["k"], m) | {title(s["t"]) for x, s in m["next"].items() if x != i}
         own = {title(s["t"]) for s in self.liked(t)}
         liked, others = {}, {}
         for s in self.liked(t):
@@ -122,7 +131,7 @@ class Songs:
         for s in ([] if t.get("own") else [t]) + (m["more"] or []):
             if title(s["t"]) not in own:
                 others.setdefault(title(s["t"]), s)
-        left = lambda d: [{x: s.get(x, "") for x in ("t", "uri", "img")} for n, s in d.items() if n not in used]
+        left = lambda d: [{x: s.get(x, "") for x in ("t", "uri", "img")} for n, s in ((n, self.good(t["k"], s)) for n, s in d.items() if n not in used)]
         return left(liked), left(others)
 
     def night(self, i, m):
@@ -131,11 +140,11 @@ class Songs:
         first = t.get("night") or t.get("live")         # or what they play these days, before a festival
         if not first:
             return []
-        used = set(m["heard"]) | set(m["gone"]) | {title(s["t"]) for x, s in m["next"].items() if x != i}
+        used = set(m["heard"]) | self.gone(t["k"], m) | {title(s["t"]) for x, s in m["next"].items() if x != i}
         known = {title(s["t"]): s for s in (m["more"] or []) + self.liked(t)}
         for s in self.shelf.songs(t["k"]) if self.shelf else []:
             known.setdefault(title(s["t"]), s)
-        return [{"t": n, "uri": known.get(title(n), {}).get("uri") or (t.get("uris") or {}).get(n, ""), "img": known.get(title(n), {}).get("img", ""), "night": True if t.get("night") else "live"} for n in first if title(n) not in used]
+        return [self.good(t["k"], {"t": n, "uri": known.get(title(n), {}).get("uri") or (t.get("uris") or {}).get(n, ""), "img": known.get(title(n), {}).get("img", ""), "night": True if t.get("night") else "live"}) for n in first if title(n) not in used]
 
     def draw(self, i, ask, concert=True):
         """The town's next song, the same until it was heard. ask: may look
@@ -204,6 +213,16 @@ class Songs:
             self.changed = True
             if title(s["t"]) not in m["gone"]:
                 m["gone"].append(title(s["t"]))
+
+    def dead(self, i, s, sure):
+        """Its address didn't play."""
+        k = self.towns[i]["k"]
+        with self.lock:
+            if self.shelf:
+                self.shelf.fail(k, s["uri"], sure)
+            self.lost(i, s)
+            m = self.of(k)
+            m["next"] = {x: n for x, n in m["next"].items() if n.get("uri") != s["uri"]}
 
     def heard(self, k, name):
         """Some song began, from the map or not."""

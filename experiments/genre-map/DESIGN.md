@@ -230,6 +230,14 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   collectors keep out of those hours, for the two count as one there. It writes only
   `finds.db`, as "nightly": that counts over the PC's lists, but never over what a search on
   Spotify gave. An address stays as long as ListenBrainz still names it for the song.
+- **An address that doesn't play** (`dead` in `finds.db`). Spotify's client says "ok" to it; in the
+  queue it never appears, and as the first song it makes everything silent (tried on
+  29 December 2026). If other songs of the same commit did arrive or play, it is never used again.
+  Else it may be the network: after one time the song rests for a day, after a second it is
+  given up; three silent ones in a row blame nobody. When the first is dead the next one
+  starts. A song Spotify passes over after the last one played to its end
+  counts as one time. The song itself isn't lost: another address, from the night's
+  questions, which begin with these, brings it back; and an address that plays is cleared.
 - **One count for the whole box.** The quota is the developer account's, for all its
   programs, so `audiolib` (starred songs) and this service count in one file,
   `searches.json` beside the login, which outlives a restart. When Spotify says no after a
