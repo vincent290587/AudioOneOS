@@ -120,7 +120,9 @@
 
 &i2c0 {
   status = "okay";
-  clock-frequency = <200000>;
+  /* The SiI9022A passes this bus through to the TV to read its EDID, and
+   * HDMI's DDC allows 100 kHz at most. */
+  clock-frequency = <100000>;
  
   stlm75@49 {
     status = "okay";

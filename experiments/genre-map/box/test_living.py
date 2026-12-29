@@ -70,8 +70,8 @@ class Settling(unittest.TestCase):
         s = self.make({"star": ["A"]}); s.tick({"star": "Star"}, T0); self.p.star([{"title": "A 1", "artist": "A"}]); [s.heard("n-a", 2, 240) for _ in range(5)]; self.assertFalse(s.d["towns"]["n-a"].get("gone")); self.assertIn("n-a", self.p.world()["starred"])
 
     def test_skips_are_seen_while_playing(self):
-        s = self.make({"star": ["A"]}); s.tick({"star": "Star"}, T0); r = route.Route(self.c, self.p); r.settlers = s; f = self.c; f.names["x"] = ("Radio song", "R")
-        for _ in range(3): r.replace([{"id": "n-a"}]); r.look(); r.next(); r.step(); f.st["position"] = 6; r.step(); f.start("x"); r.step()
+        s = self.make({"star": ["A"]}); s.tick({"star": "Star"}, T0); r = route.Route(self.c, self.p); r.spawn = lambda f, *a: f(*a); r.settlers = s; f = self.c; f.names["x"] = ("Radio song", "R")
+        for _ in range(3): r.replace([{"id": "n-a"}]); r.look(); r.commit(); f.start(f.q.pop(0)); r.step(); f.st["position"] = 6; r.step(); f.start("x"); r.step()
         self.assertTrue(s.d["towns"]["n-a"].get("gone"))
 
     def test_kept_over_a_restart_and_a_new_map(self):

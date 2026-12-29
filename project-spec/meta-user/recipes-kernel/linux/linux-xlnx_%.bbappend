@@ -16,9 +16,12 @@ SRC_URI += "file://0001-xlnx_spdif-clear-fifo-flush.patch \
             file://0008-xlnx-formatter-no-hardware-pause.patch \
             file://0009-xlnx_spdif-drain-and-flush-tx-fifo.patch \
             file://0010-xlnx_formatter_pcm-quiet-open.patch \
+            file://0011-drm-tiny-audioone-hdmi.patch \
+            file://0012-drm-bridge-sii902x-cec.patch \
+            file://0013-drm-bridge-sii902x-ddc-by-hand.patch \
             "
 
-# Audio board: 8250 UART for the nRF52
+# Audio board
 SRC_URI += "file://audio-board.cfg"
 
 # ILI9341 SPI TFT + XPT2046 touch on cape J6
@@ -29,3 +32,6 @@ SRC_URI += "file://rauc.cfg"
 
 # USB CD drive
 SRC_URI += "file://cdrom.cfg"
+
+# HDMI: hdmi_out in the PL + SiI9022A
+SRC_URI += "file://hdmi.cfg"

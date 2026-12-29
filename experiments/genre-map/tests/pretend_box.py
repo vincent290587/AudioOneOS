@@ -2,7 +2,8 @@
 
     python3 pretend_box.py PORT FOLDER
 
-POST /test/... drives it: end (the song ends), down, up, touch (a new page)."""
+POST /test/... drives it: end (the song ends), stop (Spotify plays nowhere),
+fresh (nothing in its queue), down, up, touch (a new page)."""
 import json, logging, os, random, sys, threading, zlib
 HERE = os.path.dirname(os.path.abspath(__file__)); TOP = os.path.dirname(HERE)
 sys.path.insert(0, TOP + "/box"); sys.dont_write_bytecode = True
@@ -71,7 +72,11 @@ class Handler(route.Handler):
         super().do_GET()
 
     def do_POST(self):
-        if self.path == "/test/end": f.st["position"] = 199; self.server.route.step(); f.start(f.q.pop(0) if f.q else "x"); self.server.route.step(); return self.answer(200, {})
+        if self.path == "/test/end": f.start(f.q.pop(0) if f.q else "x"); self.server.route.step(); return self.answer(200, {})
+        if self.path == "/test/stop": f.st["status"] = "paused"; self.server.route.step(); return self.answer(200, {})
+        if self.path == "/test/fresh":
+            r = self.server.route; f.q.clear(); f.said.clear(); Stars.on = None; r.queue, r.air = [], None; f.start("x"); r.step(); r.rev += 1; return self.answer(200, {})
+        if self.path == "/test/said": return self.answer(200, f.said)
         if self.path in ("/test/down", "/test/up"): Handler.down = self.path == "/test/down"; return self.answer(200, {})
         if self.path == "/test/settle": settle("Newcomer %d" % (S[0] + 1)); return self.answer(200, {})
         if self.path == "/test/leave": t = P[0].new["n-new%d" % S[0]]; t["gone"] = True; return self.answer(200, {})

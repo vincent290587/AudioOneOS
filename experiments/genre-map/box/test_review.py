@@ -1,28 +1,24 @@
 """Faults looked for in the review of 27 December 2026, one test each."""
 import json, os, random, tempfile, threading, unittest
 import route, songs as packs
-from test_route import Fake, TOWNS, U, liked, songs
+from test_route import Fake, TOWNS, U, here, liked, songs
 
 
 class Review(unittest.TestCase):
     def setUp(self):
         self.t = [0.0]
         route.time = type("T", (), {"strftime": staticmethod(lambda *a: ""), "gmtime": staticmethod(lambda *a: 0), "sleep": staticmethod(lambda s: None), "monotonic": lambda *_: self.t[0], "time": staticmethod(lambda: 5000)})
-        self.f = Fake(); self.p = packs.Songs(self.f, TOWNS, rng=random.Random(1)); self.r = route.Route(self.f, self.p)
+        self.f = Fake(); self.p = packs.Songs(self.f, TOWNS, rng=random.Random(1)); self.r = here(route.Route(self.f, self.p))
 
     def go(self, *n):
         self.r.replace(songs(*n))
         while self.r.look(): pass
         self.r.step()
 
-    def end(self): self.f.st["position"] = 190; self.r.step()
+    def end(self): self.r.commit()
+    def lined(self): return [s["id"] for s in self.r.state()["queue"]]
     def turn(self): self.f.start(self.f.q.pop(0) if self.f.q else "x"); self.r.step()
     def ids(self): return [(s["id"], s["state"]) for s in self.r.state()["route"]]
-
-    def test_spotify_down_doesnt_spoil_the_route(self):
-        self.go(1, 2, 3); real = self.f.ctl; self.f.ctl = lambda *a: None; self.f.st["position"] = 199
-        for _ in range(20): self.r.step()
-        self.assertEqual([s for _, s in self.ids()], ["found"] * 3); self.f.ctl = real; self.t[0] += 60; self.r.step(); self.assertEqual(self.f.q, [U % 1])
 
     def test_a_search_spotify_refuses_doesnt_block_the_others(self):
         find = self.f.find
@@ -39,17 +35,12 @@ class Review(unittest.TestCase):
         self.assertEqual(self.ids(), [("s1", "new")]); self.f.find = find; self.r.look(); self.assertEqual(self.ids(), [("s1", "found")])
 
     def test_page_a_moment_behind_doesnt_play_a_song_again(self):
-        self.go(1, 2, 3); rev = self.r.state()["rev"]; self.end(); self.turn()
-        self.r.replace(songs(1, 2, 3, 4), rev)      # the page hadn't seen yet that 1 began
-        self.assertEqual([i for i, _ in self.ids()], ["s2", "s3", "s4"])
+        self.go(1, 2, 3); rev = self.r.state()["rev"]; self.r.commit(["s1", "s2"]); self.turn()
+        self.r.replace(songs(1, 2, 3, 4), rev)      # the page hadn't seen yet that 1 and 2 were committed, and 1 began
+        self.assertEqual(([i for i, _ in self.ids()], self.lined()), (["s3", "s4"], ["s2"]))
 
     def test_the_playing_artist_can_be_asked_for_again(self):
-        self.go(1, 2); self.end(); self.turn(); self.r.replace(songs(1, 2), self.r.state()["rev"]); self.assertEqual([i for i, _ in self.ids()], ["s1", "s2"])
-
-    def test_song_played_under_quite_another_name_doesnt_stall(self):
-        self.go(1, 2); self.end(); self.f.q.clear(); self.f.st.update(uri="y", title="Completely different", artist="Somebody", position=0)
-        for _ in range(3): self.r.step()
-        self.assertEqual(self.ids(), [("s2", "found")]); self.end(); self.assertEqual(self.f.q, [U % 2])
+        self.go(1, 2); self.end(); self.turn(); self.r.replace(songs(1, 2), self.r.state()["rev"]); self.assertEqual((([i for i, _ in self.ids()]), self.lined()), (["s1"], ["s2"]))
 
     def test_two_towns_of_an_artist_dont_draw_the_same_song(self):
         T = {k: dict(TOWNS["s1"], t=t) for k, t in (("s1", "Title1"), ("s2", "Title2"))}
@@ -57,12 +48,6 @@ class Review(unittest.TestCase):
             p = packs.Songs(Fake(), T, rng=random.Random(seed))
             for n in range(4):
                 a, b = p.draw("s1", True), p.draw("s2", True); self.assertNotEqual(a["t"], b["t"]); p.heard("artist1", a["t"]); p.heard("artist1", b["t"])
-
-    def test_taken_off_and_wanted_again_plays_once(self):
-        self.go(1, 2); self.end(); self.r.replace([]); self.go(3, 1); self.assertEqual(self.ids(), [("s1", "handed"), ("s3", "found")]); self.end(); self.assertEqual(self.f.q, [U % 1]); self.turn(); self.assertEqual(self.r.state()["playing"]["id"], "s1"); self.assertNotIn(("next",), self.f.said)
-
-    def test_song_not_taken_isnt_drawn_again(self):
-        self.f.bad.add(U % 1); self.go(1); self.end(); self.assertNotEqual(self.p.draw("s1", True)["t"], "Title1")
 
     def test_after_the_last_card(self):
         """The pack is shuffled: what was just heard rests, liked songs lead."""
@@ -73,10 +58,6 @@ class Review(unittest.TestCase):
             self.assertEqual(len(set(l[:7])), 7); first += l[7].startswith("l")
             for n in (7, 8, 9): self.assertNotIn(l[n], l[n - 2:n], l)
         self.assertGreater(first, 120)
-
-    def test_next_before_the_song_is_found(self):
-        self.r.replace(songs(1, 2)); self.r.next(); self.r.once(); self.assertNotIn(("next",), self.f.said); self.r.look(); self.r.once(); self.r.once(); self.assertEqual(self.r.state()["playing"]["id"], "s1"); self.assertEqual(self.f.said.count(("next",)), 1)
-        self.r.replace(songs(3)); self.r.next(); self.r.replace([]); self.r.once(); self.assertEqual(self.f.said.count(("next",)), 1)       # changed their mind
 
     # -- stars, unexplored land, expeditions --
 
@@ -111,9 +92,9 @@ class Review(unittest.TestCase):
 
     def test_an_expedition_is_the_whole_route_and_brings_other_songs(self):
         with tempfile.TemporaryDirectory() as d:
-            self.r.trips = route.Expeditions(d + "/e.json"); self.go(1, 2, 3); first = {s["id"]: s["t"] for s in self.r.songs}; self.end(); self.turn()
+            self.r.trips = route.Expeditions(d + "/e.json"); self.go(1, 2, 3); first = {s["id"]: s["t"] for s in self.r.songs}; self.r.commit(["s1", "s2"]); self.turn()
             self.assertEqual(self.r.trip(), ["s1", "s2", "s3"]); self.assertTrue(self.r.trips.change("  Night   drive ", self.r.trip()))
-            for _ in range(2): self.end(); self.turn()
+            self.end(); self.turn(); self.turn()
             e = route.Expeditions(d + "/e.json").l; self.assertEqual([(x["name"], x["ids"]) for x in e], [("Night drive", ["s1", "s2", "s3"])])
             self.r.replace([{"id": i} for i in e[0]["ids"]]); [None for _ in range(5) if self.r.look()]; self.assertTrue(all(s["t"] != first[s["id"]] for s in self.r.songs), self.r.songs); self.assertEqual(self.r.trip(), ["s1", "s2", "s3"])
             self.r.trips.change("night DRIVE", ["s4"]); self.assertEqual(len(self.r.trips.l), 1); self.r.trips.change("Night drive"); self.assertEqual(route.Expeditions(d + "/e.json").l, []); self.assertFalse(self.r.trips.change("  ", ["s1"]))
@@ -122,16 +103,6 @@ class Review(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with open(d + "/e.json", "w") as f: f.write("[{broken")
             e = route.Expeditions(d + "/e.json"); e.change("New", ["s1"]); self.assertEqual(sorted(os.listdir(d)), ["e.json", "e.json.broken"])
-
-    def test_next_brings_the_music_to_the_box(self):
-        """Spotify plays on the phone: what we start goes to the active device."""
-        ctl, f = self.f.ctl, self.f; f.phone = []
-        def connect(*a):
-            if a[0] == "activate": f.st["active"] = True
-            if a[0] in ("play", "next") and not f.st["active"]: f.phone.append(a); f.said.append(a); return ""
-            return ctl(*a)
-        f.ctl = connect; self.go(1, 2); f.st["active"] = False; self.r.step(); self.r.next(); self.r.step(); self.assertEqual(f.phone, []); self.assertEqual((self.r.state()["playing"]["id"], f.st["active"]), ("s1", True)); self.end(); self.assertEqual(f.q, [U % 2])
-        said = len(f.said); self.r.next(); self.assertNotIn(("activate",), f.said[said:])
 
     # -- Spotify allows no more searches --
 
@@ -143,15 +114,14 @@ class Review(unittest.TestCase):
         T = {"s%d" % i: {"k": "artist%d" % i, "a": "Artist%d" % i, "t": "Title%d" % i, "uri": U % i if i in k["known"] else "", "img": "", "liked": []} for i in range(1, 6)}
         for i in k.get("more", ()): T["s%d" % i]["more"] = [{"t": "More%d" % i, "uri": U % (70 + i), "img": ""}]
         for i in range(1, 6): self.f.names[U % i] = ("Title%d" % i, "Artist%d" % i); self.f.names[U % (70 + i)] = ("More%d" % i, "Artist%d" % i)
-        self.p = packs.Songs(self.f, T, rng=random.Random(4)); self.r = route.Route(self.f, self.p)
+        self.p = packs.Songs(self.f, T, rng=random.Random(4)); self.r = here(route.Route(self.f, self.p))
 
     def test_songs_with_a_known_address_need_no_search(self):
         self.towns(known=(1, 2, 3)); self.quota(); self.go(1, 2, 3); self.assertEqual([s for _, s in self.ids()], ["found"] * 3); self.assertEqual(self.searches, 0)
 
     def test_no_more_searches_the_others_go_first_and_the_rest_waits(self):
         self.towns(known=(2, 4), more=(3,)); self.quota(); self.go(1, 2, 3, 4, 5); self.assertEqual(self.ids(), [("s1", "new"), ("s2", "found"), ("s3", "found"), ("s4", "found"), ("s5", "new")]); self.assertEqual(self.searches, 1); self.assertEqual(self.r.state()["wait"], {"until": 9000, "songs": 2})
-        self.end(); self.assertEqual(self.f.q, [U % 2]); self.turn(); self.assertEqual([i for i, _ in self.ids()], ["s1", "s3", "s4", "s5"]); [self.r.look() for _ in range(20)]; self.assertEqual(self.searches, 1)
-        self.end(); self.turn(); self.end(); self.turn(); self.assertEqual([i for i, _ in self.ids()], ["s1", "s5"]); self.r.next(); self.assertEqual(self.f.said[-1], ("next",))
+        self.end(); self.assertEqual(self.f.q, [U % 2, U % 73, U % 4]); self.assertEqual(self.ids(), [("s1", "new"), ("s5", "new")]); [self.r.look() for _ in range(20)]; self.assertEqual(self.searches, 1)
         self.f.quiet = 4000; self.f.find = lambda s, a: U % 1; [self.r.look() for _ in range(4)]; self.assertEqual([s for _, s in self.ids()], ["found"] * 2); self.assertIsNone(self.r.state()["wait"])
 
     def test_pointing_at_a_town_searches_nothing(self):
@@ -163,14 +133,36 @@ class Review(unittest.TestCase):
     def test_the_client_heeds_the_waiting_time(self):
         c = route.Client.__new__(route.Client); n = []
         def api(m, p, **k): n.append(p); raise RuntimeError('GET %s: HTTP 429 {"reason":"QUOTA_EXCEEDED"}' % p)
-        c.quiet, c._api, c.wait = 0.0, api, lambda: 28000
+        c.quiet, c._api, c.wait, c.renew, c.link = 0.0, api, lambda: 28000, threading.Lock(), type("L", (), {"token": staticmethod(lambda: "t")})
         for _ in range(5): self.assertRaises(route.Busy, c.api, "GET", "/search")
         self.assertEqual((len(n), c.quiet), (1, 33000)); self.assertRaises(RuntimeError, c.api, "GET", "/tracks/x"); self.assertEqual(len(n), 2)
+
+    # -- artists the search for songs doesn't find --
+
+    def by_albums(self, name, artists):
+        """artists: (id, name) as Spotify's search gives them; each has two albums."""
+        def api(m, p, query=None, **k):
+            if p == "/search": return {"artists": {"items": [{"id": i, "name": n} for i, n in artists]}} if query["type"] == "artist" else {"tracks": {"items": []}}
+            if p.startswith("/artists/"): i = p.split("/")[2]; return {"items": [{"id": i + "A", "images": []}, {"id": i + "B", "images": []}]}
+            a = p.split("/")[2]; return {"items": [{"name": "%s song %d" % (a, n), "uri": "u:%s%d" % (a, n), "artists": [{"id": a[:-1]}]} for n in range(3)]}
+        c = route.Client.__new__(route.Client); c.link = type("L", (), {"api": staticmethod(api)})
+        return [x["t"] for x in c.songs_of({"a": name, "t": "", "uri": "", "liked": []})]
+
+    def test_a_short_name_drowned_by_others_is_found_by_its_albums(self):
+        self.assertEqual(self.by_albums("Arca", [("1", "Arcade Fire"), ("2", "Arca"), ("3", "Arcane")])[:3], ["2A song 0", "2B song 0", "2A song 1"])
+
+    def test_a_name_written_a_little_differently(self):
+        self.assertTrue(self.by_albums("Chris Stussy", [("1", "CHRIS STASSY")])); self.assertEqual(self.by_albums("Chris Stussy", [("1", "DJ Stussy"), ("2", "Toman")]), []); self.assertEqual(self.by_albums("Arca", [("1", "Arcane")]), [])
+
+    def test_nothing_found_is_looked_for_again_after_a_start(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(d + "/m", "w").write(json.dumps({"artist1": {"heard": ["x"], "more": []}})); p = packs.Songs(self.f, TOWNS, d + "/m")
+        self.assertIsNone(p.mem["artist1"]["more"]); self.assertEqual(p.mem["artist1"]["heard"], ["x"])
 
     # -- concert nights --
 
     def festival(self, night):
-        T = {"s1": dict(TOWNS["s1"]), "f1": {"k": "artist1", "own": True, "a": "Artist1", "t": "Title1", "uri": "", "img": "", "liked": [], "night": night}}; self.p = packs.Songs(self.f, T, rng=random.Random(4)); self.r = route.Route(self.f, self.p); return self.p
+        T = {"s1": dict(TOWNS["s1"]), "f1": {"k": "artist1", "own": True, "a": "Artist1", "t": "Title1", "uri": "", "img": "", "liked": [], "night": night}}; self.p = packs.Songs(self.f, T, rng=random.Random(4)); self.r = here(route.Route(self.f, self.p)); return self.p
 
     def test_an_island_plays_that_concert_first(self):
         p = self.festival(["Title21", "Title22", "Title23"]); l = []
@@ -217,8 +209,8 @@ class Review(unittest.TestCase):
     def test_a_station_plays_and_the_route_waits(self):
         b = self.tuned(); self.go(1, 2); self.assertTrue(self.r.tune("fipjazz")); before = self.ids()
         for _ in range(30): self.t[0] += 1; self.r.once()
-        p = self.r.state()["playing"]; self.assertEqual((p["radio"], p["title"], p["station"]), ("fipjazz", "So What", "FIP Jazz")); self.assertEqual(self.ids(), before); self.assertEqual(self.f.q, []); self.assertEqual(self.p.world()["heard"], [])
-        self.r.next(); b.on = None; self.assertFalse(self.r.state()["playing"]["radio"])
+        p = self.r.state()["playing"]; self.assertEqual((p["radio"], p["title"], p["station"]), ("fipjazz", "So What", "FIP Jazz")); self.assertEqual(self.ids(), before); self.assertEqual(self.f.q, []); self.assertEqual(self.p.world()["heard"], []); self.assertFalse(self.r.state()["going"])
+        self.r.commit(); b.on = None; self.assertFalse(self.r.state()["playing"]["radio"])
         for _ in range(12): self.t[0] += 1; self.r.once()
         self.assertEqual((self.r.state()["playing"]["id"], self.r.state()["playing"]["radio"]), ("s1", None))
 
@@ -238,11 +230,6 @@ class Review(unittest.TestCase):
         self.assertNotEqual(t("The Power To Believe (Pt. II)"), t("The Power To Believe (Pt. III)")); self.assertNotEqual(t("Shine On - Part One"), t("Shine On - Part Two"))
         for a in ("Out - 2026 Remaster", "Out (Live at Wembley)", "Out (feat. Somebody)", "Out - Single Version", "Out [Remastered]", "Out - Remastered 2009"): self.assertEqual(t(a), t("Out"), a)
 
-    def test_artist_written_in_signs(self):
-        self.p.towns["s8"]["a"] = "!!!"
-        try: self.f.bad.add(U % 8); self.f.q.append("z"); self.f.names["z"] = ("Someone's", "else"); self.go(8); self.end(); self.assertNotIn(("s8", "handed"), self.ids())
-        finally: self.p.towns["s8"]["a"] = "Artist8"
-
     def test_broken_files_dont_stop_the_service(self):
         with tempfile.TemporaryDirectory() as d:
             for bad in ("", "[]", '{"songs": 3}', "null"):
@@ -250,7 +237,7 @@ class Review(unittest.TestCase):
                 p = packs.Songs(self.f, TOWNS, d + "/a", random.Random(1)); self.assertTrue(p.draw("s1", True)); r = route.Route(self.f, p, d + "/b"); r.step(); self.assertEqual(r.state()["route"], [])
 
     def test_a_full_disk_doesnt_stop_the_music(self):
-        self.go(1, 2); self.p.file = "/proc/nowhere/memory.json"; self.r.file = "/proc/nowhere/route.json"; self.r.once(); self.end(); self.r.once(); self.assertEqual(self.f.q, [U % 1])
+        self.go(1, 2); self.p.file = "/proc/nowhere/memory.json"; self.r.file = "/proc/nowhere/route.json"; self.r.once(); self.end(); self.r.once(); self.assertEqual(self.f.q, [U % 1, U % 2]); self.r.replace(songs(3)); self.end(); self.assertEqual(self.f.q[-1], U % 3)
 
     def test_spellings_of_an_artist(self):
         k = packs.key

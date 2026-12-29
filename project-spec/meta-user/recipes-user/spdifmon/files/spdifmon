@@ -595,8 +595,8 @@ def board_temp():
                     continue
             with open(d + "/temp1_input") as f:
                 return int(f.read()) / 1000.0, "board"
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError, TypeError):
+            pass                        # TypeError: Python's answer to EAGAIN
     x = "/sys/bus/iio/devices/iio:device0/in_temp0_"
     try:
         with open(x + "raw") as a, open(x + "offset") as b, open(x + "scale") as c:

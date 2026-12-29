@@ -214,8 +214,7 @@ country has nobody left, the other levels are tried, then those not heard in the
 last three days.
 
 They stay as they are until you take one or your route ends in another place. A
-click makes it the last song of the route; Next on an empty route takes the
-first "Stay".
+click makes it the last song of the route.
 
 The thin **blue rivers** on the land are decoration. They run downhill from a
 country's hills to the nearest coast, in about half of the countries.

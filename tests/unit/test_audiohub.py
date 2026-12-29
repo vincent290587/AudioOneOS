@@ -30,7 +30,7 @@ class HubTest(unittest.TestCase):
         return s and s.name
 
     def test_every_configured_source_exists(self):
-        self.assertEqual(list(self.src), ["spdif", "h1", "bt", "airplay", "spotify", "upnp"])
+        self.assertEqual(list(self.src), ["spdif", "h1", "airplay", "spotify", "upnp"])
 
     def test_only_airplays_loopback_is_not_steered(self):
         """Steered, AirPlay drops samples; Spotify was exact for hours with it."""

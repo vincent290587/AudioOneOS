@@ -550,7 +550,7 @@ function sound(s, p) {
       add("Checked", "this track at its end" + (m.last?.state === "verified" ? "; the last one was bit-perfect" : ""));
     } else verdict = ["✓ Native rate", "ok"];
   } else if (!o.source) return null;
-  else add("Source", {spdif: "USB", h1: "USB", bt: "Bluetooth"}[o.source] || o.source);
+  else add("Source", {spdif: "USB", h1: "USB"}[o.source] || o.source);
   // spdifmon: what the S/PDIF output really carries
   if (tx) add("Output", khz(tx.rate));
   if (m.locked) {

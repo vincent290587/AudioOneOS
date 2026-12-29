@@ -16,7 +16,7 @@ from gmr_test import soap, play, BOARD
 ids = [x["id"] for x in json.load(open(sys.argv[1]))]
 n = int(sys.argv[2]) if len(sys.argv) > 2 else 200
 burst = len(sys.argv) > 3 and sys.argv[3] == "burst"   # overlapping requests
-STATUS = "/proc/asound/card3/pcm0p/sub0/status"
+STATUS = "/proc/asound/xlnxspdifsndcar/pcm0p/sub0/status"
 
 
 def board(cmd, timeout=20):

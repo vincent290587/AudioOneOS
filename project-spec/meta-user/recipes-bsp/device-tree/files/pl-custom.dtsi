@@ -12,7 +12,7 @@
  * from its xlnx,tx / xlnx,rx links (sound/soc/xilinx/xlnx_pl_snd_card.c):
  *   xlnx-spdif-snd-card-0  device 0 playback: S/PDIF out (O_SPDIF)
  *                          device 1 capture:  S/PDIF in  (I_SPDIF)
- *   xlnx-i2s-snd-card-0/1  capture: H1 (USB interface) and the BT module
+ *   xlnx-i2s-snd-card-0    capture: H1 (USB interface)
  * Each I2S or S/PDIF block points back at its formatter with xlnx,snd-pcm.
  */
 &hier_spdif_audio_formatter_0 {
@@ -107,32 +107,20 @@
   xlnx,snd-pcm = <&formatter_h1>;
 };
 
-&formatter_bt {
-  status = "okay";
-  xlnx,rx = <&i2s_rx_bt>;
-};
-
-&i2s_rx_bt {
-  status = "okay";
-  xlnx,snd-pcm = <&formatter_bt>;
-};
-
 &axi_gpio_rgb {
   /* LEDS[0] drives blue and LEDS[2] red (checked on the board). */
   gpio-line-names = "ledB", "ledG", "ledR";
 };
 
 /*
- * Audio board inputs. Channel 1, inputs with an interrupt: lines 0-6 are
- * the flags of the USB interface on H1, lines 7-8 the PL activity detectors
- * (audio_fpga rtl/audio_activity.vhd: high while H1's / the BT module's
- * SDATA toggles). Channel 2 (lines 9-10) are the nRF52's SWD pins.
+ * Audio board inputs, with an interrupt: lines 0-6 are the flags of the USB
+ * interface on H1, line 7 the PL activity detector (audio_fpga
+ * rtl/audio_activity.vhd: high while H1's SDATA toggles).
  */
 &axi_gpio_audio {
   gpio-line-names = "h1_mute", "h1_dsd_on", "h1_dsd64_128",
                     "h1_f0", "h1_f1", "h1_f2", "h1_f3",
-                    "h1_active", "bt_active",
-                    "nrf_swdio", "nrf_swdclk";
+                    "h1_active";
 };
 
 /*
@@ -142,33 +130,67 @@
  *   txclk_osc      1: audio clock from the board oscillators, 0: internal
  *                  MMCM (reset 0)
  *   txclk_48k      oscillator: 0 = CR45 (44.1 kHz family), 1 = CR49 (48 kHz)
- *   bt_master      1: the PL drives the BT module's BCK/LRCK from CR49 (module
- *                  in I2S slave mode, 3.3 V I/O); 0: the module is the I2S
- *                  master and the pins are inputs (reset 0)
  * The two txclk lines belong to the clock muxes above (the kernel drives
  * them; gpioinfo shows them as used by "select").
  */
 &axi_gpio_route {
-  gpio-line-names = "ox2_from_tx", "out_bypass", "txclk_osc", "txclk_48k",
-                    "bt_master";
+  gpio-line-names = "ox2_from_tx", "out_bypass", "txclk_osc", "txclk_48k";
 };
 
-/* nRF52 (BMD-300) UART, with hardware flow control. */
 /* The AXI Timer as a PWM (pwm-xilinx: both timers, PWM output 0) */
 &axi_timer_backlight {
   #pwm-cells = <3>;
 };
 
-&axi_uart_nrf {
-  current-speed = <115200>;
-  uart-has-rtscts;
+/*
+ * HDMI: hdmi_out in the PL (audio_fpga rtl/hdmi_out.vhd, driver
+ * audioone-hdmi) feeds the Z-turn's SiI9022A (driver sii902x) on I2C0, next
+ * to the LM75 and the ADXL345. The chip has no reset line of its own: it
+ * comes out of reset with the PS. Its INT (active low) is inverted in the PL
+ * and goes to IRQ_F2P[4]; an edge, so that a stuck line can't keep a CPU
+ * busy. If red and blue are exchanged on the screen, add
+ * audioone,swap-red-blue to hdmi_out_0.
+ */
+&hdmi_out_0 {
+  compatible = "audioone,hdmi-out";
+  port {
+    hdmi_out_ep: endpoint {
+      remote-endpoint = <&sii9022_in>;
+    };
+  };
+};
+
+&i2c0 {
+  #address-cells = <1>;
+  #size-cells = <0>;
+  hdmi@3b {
+    compatible = "sil,sii9022";
+    reg = <0x3b>;
+    interrupt-parent = <&intc>;
+    interrupts = <0 33 1>;        /* IRQ_F2P[4], rising edge */
+    /* The two endpoints point at each other. In an overlay the kernel
+     * doesn't see the circle: it keeps the chip waiting for hdmi_out, which
+     * itself waits for the chip. The chip is the one that goes first. */
+    post-init-providers = <&hdmi_out_0>;
+    ports {
+      #address-cells = <1>;
+      #size-cells = <0>;
+      port@0 {
+        reg = <0>;
+        sii9022_in: endpoint {
+          remote-endpoint = <&hdmi_out_ep>;
+        };
+      };
+    };
+  };
 };
 
 /* HP port width (AFI). DTG emits compatible "xlnx,afi-fpga", but the
  * kernel's zynq-afi driver only matches "xlnx,zynq-afi-fpga"; unbound, HP0
  * stays in 64-bit mode and the 32-bit audio formatters' DMA stalls (no
  * period IRQs, aplay EIO). With the bitstream in BOOT.BIN the FSBL set
- * this; with the FPGA manager the overlay has to. HP1 isn't used. */
+ * this; with the FPGA manager the overlay has to. HP2 (HDMI) is 64 bits
+ * wide, the reset value. HP1 isn't used. */
 &afi0 {
   compatible = "xlnx,zynq-afi-fpga";
 };

@@ -56,14 +56,54 @@ Downloads and sstate are shared with the other PetaLinux projects in
 1. Rebuild in `audio_fpga` (see its README) and copy its
    `design_1_wrapper.xsa` here.
 2. `petalinux-config --get-hw-description=$PWD/design_1_wrapper.xsa --silentconfig`
+   Without it the overlay is built from the previous XSA, with no error.
 3. If addresses, interrupts or IP settings changed, update `pl-custom.dtsi`.
 4. `petalinux-build`
+
+## HDMI
+
+`hdmi_out` in the PL and the Z-turn's SiI9022A, drivers `audioone-hdmi`
+(kernel patch 0011) and `sii902x`: 720p and 1080p, RGB565, no sound. The
+output is off until a program sets a mode; `/dev/fb0` stays the TFT.
+`hdmi-test` on the box lists the screen's modes, shows colour bars
+or times page flips. Design: audio_fpga `docs/hdmi-plan.md`.
+
+The TV's remote comes over the same cable (HDMI CEC; Philips calls it
+EasyLink): the SiI9022A has a CEC controller, which patch 0012 adds to
+`sii902x` as `/dev/cec0`. `hdmi-test remote` prints the keys the TV passes on
+(stop tvscreen first). After the cable or the TV was away, the program that
+shows the picture has to ask for the modes again, or the remote has no address.
+A Panasonic of 2011 passes the keys on only after it is told that a menu is
+open (`<Menu Status>`, sent with every picture and every claim).
+
+`tvscreen` is the page on the TV: a large cover, the song, and six favourites
+(`/etc/tvscreen.conf`, or `/data/etc/tvscreen.conf` for this box alone).
+
+| Key | |
+|---|---|
+| arrows, OK | bring up the favourites, move, play the chosen one |
+| Back | put them away (they go by themselves after 10 s) |
+| play, pause, next, previous | control the music, where the source allows it |
+
+- The box never wakes the TV: the picture comes when the TV is on and shows
+  this input. The TV's standby stops the picture, never the music.
+- Nothing playing for 10 minutes: the picture goes off, until music or a key.
+  The layout wanders by a few pixels, for OLED TVs.
+- What plays comes from `/api/status`, through nowplaying's own code.
+- On the box (Pillow, one core, nice 10): a new song about 1.3 s, the
+  favourites 0.5 s, moving among them 25 ms, the progress bar 1 % of a core.
+  Hence the caches and the parts drawn on their own.
+- `tvscreen --png x.png --api http://BOX --favourites 1` draws it on a PC.
+
+Tried on the board on 2026-12-28 with a Panasonic of 2011: 1080p60, colours,
+edges and the remote's arrows and OK. The sound with this PL design is still to
+be listened to, and the Philips to be tried: `docs/listening-day.md`.
 
 ## PL loaded at runtime (FPGA manager)
 
 `CONFIG_SUBSYSTEM_FPGA_MANAGER=y`: BOOT.BIN carries no bitstream and the base
 `system.dtb` has no PL nodes. Until the overlay is loaded, the PL is
-unconfigured: no audio, audio-board GPIOs, nRF UART or RGB LED.
+unconfigured: no audio, audio-board GPIOs, HDMI or RGB LED.
 
 - Anything that references a PL node goes in `pl-custom.dtsi`, never in
   `system-user.dtsi` (the base tree would fail to build).
@@ -89,9 +129,9 @@ Check that it worked: `cat /sys/class/fpga_manager/fpga0/state` shows
 | Check | Expected |
 |---|---|
 | `aplay -l` | `xlnx-spdif-snd-card-0`, playback (S/PDIF out) |
-| `arecord -l` | `xlnx-spdif-snd-card-0` capture (S/PDIF in), `xlnx-i2s-snd-card-0`/`-1` (H1 USB interface, BT module) |
-| `gpioinfo` | `h1_mute` … `h1_f3`, `nrf_swdio`/`nrf_swdclk`; `ox2_from_tx`, `out_bypass`, `txclk_osc`, `txclk_48k`; `ledB`/`ledG`/`ledR` |
-| `ls /dev/ttyS*` | the nRF52 UART (AXI 16550 at `0x8122_0000`) |
+| `arecord -l` | `xlnx-spdif-snd-card-0` capture (S/PDIF in), `xlnx-i2s-snd-card-0` (H1 USB interface) |
+| `gpioinfo` | `h1_mute` … `h1_f3`, `h1_active`; `ox2_from_tx`, `out_bypass`, `txclk_osc`, `txclk_48k`; `ledB`/`ledG`/`ledR` |
+| `cat /sys/class/drm/*HDMI*/status` | `connected` with a screen on HDMI |
 
 The formatter driver builds the cards itself from each formatter's
 `xlnx,tx`/`xlnx,rx` links (`sound/soc/xilinx/xlnx_pl_snd_card.c`); a
@@ -665,7 +705,6 @@ patches 0001–0003, the loopback driver and the 8250 UART):
   into the loopback, audiohub routes it as `upnp`, and the output goes idle
   when the track ends. From a phone app: plays as `upnp` at 44.1 kHz, and a
   pause goes idle within 2 s (gmrender reports `PAUSED_PLAYBACK`).
-- nRF UART: the AXI 16550 probes as `/dev/ttyS0` (mmio 0x81221000).
 - I2S capture with no source fails with EIO after about 0.6 s; audiohub's
   probes treat that as "no source".
 - S/PDIF capture with no source used to hang the board. Cause, caught with

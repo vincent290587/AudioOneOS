@@ -130,7 +130,7 @@ const mb = b => (b / 2 ** 20).toFixed(0) + " MB";
 const dur = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return (d ? d + " d " : "") + (d || h ? h + " h " : "") + m + " min"; };
 const dl = rows => "<dl>" + rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") + "</dl>";
-const SRC = {spdif: "USB (S/PDIF)", h1: "USB (I2S)", bt: "Bluetooth", airplay: "AirPlay", spotify: "Spotify", upnp: "UPnP"};
+const SRC = {spdif: "USB (S/PDIF)", h1: "USB (I2S)", airplay: "AirPlay", spotify: "Spotify", upnp: "UPnP"};
 let last = 0;
 $("#back").onclick = e => { if (document.referrer.startsWith(location.origin) && history.length > 1) { e.preventDefault(); history.back(); } };
 
