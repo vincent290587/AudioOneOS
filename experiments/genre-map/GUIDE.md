@@ -123,7 +123,7 @@ After adding a country, a festival or your likes, `python3 uris.py` before
 the box has to search for them, and Spotify allows only so many searches a day.
 
 Artists of whom few songs are known: `python3 tops.py` asks ListenBrainz for their most
-played ones, 15 minutes at a time; again until nothing is left, then `build.py`. It needs
+played ones, `python3 tops.py 240` for four hours at most; again until nothing is left, then `build.py`. It needs
 the user token of a free ListenBrainz account (their site, Settings) in `~/listenbrainz.token`.
 
 All of them go into `songs.db`, which `send.sh` makes and sends, after fetching what the box
@@ -131,8 +131,10 @@ found by itself. How it stands: `python3 songsdb.py`. If the file is lost, `./se
 gets the box's finds back from the copy there; the rest comes from the lists here.
 
 ListenBrainz and MusicBrainz allow one call a second for all of a program together
-(`pace` in `collect_lib.py`, `Web` in `living.py`), and MusicBrainz turns many away with a 503
-because it is overloaded: that isn't about us. Connections cut at once would be.
+(`collect_lib.py` here, `Web` in `living.py` on the box), and both are often overloaded.
+Then the scripts here rest, from 1 minute to half an hour, and go on where they were; after some two hours
+of it they save what they have, and a later run continues. The box leaves them alone for
+half an hour, then longer. So give them time rather than starting them again.
 
 How many searches the box did, and when Spotify said no: `ssh` to it, `audiolib searches`.
 Before trying things out there, `audiolib searches allow 15 60`: no more than 15 in the

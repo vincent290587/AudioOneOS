@@ -24,23 +24,44 @@ LB, MB = "https://api.listenbrainz.org/1", "https://musicbrainz.org/ws/2/artist?
 
 class Web:
     """ListenBrainz and MusicBrainz: artists' names go out, nothing about you.
-    Never more than one call a second, as they ask."""
+    Never more than one call a second, as they ask. When they are busy, even
+    after a moment, they are left alone for half an hour, then longer."""
     pace, last = threading.Lock(), 0.0
+    REST = 1800, 3600, 7200, 14400
+
+    def __init__(self):
+        self.rest, self.busy = 0.0, 0       # not before; how often in a row
 
     def ask(self, url, body=None):
+        ours = "brainz.org/" in url
+        if ours and time.monotonic() < self.rest:
+            raise OSError("ListenBrainz is busy: not before %d min" % ((self.rest - time.monotonic()) // 60 + 1))
         r = urllib.request.Request(url, None if body is None else json.dumps(body).encode(),
-                                   {"User-Agent": "genre-map/0.4" + (CONTACT if "brainz.org/" in url else ""), "Content-Type": "application/json", "Accept": "application/json"})
+                                   {"User-Agent": "genre-map/0.4" + (CONTACT if ours else ""), "Content-Type": "application/json", "Accept": "application/json"})
         for n in (2, 5, None):
             with Web.pace:
                 time.sleep(max(0, Web.last + 1.1 - time.monotonic()))
                 Web.last = time.monotonic()
             try:
                 with urllib.request.urlopen(r, timeout=40) as f:
-                    return json.loads(f.read() or b"null")
+                    d = json.loads(f.read() or b"null")     # or a page for browsers: ValueError
+                    self.busy = 0 if ours else self.busy
+                    return d
             except urllib.error.HTTPError as e:
-                if e.code not in (429, 503) or not n:
+                if e.code < 500 and e.code != 429:
                     raise
+                if not n or e.code not in (429, 503):
+                    self.leave(ours)
+                    raise
+            except (OSError, ValueError):
+                self.leave(ours)
+                raise
             time.sleep(n)
+
+    def leave(self, ours):
+        if ours:
+            self.rest = time.monotonic() + self.REST[min(self.busy, len(self.REST) - 1)]
+            self.busy += 1
 
     def who(self, name):
         """The artist's id, or None: nobody, or it isn't clear who."""

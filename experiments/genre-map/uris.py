@@ -21,12 +21,12 @@ def ask(part):
     """part: [(artist, album, title, recording id or None)] -> {ident: track id or ""}; {} if there's no answer"""
     out = {ident(a, t): "" for a, _, t, _ in part}
     if part[0][3]:
-        r = get(LABS + "spotify-id-from-mbid/json", [{"recording_mbid": p[3]} for p in part], tries=3); names = {p[3]: ident(p[0], p[2]) for p in part}
+        r = get(LABS + "spotify-id-from-mbid/json", [{"recording_mbid": p[3]} for p in part]); names = {p[3]: ident(p[0], p[2]) for p in part}
         if r is None: return {}
         for x in json.loads(r):
             if x.get("spotify_track_ids") and x["recording_mbid"] in names: out[names[x["recording_mbid"]]] = x["spotify_track_ids"][0]
         return out
-    r = get(LABS + "spotify-id-from-metadata/json", [{"artist_name": a, "release_name": al, "track_name": t} for a, al, t, _ in part], tries=3)
+    r = get(LABS + "spotify-id-from-metadata/json", [{"artist_name": a, "release_name": al, "track_name": t} for a, al, t, _ in part])
     if r is None: return {}
     for x in json.loads(r):
         if x.get("spotify_track_ids") and ident(x["artist_name"], x["track_name"]) in out: out[ident(x["artist_name"], x["track_name"])] = x["spotify_track_ids"][0]

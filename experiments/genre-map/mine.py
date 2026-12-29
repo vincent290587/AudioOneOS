@@ -20,17 +20,12 @@ def look():
     """Many artists per question, one question at a time: MusicBrainz is a
     shared service, often busy."""
     L = json.load(open("liked.json")); old = json.load(open("mine_tags.json")) if os.path.exists("mine_tags.json") else {}
-    names = sorted({s["a"][0] for s in L} - set(old)); end = time.time() + 95; n = busy = 0
+    names = sorted({s["a"][0] for s in L} - set(old)); n = 0
     for i in range(0, len(names), 12):
         part = names[i:i+12]; q = " OR ".join('artist:"%s"' % re.sub(r'(["\\\\])', r"\\\1", a) for a in part)
-        while time.time() < end:
-            try:
-                with urllib.request.urlopen(urllib.request.Request(MB + urllib.parse.urlencode({"query": q, "limit": 100, "fmt": "json"}), headers=UA), timeout=30) as f: r = json.loads(f.read())
-                break
-            except urllib.error.HTTPError as e:
-                if e.code != 503: raise
-                busy += 1; time.sleep(max(2, int(e.headers.get("Retry-After") or 2)))
-        else: break
+        r = get(MB + urllib.parse.urlencode({"query": q, "limit": 100, "fmt": "json"}))
+        if r is None: break
+        r = json.loads(r)
         best = {}
         for x in r.get("artists", []):
             for k in {norm(x["name"])} | {norm(a["name"]) for a in x.get("aliases") or []}:
@@ -39,9 +34,8 @@ def look():
         for a in part:
             if norm(a) in best: old[a] = best[norm(a)]; n += 1
             elif len(r.get("artists", [])) < 100: old[a] = {"mbid": None, "tags": {}}
-        time.sleep(1.3)
     json.dump(old, open("mine_tags.json", "w"), ensure_ascii=False)
-    print(len(names), "to find,", n, "found now, busy", busy, "times;", len(old), "done,", sum(bool(v["tags"]) for v in old.values()), "with tags,", sum(bool(v["mbid"]) for v in old.values()), "known")
+    print(len(names), "to find,", n, "found now;", len(old), "done,", sum(bool(v["tags"]) for v in old.values()), "with tags,", sum(bool(v["mbid"]) for v in old.values()), "known")
 def learn():
     """What each tag says about the map's genres, from pool.json's artists."""
     art = {}

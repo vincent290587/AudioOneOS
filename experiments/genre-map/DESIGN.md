@@ -283,7 +283,7 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 
 ## Tests
 
-    cd box; python3 -B -m unittest test_route test_review test_living test_voyage test_shelf test_evenings
+    cd box; python3 -B -m unittest test_route test_review test_living test_voyage test_shelf test_calm test_evenings
     cd tests; for i in 1 2 3 4; do node test_page.mjs $i/4 & done; wait
 
 - `test_route.py`, `test_review.py`: the rules above, one by one.

@@ -1,4 +1,4 @@
-import json, os, threading, time, urllib.parse, urllib.request, urllib.error
+import http.client, json, os, threading, time, urllib.parse, urllib.request, urllib.error
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 # ListenBrainz and MusicBrainz want to know whom to write to; the others get the name only
@@ -13,24 +13,48 @@ TAGS = ["classical","soundtrack","ambient","downtempo","folk","chanson","bossa n
 # countries added since (country.py), and the one being added
 if os.path.exists("layout.json"): TAGS += [g for g in json.load(open("layout.json"))["g"] if g not in TAGS]
 if os.environ.get("NEW_GENRE") and os.environ["NEW_GENRE"] not in TAGS: TAGS.append(os.environ["NEW_GENRE"])
-_pace, _last = threading.Lock(), [0.0]
+class Later(Exception): """They stayed busy for longer than we wait."""
+PAUSES = [60, 120, 300, 600, 900, 1200, 1800, 1800]    # s, when they are busy: longer each time, then enough for today
+_one, _last, _sites = threading.RLock(), [-9.0], {}
 def pace():
     """Their rule: never more than one call a second, all of ours together"""
-    with _pace:
-        time.sleep(max(0, _last[0] + 1.1 - time.monotonic())); _last[0] = time.monotonic()
-def get(url, body=None, tries=6):
-    for i in range(tries):
-        pace()
-        try:
-            r = urllib.request.Request(url, headers=ua(url), data=None if body is None else json.dumps(body).encode())
-            with urllib.request.urlopen(r, timeout=30) as f:
-                if int(f.headers.get("X-RateLimit-Remaining") or 9) < 5: time.sleep(float(f.headers.get("X-RateLimit-Reset-In") or 2) + .5)   # before they have to say no
-                return f.read()
-        except urllib.error.HTTPError as e:
-            if e.code == 404: return None
-            time.sleep(float(e.headers.get("X-RateLimit-Reset-In") or 2) + .5)
-        except OSError: time.sleep(2 + 8 * i)
-    return None
+    with _one: time.sleep(max(0, _last[0] + 1.1 - time.monotonic())); _last[0] = time.monotonic()
+def fetch(url, body=None, headers={}, tries=None):
+    """What a site says; None: it has nothing there (404). One request at a time.
+    Busy (429, 5xx, no connection, a page for browsers instead of data) is no reason to
+    insist: everything rests for minutes, then goes on with the same question. Later
+    if it lasts; what that site is asked after that fails at once."""
+    site = urllib.parse.urlsplit(url).hostname
+    with _one:
+        n, shed, _s = 0, 0, _sites.setdefault(site, {"busy": 0, "fine": 0, "over": False})
+        while True:
+            if _s["over"]: raise Later(site + " is busy")
+            pace(); wait = 0
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={**ua(url), **headers}, data=None if body is None else json.dumps(body).encode()), timeout=40) as f:
+                    b = f.read()
+                    if "text/html" not in (f.headers.get("Content-Type") or ""):
+                        if int(f.headers.get("X-RateLimit-Remaining") or 9) < 3: time.sleep(min(60, float(f.headers.get("X-RateLimit-Reset-In") or 2)) + .5)   # before they have to say no
+                        _s["fine"] += 1
+                        if _s["fine"] >= 30: _s["busy"] = 0     # really over, not just one that slipped through
+                        return b
+                    why = "a page for browsers"
+            except urllib.error.HTTPError as e:
+                if e.code == 404: return None
+                if e.code != 429 and e.code < 500: raise
+                if e.headers.get("X-RateLimit-Who") in ("global", "search-shed") and shed < 5:
+                    shed += 1; time.sleep(5 * 2 ** shed); continue      # MusicBrainz is full and lets some in by chance: no reason to rest
+                why = "HTTP %d" % e.code; t = e.headers.get("Retry-After") or e.headers.get("X-RateLimit-Reset-In") or ""; wait = float(t) if t.replace(".", "", 1).isdigit() else 0
+            except (OSError, http.client.HTTPException) as e: why = type(e).__name__     # no connection, or a slow answer
+            n += 1; _s["fine"] = 0
+            if tries and n >= tries: return None            # nothing important
+            if _s["busy"] >= len(PAUSES): _s["over"] = True; continue
+            s = max(PAUSES[_s["busy"]], min(wait, 7200)); _s["busy"] += 1
+            print(time.strftime("%H:%M"), site, "is busy (%s): resting %d min" % (why, round(s / 60)), flush=True); time.sleep(s)
+def get(url, body=None, tries=None):
+    """fetch, and None too if it can't be had"""
+    try: return fetch(url, body, tries=tries)
+    except (Later, urllib.error.HTTPError): return None
 def radio(a):
     tag, (band, lo, hi) = a
     r = json.loads(get(LB + "/lb-radio/tags?" + urllib.parse.urlencode({"tag": tag, "pop_begin": lo, "pop_end": hi, "count": 100})) or b"[]")
