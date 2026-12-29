@@ -122,6 +122,14 @@ After adding a country, a festival or your likes, `python3 uris.py` before
 `build.py` gets the new songs' addresses on Spotify from ListenBrainz. Without it
 the box has to search for them, and Spotify allows only so many searches a day.
 
+Artists of whom few songs are known: `python3 tops.py` asks ListenBrainz for their most
+played ones, 15 minutes at a time; again until nothing is left, then `build.py`. It needs
+the user token of a free ListenBrainz account (their site, Settings) in `~/listenbrainz.token`.
+
+How many searches the box did, and when Spotify said no: `ssh` to it, `audiolib searches`.
+Before trying things out there, `audiolib searches allow 15 60`: no more than 15 in the
+next hour, for all of the box together; `audiolib searches allow` ends that.
+
 ## The voyages' crew
 
 Who can come along on a voyage is in `crew.json`. More people, for all countries or

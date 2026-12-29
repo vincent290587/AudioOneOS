@@ -45,14 +45,16 @@ def fill(have, l, size=100):
 
 if __name__ == "__main__":
     have = json.load(open("uris.json")) if os.path.exists("uris.json") else {}
-    S, P = json.load(open("songs.json")), json.load(open("pool.json")); rec = {(p["aid"], p["t"]): p["id"] for p in P}
+    S, P = json.load(open("songs.json")), [p for f in ("pool.json", "more.json") if os.path.exists(f) for p in json.load(open(f))]; rec = {(p["aid"], p["t"]): p["id"] for p in P}
     first = [(s["a"], s["al"] or "", s["t"], rec.get((s["aid"], s["t"]))) for s in S]
     print(fill(have, [x for x in first if x[3]]), "asked by recording", flush=True)
     miss = [(a, al, t, None) for a, al, t, i in first if not have.get(ident(a, t))]
     for x in miss: have.pop(ident(x[0], x[2]), None)
     print(fill(have, miss), "again by name;", sum(bool(have.get(ident(a, t))) for a, _, t, _ in first), "of", len(first), "discoveries' songs known", flush=True)
     if "first" in sys.argv: sys.exit()
-    here = {s["aid"] for s in S}; more = [(p["a"], p["al"] or "", p["t"], p["id"]) for p in P if p["aid"] in here]
+    here = {s["aid"] for s in S}
+    if os.path.exists("towns.json"): names = {t["k"] for t in json.load(open("towns.json")).values()}; here |= {p["aid"] for p in P if key(p["a"]) in names}      # your artists, and the islands'
+    more = [(p["a"], p["al"] or "", p["t"], p["id"]) for p in P if p["aid"] in here]
     print(fill(have, more), "others by the same artists;", sum(bool(have.get(ident(a, t))) for a, _, t, _ in more), "known", flush=True)
     if os.path.exists("setlists.json"):
         names = {}

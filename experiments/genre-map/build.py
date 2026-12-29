@@ -53,8 +53,11 @@ URI = {k: "spotify:track:" + v for k, v in (json.load(open("uris.json")) if os.p
 from songs import title
 uri = lambda a, t: URI.get(artist(a) + "/" + title(t), "")
 pool = {}
-for p in json.load(open("pool.json")) if URI else []:
-    if x := uri(p["a"], p["t"]): pool.setdefault(key(p["a"]), {}).setdefault(title(p["t"]), {"t": p["t"], "uri": x, "img": ""})
+more = [p for f in ("pool.json", "more.json") if os.path.exists(f) for p in json.load(open(f))]
+more = [(p["a"], p["t"], "%s/%s" % (p["r"], p["c"]) if p.get("r") and p.get("c") else "") for p in more]
+if os.path.exists("tops.json"): more = [(x["a"], s[0], s[3]) for x in json.load(open("tops.json")).values() for s in x["s"]] + more
+for a, t, c in more if URI else []:
+    if x := uri(a, t): pool.setdefault(key(a), {}).setdefault(title(t), {"t": t, "uri": x, "img": f"https://coverartarchive.org/release/{c}-250.jpg" if c else ""})
 def known_song(s):
     """The map's song, or if it has no address another of the artist that has."""
     x = uri(s["a"], s["t"]); o = next(iter(pool.get(key(s["a"]), {}).values()), None)
