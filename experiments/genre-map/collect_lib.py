@@ -1,7 +1,9 @@
 import json, os, threading, time, urllib.parse, urllib.request, urllib.error
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-UA = {"User-Agent": "genre-map-prototype/0.2", "Content-Type": "application/json"}
+# ListenBrainz and MusicBrainz want to know whom to write to; the others get the name only
+UA = {"User-Agent": "genre-map/0.4 ( https://github.com/vincent290587/AudioOneOS )", "Content-Type": "application/json"}
+ua = lambda url: UA if urllib.parse.urlsplit(url).hostname.endswith(("listenbrainz.org", "musicbrainz.org")) else {**UA, "User-Agent": "genre-map/0.4"}
 LB = "https://api.listenbrainz.org/1"
 BANDS = [("known", 0, 15), ("between", 15, 45), ("deep", 45, 90)]  # 0 is the most listened to
 TAGS = ["classical","soundtrack","ambient","downtempo","folk","chanson","bossa nova","jazz","trip hop","dub","reggae","blues","soul","funk",
@@ -20,7 +22,7 @@ def get(url, body=None, tries=6):
     for i in range(tries):
         pace()
         try:
-            r = urllib.request.Request(url, headers=UA, data=None if body is None else json.dumps(body).encode())
+            r = urllib.request.Request(url, headers=ua(url), data=None if body is None else json.dumps(body).encode())
             with urllib.request.urlopen(r, timeout=30) as f:
                 if int(f.headers.get("X-RateLimit-Remaining") or 9) < 5: time.sleep(float(f.headers.get("X-RateLimit-Reset-In") or 2) + .5)   # before they have to say no
                 return f.read()
