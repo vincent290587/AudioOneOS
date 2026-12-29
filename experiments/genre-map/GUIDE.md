@@ -130,6 +130,10 @@ All of them go into `songs.db`, which `send.sh` makes and sends, after fetching 
 found by itself. How it stands: `python3 songsdb.py`. If the file is lost, `./send.sh`
 gets the box's finds back from the copy there; the rest comes from the lists here.
 
+ListenBrainz and MusicBrainz allow one call a second for all of a program together
+(`pace` in `collect_lib.py`, `Web` in `living.py`), and MusicBrainz turns many away with a 503
+because it is overloaded: that isn't about us. Connections cut at once would be.
+
 How many searches the box did, and when Spotify said no: `ssh` to it, `audiolib searches`.
 Before trying things out there, `audiolib searches allow 15 60`: no more than 15 in the
 next hour, for all of the box together; `audiolib searches allow` ends that.

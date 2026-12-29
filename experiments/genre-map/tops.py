@@ -10,7 +10,7 @@ addresses (uris.py), so that the box needn't search. One request at a time. It n
 scrapers overran them. If they don't want to answer, it stops: later again."""
 import json, os, sys, time, urllib.error, urllib.request
 sys.path.insert(0, "box"); sys.dont_write_bytecode = True
-from collect_lib import LB, UA
+from collect_lib import LB, UA, pace
 from songs import key, title, ODD
 import uris
 from living import Web
@@ -24,6 +24,7 @@ class Later(Exception): pass
 
 def ask(url):
     """What it says; None: nothing about this artist"""
+    pace()
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={**UA, "Authorization": "Token " + TOKEN}), timeout=30) as f:
             if int(f.headers.get("X-RateLimit-Remaining") or 9) < 5: time.sleep(float(f.headers.get("X-RateLimit-Reset-In") or 2) + .5)
@@ -64,11 +65,11 @@ def main():
             m = artist[k]["mb"] or (ids[k][0] if len(ids.get(k, ())) == 1 else None) or (near.get(k) or {}).get("mb")
             if not m:                   # MusicBrainz knows who it is, if it isn't too busy
                 if busy > 2: continue
-                time.sleep(1.1)
+                pace()
                 try: m = web.who(artist[k]["a"])
                 except (OSError, ValueError): busy += 1; continue
                 busy = 0
-            tops[k] = {"a": artist[k]["a"], "mb": m, "s": songs(m) if m else []}; n += 1; time.sleep(.25)
+            tops[k] = {"a": artist[k]["a"], "mb": m, "s": songs(m) if m else []}; n += 1
             if n % 100 == 0: json.dump(tops, open("tops.json", "w"), ensure_ascii=False); print(n, flush=True)
     except Later as e: print(e, flush=True)
     json.dump(tops, open("tops.json", "w"), ensure_ascii=False)

@@ -22,12 +22,17 @@ LB, MB = "https://api.listenbrainz.org/1", "https://musicbrainz.org/ws/2/artist?
 
 
 class Web:
-    """ListenBrainz and MusicBrainz: artists' names go out, nothing about you."""
+    """ListenBrainz and MusicBrainz: artists' names go out, nothing about you.
+    Never more than one call a second, as they ask."""
+    pace, last = threading.Lock(), 0.0
 
     def ask(self, url, body=None):
         r = urllib.request.Request(url, None if body is None else json.dumps(body).encode(),
                                    {"User-Agent": "genre-map-experiment/0.3", "Content-Type": "application/json", "Accept": "application/json"})
         for n in (2, 5, None):
+            with Web.pace:
+                time.sleep(max(0, Web.last + 1.1 - time.monotonic()))
+                Web.last = time.monotonic()
             try:
                 with urllib.request.urlopen(r, timeout=40) as f:
                     return json.loads(f.read() or b"null")

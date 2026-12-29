@@ -1,4 +1,4 @@
-import json, os, time, urllib.parse, urllib.request, urllib.error
+import json, os, threading, time, urllib.parse, urllib.request, urllib.error
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 UA = {"User-Agent": "genre-map-prototype/0.2", "Content-Type": "application/json"}
@@ -11,8 +11,14 @@ TAGS = ["classical","soundtrack","ambient","downtempo","folk","chanson","bossa n
 # countries added since (country.py), and the one being added
 if os.path.exists("layout.json"): TAGS += [g for g in json.load(open("layout.json"))["g"] if g not in TAGS]
 if os.environ.get("NEW_GENRE") and os.environ["NEW_GENRE"] not in TAGS: TAGS.append(os.environ["NEW_GENRE"])
+_pace, _last = threading.Lock(), [0.0]
+def pace():
+    """Their rule: never more than one call a second, all of ours together"""
+    with _pace:
+        time.sleep(max(0, _last[0] + 1.1 - time.monotonic())); _last[0] = time.monotonic()
 def get(url, body=None, tries=6):
     for i in range(tries):
+        pace()
         try:
             r = urllib.request.Request(url, headers=UA, data=None if body is None else json.dumps(body).encode())
             with urllib.request.urlopen(r, timeout=30) as f:
