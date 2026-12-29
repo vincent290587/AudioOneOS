@@ -41,7 +41,7 @@ class Night(unittest.TestCase):
         if known: songsdb.write(self.d + "/songs.db", {i: (k, songs.title(t), t, x, "", 50, int(self.t - a * DAY), src, 1) for i, (k, t, x, src, a) in enumerate(known)}, {})
         self.s = shelf.Shelf(self.d + "/songs.db", self.d + "/finds.db"); self.addCleanup(lambda s: [c.close() for c in s.files], self.s)
         pick = types.SimpleNamespace(lock=threading.RLock(), shelf=self.s, towns={str(i): {"a": a, "k": songs.key(a), "mb": "m" + a} for i, a in enumerate(towns)})
-        return nightly.Nightly(pick, lambda: self.loud, token=self.d + "/token", off=self.d + "/off")
+        return nightly.Nightly(pick, lambda: self.loud, token=self.d + "/token", off=self.d + "/off", file=self.d + "/log")
 
     def wipe(self):
         with self.s.finds as f: f.execute("delete from asked")
@@ -114,6 +114,12 @@ class Night(unittest.TestCase):
             return real(r, timeout)
         with unittest.mock.patch.object(nightly.urllib.request, "urlopen", some): self.assertIn(j.once(), ("MusicBrainz stayed busy", "it is 5 o'clock"))
         self.assertEqual(self.names(), ["B"]); self.assertLessEqual(len(self.asked), len(nightly.PAUSES) + 4); self.assertEqual(list(self.s.asked()), ["b"])
+
+    def test_the_trace_says_it_all(self):
+        self.top = {"mA": ["One", "Two"]}; self.ids = {"One": ["1"]}; self.bad = lambda n: b"<html>" if n < 3 else b'{"x": 1}' if n == 7 else None; j = self.job("AB"); self.loud = True; j.once(); j.once(); self.loud = False; self.t += 700; j.once(); l = open(self.d + "/log").read().splitlines(); t = [x[20:] for x in l]
+        self.assertTrue(l[0].startswith("2027-01-12 03:00:30 music plays")); self.assertIn("begins: 2 artists due, 0 of them first who they are; 500 may be asked tonight", t[1]); self.assertEqual(t[2:4], ["api.listenbrainz.org is busy (a page for browsers): resting %d s" % s for s in (5, 10)]); self.assertTrue(any(x.startswith("A: ") for x in t)); self.assertTrue(t[-1].startswith("ends: 2 artists asked")); self.assertNotIn("secret", str(l))
+        with open(self.d + "/log", "a") as f: f.write("x" * nightly.FULL)
+        j.trace("again %d", 1); self.assertEqual(len(open(self.d + "/log").read().splitlines()), 1); self.assertTrue(os.path.exists(self.d + "/log.1")); j.file = "/nonexistent/x"; j.trace("no place")
 
     def test_an_odd_answer_about_one_doesnt_end_the_night(self):
         self.bad = lambda n: 400 if n == 1 else b'{"x": 1}' if n == 2 else None; self.assertEqual(self.job("ABC").once(), "nothing left"); self.assertEqual(len(self.s.asked()), 3)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """index.html from page.html, songs.json and the box's last songs."""
 import json, os, re, sys, urllib.request as u
-BOX = "http://192.168.1.33"
+BOX = "http://audioone.local"
 # where the recent songs lie, by hand: {"title": "genre"}. Listening history,
 # so places.json stays out of git
 PLACE = json.load(open("places.json")) if os.path.exists("places.json") else {}

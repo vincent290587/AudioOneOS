@@ -952,7 +952,7 @@ def main():
     srv.route.settlers, srv.route.training, srv.route.voyages = settlers, training, voyages
     threading.Thread(target=training.run, daemon=True).start()
     threading.Thread(target=settlers.run, name="settlers", args=(srv.route.box,), daemon=True).start()
-    threading.Thread(target=nightly.Nightly(pick, srv.route.box.sounds).run, name="nightly", daemon=True).start()
+    threading.Thread(target=nightly.Nightly(pick, srv.route.box.sounds, file=nightly.TRACE).run, name="nightly", daemon=True).start()
     threading.Thread(target=srv.route.run, daemon=True).start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log.info("the map is on port %d", port)

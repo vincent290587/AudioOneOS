@@ -3,7 +3,7 @@ knows few of, then what is oldest again. It asks ListenBrainz, never Spotify.
 
 Only from 3 to 5, when nothing plays; the PC's collectors keep out of those hours
 (collect_lib.py), for the two count as one for ListenBrainz. What it learns goes into finds.db."""
-import http.client, json, logging, os, random, time, urllib.error, urllib.parse, urllib.request
+import http.client, json, logging, os, random, time, traceback, urllib.error, urllib.parse, urllib.request
 import shelf, songs
 from living import CONTACT, LB, MB, Web
 
@@ -14,6 +14,7 @@ SONGS, PLAIN = 15, 6        # an artist's songs to ask for; so many plain editio
 PAUSES = 5, 10, 30, 60, 120, 240, 480, 960, 1800        # s, when they are busy (user)
 TOKEN = os.path.expanduser("~/genre-map/listenbrainz.token")
 OFF = os.path.expanduser("~/genre-map/nightly.off")     # there: no such nights
+TRACE, FULL = os.path.expanduser("~/genre-map/nightly.log"), 500000      # each night in full; stays over reboots
 ZONE = "CET-1CEST,M3.5.0,M10.5.0/3"     # the image has no zoneinfo; as in tvscreen.conf
 LABS = "https://labs.api.listenbrainz.org/"
 log = logging.getLogger("route")
@@ -52,9 +53,9 @@ class Calm(Web):
     """As Web, but it has the time: when they are busy it rests, longer each
     time, and asks the same again. go: raises Stop when the night is over."""
 
-    def __init__(self, go, token=""):
+    def __init__(self, go, token="", trace=lambda *a: None):
         super().__init__()
-        self.go, self.token = go, token
+        self.go, self.token, self.trace = go, token, trace
         self.anew()
 
     def anew(self):
@@ -98,11 +99,14 @@ class Calm(Web):
                     raise
                 if e.headers.get("X-RateLimit-Who") in ("global", "search-shed") and site.shed < 5:
                     site.shed += 1          # MusicBrainz is full and lets some in by chance
+                    self.trace("%s turned us away by chance, %d in a row", r.host, site.shed)
                     self.leave_be(site, 5 * 2 ** site.shed)
                     continue
-                wait = seconds(e.headers.get("Retry-After") or e.headers.get("X-RateLimit-Reset-In"))
-            except (OSError, ValueError, http.client.HTTPException):
-                pass
+                wait, why = seconds(e.headers.get("Retry-After") or e.headers.get("X-RateLimit-Reset-In")), "HTTP %d" % e.code
+            except (OSError, http.client.HTTPException) as e:
+                why = repr(e)[:100]
+            except ValueError:
+                why = "a page for browsers"
             site.busy += 1
             if site.step >= len(PAUSES):
                 if site is self.lb:
@@ -110,6 +114,7 @@ class Calm(Web):
                 self.leave_be(site, 86400)
             site.fine, s = 0, max(PAUSES[site.step], min(wait, 7200))
             site.step += 1
+            self.trace("%s is busy (%s): resting %d s", r.host, why, s)
             self.leave_be(site, s)
 
     def leave_be(self, site, s):
@@ -127,10 +132,23 @@ def seconds(s):
 
 
 class Nightly:
-    def __init__(self, pick, playing, web=None, token=TOKEN, off=OFF):
+    def __init__(self, pick, playing, web=None, token=TOKEN, off=OFF, file=None):
         """playing: does anything sound on the box?"""
         self.pick, self.shelf, self.playing, self.token, self.off = pick, pick.shelf, playing, token, off
         self.web, self.told, self.over, self.heard, self.seen = web, None, None, -1e9, -1e9     # told, over: the night of
+        self.file, self.noise = file, None
+
+    def trace(self, text, *a):
+        """A line in the night's own log."""
+        if not self.file:
+            return
+        try:
+            if os.path.exists(self.file) and os.path.getsize(self.file) > FULL:
+                os.replace(self.file, self.file + ".1")
+            with open(self.file, "a") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(time.time())) + text % a + "\n")
+        except OSError as e:
+            log.warning("%s: %s", self.file, e)
 
     # -- when --
 
@@ -211,6 +229,7 @@ class Nightly:
         rest += [[x[0], "", None, x[2]] for n, x in have.items() if n not in known and x[1] and x[5] != "box" and now - x[4] >= OLD][:50]
         ids.update(self.addresses(rest, a))
         ids = {n: [i for i in l if not self.shelf.bad(i)] for n, l in ids.items()}
+        self.told_of = "%s, %d titles, %d of %d with an address" % ("id " + mb[:8] if mb else "nobody knows who", len(l), sum(bool(ids.get(songs.title(s[0]))) for s in l), len(l))
         rank = {songs.title(s[0]): r for r, s in enumerate(l)}
         got = []
         for s in l + [s for s in rest if s[2] is None]:
@@ -238,14 +257,18 @@ class Nightly:
                 log.info("nightly: %s", "no place for songs" if token else "no ListenBrainz token")
             return
         if self.sounds():
+            if self.noise != start:
+                self.noise = start
+                self.trace("music plays, or did in the last ten minutes: waiting")
             return
-        self.web = self.web or Calm(self.go)
+        self.web = self.web or Calm(self.go, trace=self.trace)
         self.web.token = token
         self.web.anew()
         n = new = changed = 0
         todo = self.artists(time.time())
         left = MOST - self.shelf.asked_since(start)
         why = "nothing left" if len(todo) <= left else "enough for a night"
+        self.trace("begins: %d artists due, %d of them first who they are; %d may be asked tonight", len(todo), sum(not x[2] for x in todo), max(0, left))
         try:
             wait = todo[:max(0, left)]
             while wait:
@@ -266,8 +289,11 @@ class Nightly:
                     if getattr(e, "code", 0) in (401, 403):
                         raise                   # the token: it's the same for all
                     log.warning("nightly: %s: %r", a, e)
+                    self.trace("%s: an odd answer: %r", a, e)
                     self.shelf.learn(k, [], mb)     # not again tomorrow
                     x = 0, 0
+                else:
+                    self.trace("%s: %s, %d songs added, %d changed", a, self.told_of, *x)
                 wait = [y for y in wait if y[0] != k]
                 n, new, changed = n + 1, new + x[0], changed + x[1]
         except Stop as e:
@@ -275,7 +301,9 @@ class Nightly:
         except urllib.error.HTTPError as e:
             why = "ListenBrainz refuses the token (%d)" % e.code
         if n or why not in ("music", "nothing left"):
-            log.info("nightly: %d artists asked, %d songs added, %d addresses changed; %d to go; busy: ListenBrainz %d, MusicBrainz %d times; %s", n, new, changed, len(todo) - n, self.web.lb.busy, self.web.mb.busy, why)
+            end = ("%d artists asked, %d songs added, %d addresses changed; %d to go; busy: ListenBrainz %d, MusicBrainz %d times; %s", n, new, changed, len(todo) - n, self.web.lb.busy, self.web.mb.busy, why)
+            log.info("nightly: " + end[0], *end[1:])
+            self.trace("ends: " + end[0], *end[1:])
         return why
 
     def run(self):
@@ -288,4 +316,5 @@ class Nightly:
                         self.over = self.night()        # for tonight
             except Exception:
                 log.exception("nightly")
+                self.trace("broke off: %s", traceback.format_exc())
                 self.over = self.night()
