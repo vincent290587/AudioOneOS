@@ -337,6 +337,9 @@ the queue, which afterwards has to be skipped empty (part `away`).
 
 ## Known limits
 
+- With more than 80 songs in Spotify's queue its client doesn't show the last ones. If an
+  answer is lost or the service crashes while adding there, the box can't look whether that one song
+  arrived: it stays in staging, and adding it again may double it.
 - No pause button (user): pausing is done in Spotify's app or on the box.
 - With AirPlay or a CD playing the button says "Play on the box". What it does
   then hasn't been tried.

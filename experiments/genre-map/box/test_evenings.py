@@ -6,12 +6,15 @@ random. Rules that must always hold:
   - committed songs reach Spotify's queue in their order, none lost;
   - what the page shows as queued is what Spotify has, but for a moment;
   - all that also when the power goes in the middle of a commit;
-  - an artist's song never comes twice in a row.
+  - an artist's song never comes twice in a row;
+  - an artist of a voyage has a town while on the route, and after it only if
+    listened to.
 
     python3 test_evenings.py [EVENINGS] [FIRST SEED]"""
-import os, random, sys, tempfile, unittest, zlib
-import route, songs as packs
+import json, os, random, sys, tempfile, unittest, zlib
+import route, songs as packs, voyage
 from test_route import here
+from test_voyage import crew
 
 ARTISTS = 24
 
@@ -92,25 +95,48 @@ class World:
         return [{"t": "%s extra %d" % (t["a"], n), "uri": self.track("%s extra %d" % (t["a"], n), t["a"]), "img": ""} for n in range(4)]
 
 
+class Voyages(voyage.Voyages):
+    """With songs of this world."""
+    def songs(self, k, g): return [{**s, "uri": self.world.track(s["t"], self.crew[k]["a"])} for s in super().songs(k, g)]
+
+
+def distinct(d):
+    """Names that don't begin alike: a song is known by how artist and title begin."""
+    word = lambda n: "".join(chr(97 + zlib.crc32((n + str(k)).encode()) % 26) for k in range(9))
+    return {"ways": d["ways"], "crew": {word(a["a"]): {**a, "a": word(a["a"]), "s": [["%s song %d" % (word(a["a"] + str(n)), n), *x[1:]] for n, x in enumerate(a["s"])]} for a in d["crew"].values()}}
+
+
+CREW = distinct(crew())
+
+
 def evening(seed, hours=6):
     g = random.Random(seed); w = World(g); T = {}
     for n in range(ARTISTS):
         a = "Artist %c" % (65 + n); like = [{"t": "Liked %d of %s" % (k, a), "uri": w.track("Liked %d of %s" % (k, a), a), "img": ""} for k in range(n % 4)]
         T["t%d" % n] = {"k": packs.key(a), "a": a, "t": "Map song of " + a, "uri": w.track("Map song of " + a, a) if n % 3 else "", "img": "", "liked": like}
     route.time = type("Tm", (), {"strftime": staticmethod(lambda *a: ""), "gmtime": staticmethod(lambda *a: 0), "sleep": staticmethod(lambda s: w.tick(s)), "monotonic": lambda *_: w.t, "time": lambda *_: w.t}); packs.time = route.time
-    p = packs.Songs(w, T, rng=random.Random(seed + 1)); f = tempfile.mktemp(".json", dir="/dev/shm" if os.path.isdir("/dev/shm") else None); r = here(route.Route(w, p, f)); wrong, ready, count, since = [], 0.0, 0, 0
-    page = lambda: [{"id": s["id"]} for s in r.state()["route"]]
+    p = packs.Songs(w, T, rng=random.Random(seed + 1)); f = tempfile.mktemp(".json", dir="/dev/shm" if os.path.isdir("/dev/shm") else None); vf = tempfile.mktemp(".json", dir=os.path.dirname(f)); cf = vf + ".crew"
+    with open(cf, "w") as h: json.dump(CREW, h)
+    v = Voyages(p, cf, vf, None, random.Random(seed + 2)); v.world = w
+    def anew():         # the service starts again
+        q = here(route.Route(w, p, f)); q.voyages = v; return q
+    r = anew(); wrong, ready, count, since = [], 0.0, 0, 0
+    page = lambda: [{"id": s["id"], **({"g": v.towns[s["id"]]["g"], "x": 1, "y": 2} if s["id"] in v.towns else {})} for s in r.state()["route"]]
+    voyage_ends = sorted(v.ways); count_v = [0]
     while w.t < hours * 3600:
         count += bool(w.tick())
         if getattr(w, "again", False): ready, w.again = w.t, False      # by hand, and then from the queue: a moment to notice
         if g.random() < .3: r.look()        # often still busy when the button is pressed
-        r.once(); x = g.random(); rev = r.state()["rev"]
+        r.once(); on = {s["id"] for s in r.queue + r.songs} | {r.playing.get("id")}
+        for i, t in v.towns.items():
+            if bool(t.get("gone")) == (i in on or bool(t.get("stay"))) and i not in {(r.last or [0])[0]}: wrong.append("%d s: town %s %s" % (w.t, i, t)); break
+        x = g.random(); rev = r.state()["rev"]
         if x < .004:
             r.replace(page() + [{"id": i} for i in g.sample(sorted(T), g.randint(1, 7))], rev)
             if g.random() < .3:
                 at = len(w.asked)
                 try: r.commit()
-                except Off: r, since = here(route.Route(w, p, f)), at
+                except Off: r, since = anew(), at
                 ready = w.t
         elif r.unsure and x < .006: pass        # just after a crash it doesn't know yet what arrived
         elif x < .0048: r.replace([], rev)
@@ -118,7 +144,7 @@ def evening(seed, hours=6):
         elif x < .009:                          # commit
             go = [s for s in r.songs if s["state"] != "missing"]; n, broken = len(w.asked), set(r.unsure)
             try: r.commit()
-            except Off: r, since, ready = here(route.Route(w, p, f)), n, w.t; continue
+            except Off: r, since, ready = anew(), n, w.t; continue
             took = w.asked[n:]; ready = w.t; went = [s["uri"] for s in go if s["state"] == "queued" and not (s["id"] in broken and s["uri"] in w.asked[since:n])]     # not those from before a crash
             if took != went and w.t > w.down + 20: wrong.append("%d s: went %s, shown %s" % (w.t, took, went))
             if len(set(took)) < len(took): wrong.append("%d s: twice" % w.t)
@@ -130,13 +156,18 @@ def evening(seed, hours=6):
         elif x < .0108: w.q.append(w.context())     # a song queued there
         elif x < .0110: w.q.clear(); ready = w.t    # cleared there
         elif x < .0111 and len(w.q) > 1: u = g.choice(w.q); w.asked.append(u); w.begin(u); w.on = w.log[-1][3] = True; ready = w.t      # one of them started by hand
-        elif x < .0112: w.active = not w.active     # over to another device
+        elif x < .0118 and len(r.songs) + len(r.queue) < 45:       # a voyage. Not beyond the 80 songs its client shows: DESIGN.md, known limits
+            q = g.sample(voyage_ends, 2); c = v.chart(q[0], q[1], 45, "between"); count_v[0] += 1
+            r.replace(page() + [{"id": s["id"], "g": s["g"], "x": 5, "y": 6} for s in c["stops"]], rev)
+        elif x < .0119: w.active = not w.active     # over to another device
         if not w.on and g.random() < .02: w.on = True
         if w.t > max(ready, w.down) + (75 if w.playlist else 120):
             a, b = [s["uri"] for s in r.queue], [u for u in w.q if u[0] == "u"]
             if a != b: wrong.append("%d s: shows %s, Spotify has %s" % (w.t, a, b)); break
         if len(r.songs) > 200 or len(r.queue) > 200: wrong.append("grows"); break
-    if os.path.exists(f): os.remove(f)
+    for x in (f, vf, cf):
+        if os.path.exists(x): os.remove(x)
+    w.voyages = count_v[0]; w.stayed = sum(bool(t.get("stay")) for t in v.towns.values())
     began = [u for u, *_ in w.log if u[0] == "u"]
     for u in set(began):
         if began.count(u) > w.asked.count(u): wrong.append("%s played %d times, asked for %d" % (u, began.count(u), w.asked.count(u)))
