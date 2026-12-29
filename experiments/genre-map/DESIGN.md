@@ -153,8 +153,13 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   three at a time: the same number of searches, sooner.
 - **The queue is followed, not owned.** Committed songs leave the map's line as
   they begin, and also when they were cleared or skipped in Spotify's app (seen
-  within about half a minute). The client shows some 80 songs ahead; what lies
-  beyond is taken as there.
+  within about half a minute). The client shows the first 80 songs of the queue;
+  what lies beyond is taken as there. Spotify itself takes more (85 on top of
+  15 was fine).
+- **A commit survives a crash.** Before the first song goes, the service writes
+  down which ones it is about to send. Started again in the middle, it first
+  looks for 9 seconds at what did arrive: those are queued, the rest is
+  back in staging. Nothing is sent twice.
 - **Spotify may play another edition**, with its own address: songs are also
   recognised by title and artist, and else by having left the queue.
 - **Pages can be a moment behind.** They send the state they last saw; what
@@ -169,6 +174,11 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   town never searches; and when Spotify says to wait, the box does, finds
   the songs it has addresses for, and keeps the others in staging. Adding to the
   queue doesn't count as a search.
+- **Two ways to an artist's songs.** The search for songs drowns short names in
+  longer ones (Arca in Arcane), so if it gives nothing, the artist is
+  searched by name, allowing a small difference in spelling for names of 8 letters or more, and a song in
+  turn comes from each of four albums. Who isn't on Spotify stays grey, and is
+  tried again when the service starts.
 - **Failures**: a commit without an answer says so on the page, and is up to you
   to repeat. A search Spotify refuses is put aside and the next
   song is looked for.
@@ -223,11 +233,15 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - `test_route.py`, `test_review.py`: the rules above, one by one.
 - `test_evenings.py`: whole evenings against a pretend Spotify that loses the
   network, renames songs and doesn't have others, with a listener who draws,
-  clears, commits, skips and pauses at random. `python3 test_evenings.py 100 1` runs more.
+  clears, commits, skips and pauses at random, some with crashes in the middle of
+  a commit. `python3 test_evenings.py 100 1` runs more.
 - `test_page.mjs`: the real page and service in Chrome, with a pretend Spotify.
 
-Neither replaces an evening on the box: the pretend Spotify only has the quirks
-we know.
+Neither replaces the real thing: the pretend Spotify only has the quirks we
+know. `tests/board/map-check.py` drives the map on the box with the real
+Spotify: order, song changes, pressing twice, pause, station, a service or
+client killed during a commit, 85 songs at once. It plays music and fills
+the queue, which afterwards has to be skipped empty (part `away`).
 
 ## Festivals: archipelagos and ferries (user)
 

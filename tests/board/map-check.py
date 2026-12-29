@@ -116,7 +116,7 @@ def restart_keeps():
 def starts_here():
     """Paused on another device: the box takes over; pressed at once."""
     before, q = lined(), real(); a = pick(3); t = time.time(); stage(a); r = commit(a)
-    say(r["busy"], "pressed right after drawing: accepted", f"{time.time() - t:.1f} s"); s = settled(); say(s is not None and lined()[-3:] == a and not staged(), "three songs queued", f"after {time.time() - t:.1f} s")
+    say(r["busy"], "pressed right after drawing: accepted", f"{time.time() - t:.1f} s"); s = settled(); say(s is not None and lined()[-3:] == a and not set(a) & set(staged()), "three songs queued", f"after {time.time() - t:.1f} s")
     say(until(lambda: now()["active"] and now()["status"] == "playing") is not None, "the box plays"); agree("after the commit"); say(len(real()) == len(q) + 3 - (not q and not before), "what was queued before is still there", f"{len(q)} before, {len(real())} now")
     global MINE; MINE = a
 
@@ -139,7 +139,7 @@ def at_the_end_of_a_song():
 def twice():
     a = pick(3); stage(a); n = len(real()); body = json.dumps({"ids": a})
     ps = [subprocess.Popen(["curl", "-s", "-o", "/dev/null", "-XPOST", "-H", "Content-Type: application/json", "-d", body, f"http://{A.host}:{A.port}/api/commit"]) for _ in range(5)]
-    [p.wait() for p in ps]; settled(); stage(a); time.sleep(7); say(len(real()) == n + 3 and not staged(), "pressed five times at once: added once", f"{n} -> {len(real())}")
+    [p.wait() for p in ps]; settled(); stage(a); time.sleep(7); say(len(real()) == n + 3 and not set(a) & set(staged()), "pressed five times at once: added once", f"{n} -> {len(real())}")
 
 
 def station():
