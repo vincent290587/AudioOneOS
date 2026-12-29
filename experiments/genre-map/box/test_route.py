@@ -37,6 +37,11 @@ class Fake:
         return ""
 
 
+def shown(l, n):
+    """Spotify's client shows no more than n."""
+    q = route.Seen(l[:n]); q.whole = len(l) < n; return q
+
+
 def songs(*n): return [{"id": "s%d" % i} for i in n]
 def liked(*t): return [{"t": x, "uri": U % (500 + i), "img": ""} for i, x in enumerate(t)]
 TOWNS = {"s%d" % i: {"k": "artist%d" % i, "a": "Artist%d" % i, "t": "Title%d" % i, "uri": "", "img": "", "liked": []} for i in range(1, 10)}
@@ -174,15 +179,41 @@ class RouteTest(unittest.TestCase):
         self.f.ctl = ends; self.go(1); self.r.commit(); self.r.step(); self.assertEqual((self.ids(), self.now()), ([], "s1"))
 
     def test_the_far_end_of_a_long_queue_isnt_shown(self):
-        t = [0]; route.time.monotonic = staticmethod(lambda: t[0]); self.f.names["z"] = ("Someone's", "else"); real = self.f.queued; self.f.queued = lambda: real()[:80]
+        t = [0]; route.time.monotonic = staticmethod(lambda: t[0]); self.f.names["z"] = ("Someone's", "else"); real = self.f.queued; self.f.queued = lambda: shown(real(), 80)
         self.f.q = ["z"] * 78; self.go(1, 2, 3, 4); self.r.commit(); self.assertEqual((self.lined(), self.ids()), (["s1", "s2", "s3", "s4"], []))
         for _ in range(90): t[0] += 1; self.r.step()
         self.assertEqual(self.lined(), ["s1", "s2", "s3", "s4"])
 
+    def test_ten_songs_shown_after_a_change(self):
+        """For two seconds; the rest isn't gone. But if it stays so, it is."""
+        t = [0]; route.time.monotonic = staticmethod(lambda: t[0]); T = {"s%d" % i: dict(TOWNS["s1"], k="k%d" % i, a="Somebody%d" % i, t="Title%d" % i, uri=U % i) for i in range(1, 30)}; self.f.names.update({U % i: (T["s%d" % i]["t"], T["s%d" % i]["a"]) for i in range(1, 30)})
+        self.p = packs.Songs(self.f, T, rng=random.Random(1)); self.r = here(route.Route(self.f, self.p)); real, n = self.f.queued, [10]; self.f.queued = lambda: shown(real(), n[0])
+        self.go(*range(1, 30)); self.r.commit(); self.assertEqual((len(self.lined()), self.ids()), (29, []))
+        for _ in range(20): t[0] += 1; self.r.step()
+        self.assertEqual(len(self.lined()), 29); n[0] = 80
+        for _ in range(20): t[0] += 1; self.r.step()
+        n[0] = 10
+        for _ in range(120): t[0] += 1; self.r.step()
+        self.assertEqual(len(self.lined()), 10)
+
+    def test_a_queued_song_started_by_hand(self):
+        """Spotify keeps the queue then: nothing is behind us."""
+        self.go(1, 2, 3); self.r.commit(); self.f.start(self.f.q[2])
+        for _ in range(9): self.r.step()
+        self.assertEqual(self.lined(), ["s1", "s2", "s3"]); self.turn(); self.assertEqual((self.lined(), self.now()), (["s2", "s3"], "s1"))
+
+    def test_the_same_song_twice_in_the_queue(self):
+        """The second copy hasn't begun when the first has."""
+        self.go(1, 2, 3); self.r.commit(); self.r.queue.append(dict(self.r.queue[0])); self.f.q.append(self.f.q[0]); self.turn()
+        for _ in range(3): self.r.step()
+        self.assertEqual(self.lined(), ["s2", "s3", "s1"])
+        for _ in range(3): self.turn(); [self.r.step() for _ in range(3)]
+        self.assertEqual(self.lined(), [])
+
     def test_a_song_out_of_sight_looks_like_one_in_sight(self):
         """Seen on 29 December 2026: 85 songs, 38 taken for missing."""
         t = [0]; route.time.monotonic = staticmethod(lambda: t[0]); T = {"s%d" % i: dict(TOWNS["s1"], k="k%d" % i, a="Somebody%d" % i, t="Title%d" % i, uri=U % i) for i in range(1, 100)}; T["s97"].update(a="Somebody3", t="Title3 again"); self.f.names.update({U % i: (T["s%d" % i]["t"], T["s%d" % i]["a"]) for i in range(1, 100)})
-        self.p = packs.Songs(self.f, T, rng=random.Random(1)); self.r = here(route.Route(self.f, self.p)); real = self.f.queued; self.f.queued = lambda: real()[:80]; self.f.bad.add(U % 40); self.go(*range(1, 100)); self.r.commit()
+        self.p = packs.Songs(self.f, T, rng=random.Random(1)); self.r = here(route.Route(self.f, self.p)); real = self.f.queued; self.f.queued = lambda: shown(real(), 80); self.f.bad.add(U % 40); self.go(*range(1, 100)); self.r.commit()
         self.assertEqual([i for i, _ in self.ids()], ["s40"]); self.assertEqual(len(self.lined()), 98)
         for _ in range(90): t[0] += 1; self.r.step()
         self.assertEqual(len(self.lined()), 98)
@@ -202,7 +233,7 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(self.lined(), [])
 
     def test_skipped_in_spotifys_app(self):
-        self.go(1, 2, 3); self.r.commit(); self.f.q.pop(0); self.f.q.pop(0); self.f.start(U % 3); self.r.step(); self.assertEqual((self.now(), self.lined()), ("s3", []))
+        self.go(1, 2, 3); self.r.commit(); self.f.q.clear(); self.f.start(U % 3); self.r.step(); self.assertEqual((self.now(), self.lined()), ("s3", []))
 
     def test_missing_song_gives_way_to_another_by_the_artist(self):
         self.f.lost.add("Title1"); self.go(1); s = self.r.state()["route"][0]; self.assertEqual(s["state"], "found"); self.assertIn("Artist1 other", s["t"])

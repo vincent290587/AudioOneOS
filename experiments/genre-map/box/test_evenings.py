@@ -40,7 +40,7 @@ class World:
         return u
 
     def begin(self, u):
-        self.cur, self.pos, self.lag = u, 0.0, self.g.choice([0, 0, 1.5, 3.5]); self.log.append([u, self.t, 0.0, False])
+        self.cur, self.pos, self.lag, self.short, self.playlist = u, 0.0, self.g.choice([0, 0, 1.5, 3.5]), self.t + self.g.choice([0, 2, 3]), self.g.random() < .9; self.log.append([u, self.t, 0.0, False])
 
     def tick(self, dt=1.0):
         self.t += dt
@@ -49,7 +49,7 @@ class World:
             self.lag -= dt
             if self.lag <= 0: self.pos += dt; self.log[-1][2] += dt
             if self.pos >= self.meta[self.cur][2]:
-                self.ended = self.cur; self.begin(self.q.pop(0) if self.q else self.context()); return True
+                self.ended = self.cur; self.begin(self.q.pop(0) if self.q else self.context()); self.again = self.cur == self.ended; return True
 
     # what route.py uses
     def now(self):
@@ -59,7 +59,10 @@ class World:
         self.last = {"active": self.active, "status": "playing" if self.on and self.lag <= 0 else "buffering" if self.on else "paused", "uri": self.cur, "title": t, "artist": a, "position": self.pos, "duration": d}
         return dict(self.last)
 
-    def queued(self): return None if self.t < self.down else ["%s - %s" % self.meta[u][:2] for u in self.q if self.seen.get(u, 0) <= self.t][:80]
+    def queued(self):
+        if self.t < self.down: return None
+        l = [u for u in self.q if self.seen.get(u, 0) <= self.t]; n = 10 if self.t < self.short else 80       # ten just after a song change
+        q = route.Seen("%s - %s" % self.meta[u][:2] for u in l[:n]); q.whole = len(l) < n and self.playlist; return q
 
     def ctl(self, *a):
         if self.t < self.down: return None
@@ -99,6 +102,7 @@ def evening(seed, hours=6):
     page = lambda: [{"id": s["id"]} for s in r.state()["route"]]
     while w.t < hours * 3600:
         count += bool(w.tick())
+        if getattr(w, "again", False): ready, w.again = w.t, False      # by hand, and then from the queue: a moment to notice
         if g.random() < .3: r.look()        # often still busy when the button is pressed
         r.once(); x = g.random(); rev = r.state()["rev"]
         if x < .004:
@@ -125,9 +129,10 @@ def evening(seed, hours=6):
         elif x < .0105: w.begin(w.q.pop(0) if w.q else w.context()); w.on = True; ready = w.t       # Next in Spotify's own app
         elif x < .0108: w.q.append(w.context())     # a song queued there
         elif x < .0110: w.q.clear(); ready = w.t    # cleared there
+        elif x < .0111 and len(w.q) > 1: u = g.choice(w.q); w.asked.append(u); w.begin(u); w.on = w.log[-1][3] = True; ready = w.t      # one of them started by hand
         elif x < .0112: w.active = not w.active     # over to another device
         if not w.on and g.random() < .02: w.on = True
-        if w.t > max(ready, w.down) + 75:
+        if w.t > max(ready, w.down) + (75 if w.playlist else 120):
             a, b = [s["uri"] for s in r.queue], [u for u in w.q if u[0] == "u"]
             if a != b: wrong.append("%d s: shows %s, Spotify has %s" % (w.t, a, b)); break
         if len(r.songs) > 200 or len(r.queue) > 200: wrong.append("grows"); break
@@ -140,7 +145,7 @@ def evening(seed, hours=6):
     for u, at, sec, blind in w.log:
         if u[0] != "u": continue
         t, a, _ = w.meta[u]; l = heard.setdefault(a, [])
-        if sec < 9 or blind:                # skipped at once, or unseen: another song all the same
+        if sec < 9 or blind:                    # skipped at once, or unseen: another song all the same
             l.append(("", at, sec)); continue
         if l and l[-1][0] == t: wrong.append("%s twice in a row (%d s: %d s, %d s: %d s)" % (t, *l[-1][1:], at, sec))
         l.append((t, at, sec))

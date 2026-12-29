@@ -50,6 +50,13 @@ def plain(s):
     return re.sub(r"[\W_]+", "", (s or "").lower())
 
 
+class Seen(list):
+    """What Spotify's client shows of its queue. For two seconds after each
+    song change it shows ten songs, and never more than 80. Only when the songs
+    of the playlist follow is it the whole queue."""
+    whole = True
+
+
 class Busy(RuntimeError):
     """Spotify allows no more searches for now."""
 
@@ -107,8 +114,13 @@ class Client:
     def queued(self):
         """The titles waiting in Spotify's queue, as "Title - Artist"; None
         if its client doesn't answer."""
-        out = self.ctl("queue", "250")      # it shows about 80 at most
-        return None if out is None else re.findall(r"^\s*\d+\.\s*\[queue\]\s*(.+?)\s*$", out, re.M)
+        out = self.ctl("queue", "250")
+        if out is None:
+            return None
+        l = re.findall(r"^\s*\d+\.\s*(\[queue\])?\s*(.+?)\s*$", out, re.M)
+        q = Seen(t for mark, t in l if mark)
+        q.whole = len(q) < len(l)
+        return q
 
     def find(self, song, artist):
         return self.link.match({"title": song["t"], "artist": artist})[0]
@@ -229,6 +241,7 @@ class Route:
         self.c, self.pick, self.lock, self.file, self.saved = client, pick, threading.RLock(), file, 0
         self.songs, self.queue, self.rev, self.note = [], [], 0, ""
         self.playing, self.told, self.done = None, None, (None, None)
+        self.counted, self.waits, self.cut = None, (None, 0), None
         self.busy, self.begun, self.fails, self.seen, self.look_at = False, [], 0, None, 0.0
         self.spawn = lambda f, *a: threading.Thread(target=f, args=a, daemon=True).start()
         self.born = time.monotonic()
@@ -250,6 +263,7 @@ class Route:
                 self.songs = [s for s in l if s["state"] not in ("queued", "handed")]
                 self.unsure = {s["id"] for s in d["songs"] if s.get("go")}
                 self.done = tuple(d["done"])
+                self.counted = self.done[0]
                 self.trail = [i for i in d.get("trail", []) if i in pick.towns]
             except (OSError, ValueError, KeyError, TypeError) as e:
                 log.warning("%s can't be read (%s): an empty route", file, e)
@@ -415,13 +429,15 @@ class Route:
     def taken(self, sent):
         """Spotify answers "ok" to anything: did the songs arrive? One that
         didn't gives way to another by the same artist, in staging."""
-        def lost():
+        def lost(sure=True):
+            """sure: only those that certainly didn't arrive."""
             q = self.c.queued()
             if q is None:
                 return []
-            now = self.c.now()
-            return [s for s in self.absent([s for s in sent if s in self.queue], q) if not self.same(now, s)]
-        if not sent or self.until(lambda: not lost(), 9):
+            now, l = self.c.now(), [s for s in sent if s in self.queue]
+            l = self.absent(l, q) if sure or len(q) >= 60 else [s for s in l if not self.among(s, q)]
+            return [s for s in l if not self.same(now, s)]
+        if not sent or self.until(lambda: not lost(False), 9):
             return
         with self.lock:
             for s in reversed(lost()):
@@ -443,18 +459,22 @@ class Route:
         return not t and not a or any(a and a in x and t[:5] in x or len(t) > 3 and t in x for x in map(plain, queue))
 
     def absent(self, l, q):
-        """Those of l that aren't in Spotify's queue q. Its client shows only
-        the first 80: in a long queue nothing is said about what comes after
-        the last one seen. Seen means in its order, for a song out of sight
-        can look like one in sight."""
-        gone, at, end = [], -1, 0
+        """Those of l that aren't in Spotify's queue q. If that isn't the whole
+        queue, nothing is said about what comes after the last one seen.
+        Seen means in its order, for a song out of sight can look like one in
+        sight."""
+        there = self.seen_of(l, q)
+        return [s for n, s in enumerate(l) if n not in there and not self.among(s, q) and (there and n < there[-1] or getattr(q, "whole", True))]
+
+    def seen_of(self, l, q):
+        """Which of the songs l are in q, in the same order: their places."""
+        there, at = [], 0
         for n, s in enumerate(l):
-            p = next((p for p in range(at + 1, len(q)) if self.among(s, q[p:p + 1])), None)
+            p = next((p for p in range(at, len(q)) if self.among(s, q[p:p + 1])), None)
             if p is not None:
-                at, end = p, n + 1
-            elif not self.among(s, q):
-                gone.append((n, s))
-        return [s for n, s in gone if n < end or len(q) < 60]
+                there.append(n)
+                at = p + 1
+        return there
 
     def same(self, st, s):
         """Spotify may play another edition of a track, with its own uri."""
@@ -560,7 +580,13 @@ class Route:
                 self.told = uri
                 self.pick.heard(who(st.get("artist")), st["title"])
                 self.rev += 1
-            i = next((i for i, s in enumerate(self.queue) if s.get("over") != uri and self.same(st, s)), None) if uri else None
+            if uri != self.counted:
+                self.counted = None
+            i = next((i for i, s in enumerate(self.queue) if s.get("over") != uri and self.same(st, s)), None) if uri and not self.counted else None
+            if i is not None and self.ahead(i, uri):
+                i = None
+            if i is not None:
+                self.counted = uri      # once: the same song may be in the queue again
             if i is not None:           # ours has begun: it and those before it are behind us
                 s = self.queue[i]
                 self.done = (uri, s["id"], s["night"])
@@ -580,6 +606,20 @@ class Route:
                 self.last = (now, uri, st["position"], st.get("duration") or 0)
         self.compare(uri)
 
+    def ahead(self, i, uri):
+        """The song that plays is in our queue, but Spotify still has
+        those before it to come: it was started by hand, and they aren't
+        behind us."""
+        q, l = self.c.queued(), self.queue
+        if q is None:
+            return self.waits[0] == uri     # no answer: as it was
+        if len(self.seen_of(l, q)) <= len(self.seen_of(l[i + 1:], q)):
+            return False
+        self.waits = (uri, self.waits[1] + 1 if self.waits[0] == uri else 1)
+        if self.waits[1] >= 5:          # not just a moment behind
+            self.counted = uri
+        return True
+
     def compare(self, uri):
         """Songs may leave Spotify's queue without us: cleared in its app, or
         played under another name. Gone twice in a row counts."""
@@ -590,11 +630,19 @@ class Route:
         if q is None:
             return
         with self.lock:
-            gone = self.absent(self.queue, q)
+            gone = self.absent(self.queue, list(q))
+            if getattr(q, "whole", True) or not gone or len(q) >= 60:
+                self.cut = None
+            elif self.cut is None:
+                self.cut = time.monotonic()
+            if self.cut is None or time.monotonic() - self.cut < 40:    # longer than that: this is all
+                gone = self.absent(self.queue, q)
             for s in self.queue:
                 s["away"] = s.get("away", 0) + 1 if any(s is x for x in gone) else 0
             if any(s["away"] for s in self.queue):
                 self.look_at = time.monotonic() + 4
+            elif self.cut is not None:
+                self.look_at = time.monotonic() + 10
             l = [s for s in self.queue if s["away"] < 2]
             if len(l) < len(self.queue):
                 self.queue = l

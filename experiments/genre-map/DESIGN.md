@@ -153,9 +153,14 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   three at a time: the same number of searches, sooner.
 - **The queue is followed, not owned.** Committed songs leave the map's line as
   they begin, and also when they were cleared or skipped in Spotify's app (seen
-  within about half a minute). The client shows the first 80 songs of the queue;
-  what lies beyond is taken as there. Spotify itself takes more (85 on top of
-  15 was fine).
+  within about half a minute). The client shows no more than 80 songs of the queue,
+  and for two seconds after each song change only ten. When songs of the playlist
+  follow it is the whole queue; else nothing is concluded about the tail,
+  unless it stays away for 40 seconds. Spotify itself takes more (85 on top
+  of 15 was fine).
+- **What is behind us** follows from the song that plays, once per song: the
+  same one may be in the queue again. If Spotify still has the songs before
+  it, it was started by hand, and the queue stays as it is.
 - **A commit survives a crash.** Before the first song goes, the service writes
   down which ones it is about to send. Started again in the middle, it first
   looks for 9 seconds at what did arrive: those are queued, the rest is
