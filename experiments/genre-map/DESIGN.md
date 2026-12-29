@@ -19,6 +19,7 @@ several; a button puts them in Spotify's queue. It isn't a background picture: t
 | Building | `build.py` | puts it all into one `index.html`, and `towns.json` for the box |
 | The page | `page.html` | map, drawing, picking the towns of a line |
 | The service | `box/route.py` | keeps the staging area, finds songs, commits them to Spotify's queue |
+| Voyages | `crew.py`, `box/voyage.py` | who can come along (PC); the course and its artists (box) |
 | The draw | `box/songs.py` | which song a town plays, and what was heard |
 
 The service holds the truth. Pages ask for the state every 1.5 s and send the
@@ -59,6 +60,41 @@ whole route when it is changed, so several can be open.
 - **Expeditions** keep the towns of a route, played ones included, not the
   songs: travelling one again draws others. It is added to the route like a
   line. Kept on the box in `~/genre-map/expeditions.json`.
+
+## Voyages (user): from one country to another with artists you don't know
+
+- **As explorative as possible** (user): nobody who is on the map, is liked, or was ever
+  heard here. Your taste only tips the scales, by a third at most. Famous / In between /
+  Hidden says how well known the strangers are (user), by their listeners on
+  ListenBrainz; if a country has nobody left at that level, the nearest one helps out. A
+  country where no stranger is left (City pop: few songs have an address) lends discoveries
+  of the map that were never heard.
+- **It is planned in the Expeditions panel** (user: extra care for where it goes): a voyage is an
+  expedition the box thinks up, and saving routes stays where it was. On a PC the map
+  makes room, so that no country lies under the panel. On a phone it has a button,
+  Trip, and the sheet shrinks once there is a course to look at.
+- **You choose on the map**: while From or To waits, a click on a country fills it, and
+  adds nothing. A cross as on a pirate's treasure map marks both (user). "Unknown
+  destination" takes a country you have heard little of, at least two borders away.
+- **A slightly winding course** (user): through countries that touch, rather related
+  ones, by chance not always the same, with a detour of two countries at most through one rarely
+  visited. As many countries as 45 % of the songs allow, so that each has a few.
+- **The crossing is carried by somebody who belongs to both countries**, by their
+  listeners' tags: Bibio between downtempo and ambient. Within a country, who leans back comes
+  first and who leans on comes last. We know nothing of tempo or mood.
+- **45 minutes, 90 or 3 hours are 10, 20 or 40 songs.** Twenty can be added without being
+  asked again.
+- **Nothing changes until "Put on the route"**, and that is only the staging area.
+  Before, one artist, one country or the whole course can be drawn anew; who was
+  turned down doesn't come back in this course. Meanwhile other towns, suggestions and the route
+  step back, and the course is dotted and dark: grey is staged, red is queued.
+- **They have a town while they are on the route.** Listened to for 30 seconds they keep it, else it goes,
+  and they aren't asked along again. Taken off unheard, they may come another
+  time. The page that charted the course chose the spots and the box keeps them, so every page
+  shows the same. A saved voyage brings its artists back.
+- **No searches**: `crew.py` gets songs and Spotify addresses from ListenBrainz beforehand.
+  Who has none isn't in the crew. `crew.json` says nothing about the listener; the box
+  leaves out whom you know (`voyage.py`). Its towns are in `~/genre-map/voyages.json`.
 
 ## Settlers (user): the map grows
 
@@ -232,7 +268,7 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 
 ## Tests
 
-    cd box; python3 -B -m unittest test_route test_review test_living test_evenings
+    cd box; python3 -B -m unittest test_route test_review test_living test_voyage test_evenings
     cd tests; for i in 1 2 3 4; do node test_page.mjs $i/4 & done; wait
 
 - `test_route.py`, `test_review.py`: the rules above, one by one.

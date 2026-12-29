@@ -145,7 +145,16 @@ class Voyages:
         near = (self.taste.near.get(k, (0, 0))[0] / self.taste.most) ** .5 if self.taste else 0
         return sure * (1 + .3 * near)           # your taste only tips the scales
 
+    def home(self, g, n):
+        """Discoveries on the map in the country g that were never heard here."""
+        l = [i for i, t in self.pick.towns.items() if t.get("g") == g and i not in self.pick.new and not t.get("own") and not self.pick.liked(t) and not self.pick.mem.get(t["k"], {}).get("at")]
+        l = list({self.pick.towns[i]["k"]: i for i in l}.values())
+        return self.rng.sample(l, min(n, len(l)))
+
     def stop(self, k, g, to=None):
+        if k in self.pick.towns:
+            t = self.pick.towns[k]
+            return {"id": k, "a": t["a"], "g": g, "to": to, "t": t["t"], "img": t["img"]}
         a = self.crew[k]
         s = self.songs(k, g)[0]
         return {"id": "v-" + k, "a": a["a"], "g": g, "to": to, "t": s["t"], "img": s["img"]}
@@ -171,10 +180,20 @@ class Voyages:
             for j in ([0, len(path) - 1] + list(range(1, len(path) - 1)))[:left % len(path)]:
                 many[j] += 1            # the ends first
             out = []
+            core = [[k for k in (self.take(g, None, band, used) for _ in range(m)) if k] for g, m in zip(path, many)]
+            for j, g in enumerate(path):    # nobody new left: from the map, but never heard
+                if not core[j] and many[j]:
+                    core[j] = self.home(g, min(2, many[j]))
+            for _ in range(left - sum(map(len, core))):     # a country ran out: the others have more
+                for j in sorted(range(len(path)), key=lambda j: len(core[j])):
+                    k = self.take(path[j], None, band, used)
+                    if k:
+                        core[j].append(k)
+                        break
             for j, g in enumerate(path):
-                core = [k for k in (self.take(g, None, band, used) for _ in range(many[j])) if k]
-                lean = lambda k: (self.crew[k]["g"].get(path[j + 1], 0) if j + 1 < len(path) else 0) - (self.crew[k]["g"].get(path[j - 1], 0) if j else 0)
-                out += [self.stop(k, g) for k in sorted(core, key=lean)]    # who leans back first, who leans on last
+                near = lambda k, j: self.crew[k]["g"].get(path[j], 0) if k in self.crew and 0 <= j < len(path) else 0
+                lean = lambda k: near(k, j + 1) - near(k, j - 1)
+                out += [self.stop(k, g) for k in sorted(core[j], key=lean)]    # who leans back first, who leans on last
                 if j < len(bridges) and bridges[j]:
                     out.append(self.stop(bridges[j], g, path[j + 1]))
         return {"path": path, "stops": out}

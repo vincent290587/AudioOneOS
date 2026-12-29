@@ -16,7 +16,7 @@ sys.path.insert(0, "box"); sys.dont_write_bytecode = True
 from collect_lib import gather, get, LB, TAGS
 from songs import key, title, ODD
 import uris
-FAMOUS, HIDDEN = 40000, 8000        # listeners on ListenBrainz
+FAMOUS, HIDDEN = 60000, 20000        # listeners on ListenBrainz
 SONGS, LEAST = 8, .34      # songs kept per artist; a genre counts from this share of their first genre's votes
 BANDS = ["known", "between", "deep"]
 band = lambda users: "known" if users >= FAMOUS else "between" if users >= HIDDEN else "deep"
@@ -25,8 +25,10 @@ band = lambda users: "known" if users >= FAMOUS else "between" if users >= HIDDE
 def names(ids):
     """id -> [the artist's own name, how many listen to them]: a credit like "A feat. B" isn't a name"""
     r = get(LB + "/metadata/artist/?" + urllib.parse.urlencode({"artist_mbids": ",".join(ids), "inc": "tag"})); n = get(LB + "/popularity/artist", {"artist_mbids": ids})
-    users = {x["artist_mbid"]: x.get("total_user_count") or 0 for x in json.loads(n)} if n else {}
-    return {x["artist_mbid"]: [x["name"], users.get(x["artist_mbid"], 0)] for x in json.loads(r)} if r and n else {}
+    try: r, n = json.loads(r or b""), json.loads(n or b"")
+    except ValueError: return {}        # no answer, or half of one: the next run asks again
+    users = {x["artist_mbid"]: x.get("total_user_count") or 0 for x in n}
+    return {x["artist_mbid"]: [x["name"], users.get(x["artist_mbid"], 0)] for x in r}
 
 
 def main():
@@ -39,14 +41,22 @@ def main():
     N = load("names.json", {}); todo = sorted({p["aid"] for p in P} - set(N)); parts = [todo[i:i + 40] for i in range(0, len(todo), 40)]
     with ThreadPoolExecutor(2) as ex:
         for r in ex.map(names, parts): N.update(r)
-    if len(N) < .9 * len({p["aid"] for p in P}): sys.exit("ListenBrainz doesn't answer: nothing changed, try again later")
     json.dump(N, open("names.json", "w"), ensure_ascii=False)
+    if len(N) < .9 * len({p["aid"] for p in P}): sys.exit("ListenBrainz doesn't answer: the crew is as it was, try again later")
     P = [p for p in P if key(N.get(p["aid"], [""])[0]) == key(p["a"])]; n = Counter(); few = []
     for p in sorted(P, key=lambda p: (bool(ODD.search(p["t"])), BANDS.index(p["b"]))):      # no more songs than are kept
         n[p["aid"]] += 1
         if n[p["aid"]] <= SONGS + 2: few.append(p)
     have = json.load(open("uris.json")) if os.path.exists("uris.json") else {}
     print(uris.fill(have, [(p["a"], p["al"] or "", p["t"], p["id"]) for p in few]), "songs asked", flush=True)
+    # nobody knows these by their recording: three songs each by name, once
+    got = {p["aid"] for p in few if have.get(uris.ident(p["a"], p["t"]))}; F = "asked.json"; asked = set(load(F, [])); n, miss = Counter(), []
+    for p in few:
+        n[p["aid"]] += 1
+        if p["aid"] not in got | asked and n[p["aid"]] <= 3: miss.append((p["a"], p["al"] or "", p["t"], None))
+    for x in miss: have.pop(uris.ident(x[0], x[2]), None)
+    print(uris.fill(have, miss), "again by name;", sum(bool(have.get(uris.ident(a, t))) for a, _, t, _ in miss), "found", flush=True)
+    json.dump(sorted(asked | {p["aid"] for p in few} - got), open(F, "w"))
     by = defaultdict(list)
     for p in P: by[p["aid"]].append(p)
     out, G = {}, set(TAGS)

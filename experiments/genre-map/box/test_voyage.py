@@ -66,6 +66,13 @@ class Voyages(unittest.TestCase):
     def test_too_few_people_gives_a_shorter_voyage(self):
         c = self.make(each=1, bridges=0).chart("dub", "trip hop", 180, "between"); self.assertLess(len(c["stops"]), 40); self.assertGreater(len(c["stops"]), 3)
 
+    def test_a_country_that_ran_out_is_made_up_for(self):
+        v = self.make(); v.at["trip hop"] = [k for k in v.at["trip hop"] if len(v.crew[k]["g"]) > 1][:2]; c = v.chart("dub", "trip hop", 45, "between"); self.assertEqual(len(c["stops"]), 10); self.assertLessEqual(sum(s["g"] == "trip hop" for s in c["stops"]), 2)
+
+    def test_nobody_new_left_then_from_the_map(self):
+        v = self.make(); v.at["dub"] = []; c = v.chart("dub", "trip hop", 45, "between"); self.assertEqual(c["stops"][0]["id"], "s0"); self.assertEqual(len(c["stops"]), 10)
+        self.pick.heard("dub0", "x"); self.assertNotIn("s0", [s["id"] for s in v.chart("dub", "trip hop", 45, "between")["stops"]])
+
     def test_unknown_destination_and_a_round_trip(self):
         v = self.make()
         for _ in range(30): self.assertNotIn(v.chart("dub", None, 90, "between")["path"][-1], ("dub", "trip hop"))

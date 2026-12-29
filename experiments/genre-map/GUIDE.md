@@ -122,6 +122,18 @@ After adding a country, a festival or your likes, `python3 uris.py` before
 `build.py` gets the new songs' addresses on Spotify from ListenBrainz. Without it
 the box has to search for them, and Spotify allows only so many searches a day.
 
+## The voyages' crew
+
+Who can come along on a voyage is in `crew.json`. More people, for all countries or
+some that ran thin (it says which have the fewest, and which borders nobody crosses):
+
+    python3 crew.py 3                    # three more rounds, about 10 minutes
+    python3 crew.py 5 "city pop" chanson
+    ./send.sh
+
+After adding a country: `python3 crew.py 3 "the genre"`. It asks ListenBrainz, never
+Spotify, and slows down when told to; if it doesn't answer, nothing is changed.
+
 ## Something else
 
 - **Newly liked artists** (gold towns): star a song on the box, or read the
