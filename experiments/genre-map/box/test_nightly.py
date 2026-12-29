@@ -51,7 +51,7 @@ class Night(unittest.TestCase):
     def test_songs_come_with_date_and_source(self):
         self.top = {"mA": ["One", "Two", "Three"]}; self.ids = {"One": ["1"], "name:Two": ["2"]}; j = self.job(["A"]); self.assertEqual(j.once(), "nothing left")
         self.assertEqual([(s["t"], s["uri"]) for s in self.s.songs("a")], [("One", "spotify:track:1"), ("Two", "spotify:track:2")])
-        self.assertEqual({x[4:] for x in self.s.finds.execute("select k, n, t, id, src, sure from song")}, {("nightly", 1)}); self.assertEqual(self.log, ["nightly: 1 artists asked, 2 songs added, 0 addresses changed; 0 to go; nothing left"])
+        self.assertEqual({x[4:] for x in self.s.finds.execute("select k, n, t, id, src, sure from song")}, {("nightly", 1)}); self.assertEqual(self.log, ["nightly: 1 artists asked, 2 songs added, 0 addresses changed; 0 to go; busy: ListenBrainz 0, MusicBrainz 0 times; nothing left"])
         self.assertIsNone(self.s.uri("a", "Three")); n = len(self.asked); j.once(); self.assertEqual(len(self.asked), n)       # not twice
 
     def test_few_songs_first_then_the_oldest_and_no_others(self):
@@ -96,7 +96,24 @@ class Night(unittest.TestCase):
         self.assertEqual([round(x) for x in w[:4]], [5, 10, 30, 60]); self.assertGreaterEqual(min(w), 1.1 - .01); self.assertEqual(len({r.full_url for _, r in self.asked[:5]}), 1); self.assertEqual(len(self.s.songs("a")), 1)
 
     def test_they_stay_busy(self):
-        self.bad = lambda n: 503; self.assertEqual(self.job("AB").once(), "they stayed busy"); self.assertEqual(len(self.asked), len(nightly.PAUSES) + 1); self.assertEqual(self.s.asked(), {})
+        self.bad = lambda n: 503; self.assertEqual(self.job("AB").once(), "ListenBrainz stayed busy"); self.assertEqual(len(self.asked), len(nightly.PAUSES) + 1); self.assertEqual(self.s.asked(), {})
+
+    def test_musicbrainz_is_busy_the_others_go_on(self):
+        t = [str(i) for i in range(12)]; self.who = {n: "mb" + n for n in t}; j = self.job(t); real = self.open; till = self.t + 700
+        for i in range(6): j.pick.towns[str(i)]["mb"] = None
+        def some(r, timeout=0):
+            if "musicbrainz" in r.full_url and self.t < till: self.asked.append((self.t, r)); raise urllib.error.HTTPError(r.full_url, 503, "", email.message.Message(), io.BytesIO())
+            return real(r, timeout)
+        with unittest.mock.patch.object(nightly.urllib.request, "urlopen", some): self.assertEqual(j.once(), "nothing left")
+        n = self.names(); self.assertEqual((sorted(n[:6], key=int), sorted(n[6:])), (t[6:], sorted("b" + x for x in t[:6]))); m = [x for x, r in self.asked if "musicbrainz" in r.full_url]; self.assertEqual([round(b - a) for a, b in zip(m, m[1:])][3:7], [60, 120, 240, 480]); self.assertIn("MusicBrainz 7 times", self.log[0])
+
+    def test_musicbrainz_stays_busy(self):
+        j = self.job("AB"); j.pick.towns["0"]["mb"] = None; real = self.open
+        def some(r, timeout=0):
+            if "musicbrainz" in r.full_url: self.asked.append((self.t, r)); raise OSError
+            return real(r, timeout)
+        with unittest.mock.patch.object(nightly.urllib.request, "urlopen", some): self.assertIn(j.once(), ("MusicBrainz stayed busy", "it is 5 o'clock"))
+        self.assertEqual(self.names(), ["B"]); self.assertLessEqual(len(self.asked), len(nightly.PAUSES) + 4); self.assertEqual(list(self.s.asked()), ["b"])
 
     def test_an_odd_answer_about_one_doesnt_end_the_night(self):
         self.bad = lambda n: 400 if n == 1 else b'{"x": 1}' if n == 2 else None; self.assertEqual(self.job("ABC").once(), "nothing left"); self.assertEqual(len(self.s.asked()), 3)

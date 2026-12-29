@@ -39,13 +39,26 @@ def top(rows, mbid):
     return (plain if len(plain) >= PLAIN else l)[:SONGS]
 
 
+class Later(Exception):
+    """MusicBrainz rests. ListenBrainz can go on meanwhile."""
+
+
+class Site:
+    def __init__(self):
+        self.step, self.fine, self.shed, self.busy, self.until = 0, 0, 0, 0, -1e9     # busy: how often; until: it rests
+
+
 class Calm(Web):
     """As Web, but it has the time: when they are busy it rests, longer each
     time, and asks the same again. go: raises Stop when the night is over."""
 
     def __init__(self, go, token=""):
         super().__init__()
-        self.go, self.token, self.step, self.fine = go, token, 0, 0
+        self.go, self.token = go, token
+        self.anew()
+
+    def anew(self):
+        self.lb, self.mb = Site(), Site()
 
     def rest_for(self, s):
         end = time.monotonic() + s
@@ -59,9 +72,11 @@ class Calm(Web):
                                    {"User-Agent": "genre-map/0.4" + CONTACT, "Content-Type": "application/json", "Accept": "application/json"})
         if self.token and url.startswith(LB + "/"):
             r.add_unredirected_header("Authorization", "Token " + self.token)
-        shed = 0
+        site = self.mb if url.startswith(MB) else self.lb
         while True:
             self.go()
+            if time.monotonic() < site.until:
+                raise Later
             with Web.pace:
                 time.sleep(max(0, Web.last + 1.1 - time.monotonic()))
                 Web.last = time.monotonic()
@@ -70,9 +85,9 @@ class Calm(Web):
                 with urllib.request.urlopen(r, timeout=40) as f:
                     d = json.loads(f.read() or b"null")         # or a page for browsers: ValueError
                     left, again = f.headers.get("X-RateLimit-Remaining"), f.headers.get("X-RateLimit-Reset-In")
-                self.fine += 1
-                if self.fine >= 30:         # really over, not just one that slipped through
-                    self.step = 0
+                site.fine, site.shed = site.fine + 1, 0
+                if site.fine >= 30:         # really over, not just one that slipped through
+                    site.step = 0
                 if (left or "").isdigit() and int(left) < 3:    # before they have to say no
                     self.rest_for(min(60, seconds(again) or 2))
                 return d
@@ -81,18 +96,27 @@ class Calm(Web):
                     return None
                 if e.code != 429 and e.code < 500:
                     raise
-                if e.headers.get("X-RateLimit-Who") in ("global", "search-shed") and shed < 5:
-                    shed += 1               # MusicBrainz is full and lets some in by chance
-                    self.rest_for(5 * 2 ** shed)
+                if e.headers.get("X-RateLimit-Who") in ("global", "search-shed") and site.shed < 5:
+                    site.shed += 1          # MusicBrainz is full and lets some in by chance
+                    self.leave_be(site, 5 * 2 ** site.shed)
                     continue
                 wait = seconds(e.headers.get("Retry-After") or e.headers.get("X-RateLimit-Reset-In"))
             except (OSError, ValueError, http.client.HTTPException):
                 pass
-            if self.step >= len(PAUSES):
-                raise Stop("they stayed busy")
-            self.fine, s = 0, max(PAUSES[self.step], min(wait, 7200))
-            self.step += 1
-            self.rest_for(s)
+            site.busy += 1
+            if site.step >= len(PAUSES):
+                if site is self.lb:
+                    raise Stop("ListenBrainz stayed busy")
+                self.leave_be(site, 86400)
+            site.fine, s = 0, max(PAUSES[site.step], min(wait, 7200))
+            site.step += 1
+            self.leave_be(site, s)
+
+    def leave_be(self, site, s):
+        if site is self.mb:
+            site.until = time.monotonic() + s
+            raise Later
+        self.rest_for(s)
 
 
 def seconds(s):
@@ -216,29 +240,42 @@ class Nightly:
         if self.sounds():
             return
         self.web = self.web or Calm(self.go)
-        self.web.token, self.web.step, self.web.fine = token, 0, 0
+        self.web.token = token
+        self.web.anew()
         n = new = changed = 0
         todo = self.artists(time.time())
         left = MOST - self.shelf.asked_since(start)
         why = "nothing left" if len(todo) <= left else "enough for a night"
         try:
-            for k, a, mb in todo[:max(0, left)]:
+            wait = todo[:max(0, left)]
+            while wait:
                 self.go()
+                rests = self.web.mb.until - time.monotonic()
+                x = next((x for x in wait if x[2] or rests <= 0), None)     # who it is, is known; or can be asked
+                if not x:
+                    if rests > 7200:
+                        raise Stop("MusicBrainz stayed busy")
+                    self.web.rest_for(rests)
+                    continue
+                k, a, mb = x
                 try:
                     x = self.one(k, a, mb, time.time())
+                except Later:
+                    continue
                 except (urllib.error.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
                     if getattr(e, "code", 0) in (401, 403):
                         raise                   # the token: it's the same for all
                     log.warning("nightly: %s: %r", a, e)
                     self.shelf.learn(k, [], mb)     # not again tomorrow
                     x = 0, 0
+                wait = [y for y in wait if y[0] != k]
                 n, new, changed = n + 1, new + x[0], changed + x[1]
         except Stop as e:
             why = str(e)
         except urllib.error.HTTPError as e:
             why = "ListenBrainz refuses the token (%d)" % e.code
         if n or why not in ("music", "nothing left"):
-            log.info("nightly: %d artists asked, %d songs added, %d addresses changed; %d to go; %s", n, new, changed, len(todo) - n, why)
+            log.info("nightly: %d artists asked, %d songs added, %d addresses changed; %d to go; busy: ListenBrainz %d, MusicBrainz %d times; %s", n, new, changed, len(todo) - n, self.web.lb.busy, self.web.mb.busy, why)
         return why
 
     def run(self):

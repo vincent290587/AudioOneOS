@@ -226,7 +226,8 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - **The box fills its songs at night** (user; `nightly.py`). From 3 to 5, when nothing plays
   from any source and hasn't for ten minutes, it asks ListenBrainz about artists with fewer than three songs,
   then about those asked or filled in longest ago, more than 90 days. 500 artists at most.
-  One question at a time, with the PC's rests when they are busy; music ends it at once. The PC's
+  One question at a time, with the PC's rests when they are busy, and while MusicBrainz rests it goes on with the
+  artists it needn't ask there; music ends it at once. The PC's
   collectors keep out of those hours, for the two count as one there. It writes only
   `finds.db`, as "nightly": that counts over the PC's lists, but never over what a search on
   Spotify gave. An address stays as long as ListenBrainz still names it for the song.
