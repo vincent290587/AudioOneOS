@@ -264,16 +264,39 @@ class KeeperTest(unittest.TestCase):
         e, = self.shelf.items
         self.assertEqual((e["title"], e["missing"], e["mime"]), ("A/B: é?", [], "audio/mp4"))
         self.assertAlmostEqual(e["seconds"], 50, delta=3)
-        self.assertEqual(sorted(os.listdir(self.dir.name)), sorted([e["file"], "index.json"]))
+        self.assertEqual(sorted(os.listdir(self.dir.name)), sorted([e["file"], "index.json", "songs"]))
+        self.assertEqual(os.listdir(self.dir.name + "/songs"), ["Me - A B e.m4a"])
         self.assertEqual(K.Shelf(self.dir.name).items, self.shelf.items)                # after a restart
         self.assertEqual(self.keeper.songs()["songs"][0]["state"], "kept")
         self.assertTrue(self.shelf.remove(e["id"]))
-        self.assertEqual(os.listdir(self.dir.name), ["index.json"])
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ["index.json", "songs"])
+        self.assertEqual(os.listdir(self.dir.name + "/songs"), [])
 
     def test_full(self):
         self.shelf.items = [{"bytes": K.FULL, "title": "", "artist": ""}]
         with self.assertRaises(K.Refused):
             self.shelf.room()
+
+    def test_readable_names_for_ftp(self):
+        d = self.dir.name
+        def song(kid, artist, title):
+            with open(f"{d}/{kid}.flac", "w") as f:
+                f.write(kid)
+            return {"id": kid, "artist": artist, "title": title, "file": kid + ".flac", "art": "", "bytes": 1}
+        def names():
+            return {n: open(f"{d}/songs/{n}").read() for n in os.listdir(d + "/songs")}
+        a, b, c = song("1", "Émilie", "L’été/cœur"), song("2", "emilie", "L'ete coeur"), song("3", "", "東京")
+        e, g = song("4", "..", "../x"), song("5", "A" * 300, "é" * 300)
+        self.shelf._save([g, e, c, b, a])
+        self.assertEqual(names(), {"Emilie - L'ete coeur.flac": "1", "emilie - L'ete coeur (2).flac": "2", "3.flac": "3",
+                                   "- .. x.flac": "4", "A" * 80 + " - " + "e" * 100 + ".flac": "5"})
+        self.assertTrue(self.shelf.remove("1"))
+        self.assertEqual(names()["emilie - L'ete coeur.flac"], "2")
+        self.assertEqual(len(names()), 4)
+        open(d + "/songs/stray", "w").close()
+        os.remove(d + "/songs/3.flac")
+        self.assertEqual(len(K.Shelf(d).items), 4)                                      # a restart mends it
+        self.assertEqual((len(names()), "3.flac" in names(), "stray" in names()), (4, True, False))
 
     def test_a_broken_list_is_set_aside(self):
         with open(self.dir.name + "/index.json", "w") as f:

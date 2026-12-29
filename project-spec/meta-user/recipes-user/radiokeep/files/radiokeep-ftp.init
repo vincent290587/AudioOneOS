@@ -1,0 +1,32 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          radiokeep-ftp
+# Required-Start:    $local_fs $network
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: The kept songs over FTP, read only
+### END INIT INFO
+
+PIDFILE=/run/radiokeep-ftp.pid
+
+case "$1" in
+start)
+	echo "Starting radiokeep-ftp"
+	start-stop-daemon -S -b -m -p $PIDFILE -x /usr/sbin/inetd -- -f /etc/radiokeep-ftp.conf
+	;;
+stop)
+	echo "Stopping radiokeep-ftp"
+	start-stop-daemon -K -p $PIDFILE -s TERM --retry 5
+	rm -f $PIDFILE
+	;;
+restart)
+	$0 stop
+	$0 start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0

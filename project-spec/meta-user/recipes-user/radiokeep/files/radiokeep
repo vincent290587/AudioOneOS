@@ -19,10 +19,12 @@ import json
 import logging
 import logging.handlers
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -465,8 +467,17 @@ class Refused(Exception):
     """Said to the listener as it is."""
 
 
+def plain(text):
+    """For file names: the FTP server shows anything but ASCII as "??"."""
+    text = text.translate({ord(a): b for a, b in zip("œŒæÆøØßłŁđĐ’‘“”–—", (
+        "oe", "OE", "ae", "AE", "o", "O", "ss", "l", "L", "d", "D", "'", "'", "'", "'", "-", "-"))})
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', " ", text).split())
+
+
 class Shelf:
-    """KEPT_DIR: a file for each song, its cover, and index.json."""
+    """KEPT_DIR: a file for each song, its cover, and index.json. Its folder
+    "songs" has the same files under readable names, for FTP."""
     KINDS = {"FLAC": (".flac", "audio/flac"), "AAC": (".m4a", "audio/mp4"), "MP3": (".mp3", "audio/mpeg")}
 
     def __init__(self, folder):
@@ -486,9 +497,35 @@ class Shelf:
             os.replace(os.path.join(folder, "index.json"), os.path.join(folder, "index.broken"))
             log.warning("index.json is broken, moved to index.broken")
             self.items = []
+        self.name_songs()
 
     def path(self, name):
         return os.path.join(self.folder, name)
+
+    def name_songs(self):
+        """songs/Artist - Title.flac: second names (hard links) of the kept
+        files, so they take no space. Never in the way of keeping a song."""
+        try:
+            os.makedirs(self.path("songs"), exist_ok=True)
+            want = {}
+            for i in reversed(self.items):      # the oldest has the name without a number
+                ext = os.path.splitext(i["file"])[1]
+                base = " - ".join(x for x in (plain(i["artist"])[:80].strip(), plain(i["title"])[:100].strip()) if x)
+                base = base.lstrip(". ") or i["id"]
+                name, n = base + ext, 2
+                while name.lower() in (w.lower() for w in want):
+                    name, n = f"{base} ({n}){ext}", n + 1
+                want[name] = self.path(i["file"])
+            for f in os.listdir(self.path("songs")):
+                full = os.path.join(self.path("songs"), f)
+                if not (f in want and os.path.exists(want[f]) and os.path.samefile(full, want[f])):
+                    os.remove(full)
+            for name, file in want.items():
+                full = os.path.join(self.path("songs"), name)
+                if os.path.exists(file) and not os.path.exists(full):
+                    os.link(file, full)
+        except OSError as e:
+            log.warning("the folder for FTP: %s", e)
 
     def _save(self, items):
         """The list changes once it is safely written."""
@@ -498,6 +535,7 @@ class Shelf:
             os.fsync(f.fileno())
         os.replace(self.path("index.part"), self.path("index.json"))
         self.items = items
+        self.name_songs()
 
     def used(self):
         return sum(i["bytes"] for i in self.items)

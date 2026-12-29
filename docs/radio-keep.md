@@ -20,6 +20,11 @@ down a name, Keep stores the sound.
   air); AAC becomes .m4a and MP3 stays .mp3, both without encoding anew.
 - 10 GB at most, and 2 GB of `/data` stay free. Full means no more is kept;
   nothing is ever deleted by itself.
+- FTP: `ftp://192.168.1.33` has the kept songs as `Artist - Title.flac`, without
+  a password and to read only. They are second names (hard links) in
+  `/data/radiokeep/songs`, made by radiokeep and gone when the song is deleted;
+  no accents, the FTP server (busybox) can't show them. It runs as nobody,
+  locked in that folder, at the lowest priority (`radiokeep-ftp`).
 
 ## It must not touch the listening
 

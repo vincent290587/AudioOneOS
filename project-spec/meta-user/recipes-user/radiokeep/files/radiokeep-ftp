@@ -1,0 +1,7 @@
+#!/bin/sh
+# One FTP visitor (started by inetd): the kept songs, to read only, without a
+# password. Runs as nobody and sees nothing but the folder; the one right it
+# keeps is the one for closing itself in there. Lowest priority: music first.
+exec setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs \
+	--inh-caps=-all,+sys_chroot --ambient-caps=-all,+sys_chroot --bounding-set=-all,+sys_chroot \
+	nice -n 19 ionice -c 3 /usr/sbin/ftpd /data/radiokeep/songs
