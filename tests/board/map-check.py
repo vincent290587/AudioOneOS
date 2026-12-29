@@ -65,7 +65,8 @@ def say(ok, text, more=""):
 
 def pick(n, known=True, own=True):
     """Towns not used yet; known: Spotify's address is on the box."""
-    l = [i for i, t in T.items() if i not in used and (bool(t.get("uri")) == known) and i.startswith("m-" if own and known else "f-" if not known else "s")]
+    main = {t["k"] for i, t in T.items() if i[0] == "s"}        # listed twice: the page only has the other
+    l = [i for i, t in T.items() if not (i.startswith("m-") and t["k"] in main) and i not in used and (bool(t.get("uri")) == known) and i.startswith("m-" if own and known else "f-" if not known else "s")]
     s = state(); there = set(lined(s) + staged(s)); l = rng.sample([i for i in l if i not in there], n); used.update(l); return l
 
 

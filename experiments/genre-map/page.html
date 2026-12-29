@@ -412,7 +412,7 @@ function take(st) {
   heard = p;
   if (st.rev !== seen) { const old = new Set(queue.filter(s => s.missing)); seen = st.rev; const l = new Set(st.lately || []); for (const [i, s] of ALL) s.lately = l.has(i);
     const read = l => l.map(r => { const s = ALL.get(r.id); if (s) { s.pick = r.t ? { t: r.t, img: r.img, night: r.night } : null; s.missing = r.state === "missing"; s.search = r.state === "new"; s.waits = !!r.waits; } return s; }).filter(Boolean), sent = st.queue || [];
-    lined = read(sent); queue = read(st.route); if (queue.length < st.route.length || lined.length < sent.length) { seen = -1; loaded = false; } // a town this page doesn't know (yet): look again, and change nothing meanwhile
+    lined = read(sent); queue = read(st.route); if (queue.length < st.route.length || lined.length < sent.length) { take.odd = (take.odd || 0) + 1; if (take.odd < 4) { seen = -1; loaded = false; } } else take.odd = 0; // a town this page doesn't know (yet): look again, and change nothing meanwhile. Still unknown: it is gone from the map, go on without
     const lost = queue.filter(s => s.missing && !old.has(s)); if (lost.length && take.route) toast(`Not on Spotify: ${lost.slice(0, 2).map(s => cut(s.a, 30)).join(", ")}${lost.length > 2 ? ` and ${lost.length - 2} more` : ""}`); take.route = true; // not again for what was there when the page opened
     fresh2 = true; }
   if (adding && adding.early) going = !!st.going; /* the commit isn't on its way yet */ else if (going !== !!st.going || !!adding !== !!st.busy) { const n = adding && !st.busy && !st.note && adding.l ? adding.l.filter(s => !queue.includes(s)).length : 0; if (n) toast(`${count(n)} added to Spotify's queue`); going = !!st.going; adding = st.busy ? adding || {} : false; fresh2 = true; }
