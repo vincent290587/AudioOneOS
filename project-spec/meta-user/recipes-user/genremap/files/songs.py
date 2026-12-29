@@ -83,12 +83,12 @@ class Songs:
         with self.lock:
             ids = lambda ks: [i for k in ks for i in self.by.get(k, [])]
             return {"heard": ids(k for k, m in self.mem.items() if m["at"]), "starred": ids(self.stars),
-                    "new": [{"id": i, "mine": bool(t.get("liked")), **{x: t[x] for x in ("a", "g", "isle", "t", "img", "why", "at", "gone") if x in t}} for i, t in self.new.items()]}
+                    "new": [{"id": i, "mine": bool(t.get("liked")), **{x: t[x] for x in ("a", "g", "isle", "t", "img", "why", "at", "gone", "voyage", "x", "y") if x in t}} for i, t in self.new.items()]}
 
     def age(self):
         """Changes when world() does."""
         with self.lock:
-            return "%d.%d.%d.%s" % (sum(1 for m in self.mem.values() if m["at"]), len(self.new), sum(1 for t in self.new.values() if t.get("gone")), zlib.crc32(" ".join(sorted(self.stars)).encode()))
+            return "%d.%d.%s.%s" % (sum(1 for m in self.mem.values() if m["at"]), len(self.new), *(zlib.crc32(" ".join(sorted(l)).encode()) for l in ((i for i, t in self.new.items() if t.get("gone")), self.stars)))
 
     @staticmethod
     def blank():

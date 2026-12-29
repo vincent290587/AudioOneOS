@@ -9,7 +9,7 @@ Spotify's client can add there but not take away. It uses the installed
 audiolib's code to search Spotify and to follow its client."""
 import difflib, functools, importlib.machinery, importlib.util, json, logging, logging.handlers, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import living, songs
+import living, songs, voyage
 
 CTL = "/usr/bin/soloist-ctl"
 MEMORY = os.path.expanduser("~/genre-map/memory.json")    # what was heard; stays over reboots
@@ -18,6 +18,7 @@ ROUTE = os.path.expanduser("~/genre-map/route.json")
 COMING = os.path.expanduser("~/genre-map/festivals.json")
 SETLISTFM = os.path.expanduser("~/genre-map/setlistfm.key")
 SETTLERS = os.path.expanduser("~/genre-map/settlers.json")
+VOYAGES = os.path.expanduser("~/genre-map/voyages.json")
 log = logging.getLogger("route")
 
 
@@ -248,7 +249,7 @@ class Route:
         self.unsure = set()     # songs of a commit that a power cut or a crash ended
         self.taken_on = set()   # songs a finder is busy with
         self.stuck = set()      # songs that wait until Spotify allows a search again
-        self.training = None
+        self.training = self.voyages = None
         self.settlers, self.last = None, None   # last: the town that plays, how far, how long
         self.air, self.air_at = None, 0.0       # the station that plays, when to look again
         self.trail, self.box, self.trips = [], None, Expeditions()     # trail: the towns of this route already behind us
@@ -295,7 +296,7 @@ class Route:
             new, no = list(going), {i for i, r in self.begun if rev is not None and r > rev} | {s["id"] for s in self.queue + going}
             for s in wish[:200]:
                 i = str(s.get("id"))
-                if i in no or i not in self.pick.towns:
+                if i in no or self.voyages and i.startswith("v-") and not self.voyages.land(i, s) or i not in self.pick.towns:
                     continue
                 no.add(i)
                 new.append(next((x for x in self.songs if x["id"] == i), None) or
@@ -601,6 +602,8 @@ class Route:
             if self.last and uri and uri != self.last[1]:
                 if self.settlers and self.last[0]:
                     self.settlers.heard(self.last[0], self.last[2], self.last[3])
+                if self.voyages and self.last[0]:
+                    self.voyages.listened(self.last[0], self.last[2], self.last[3])
                 self.last = None
             if now and st.get("position") is not None:
                 self.last = (now, uri, st["position"], st.get("duration") or 0)
@@ -647,6 +650,12 @@ class Route:
             if len(l) < len(self.queue):
                 self.queue = l
                 self.rev += 1
+
+    def tidy(self):
+        """Artists of a voyage that are no longer on the route."""
+        if self.voyages:
+            with self.lock:
+                self.voyages.tidy({s["id"] for s in self.queue + self.songs} | {(self.playing or {}).get("id"), (self.last or (None,))[0]})
 
     def trip(self):
         """The whole route: what is behind us and what is to come."""
@@ -710,7 +719,7 @@ class Route:
 
     def once(self):
         """A failure of one doesn't keep the others from running."""
-        for f in (self.clear_up, self.step, self.save, self.pick.save, self.listen, self.stars):
+        for f in (self.clear_up, self.step, self.tidy, self.save, self.pick.save, self.listen, self.stars):
             try:
                 f()
             except Exception as e:
@@ -786,6 +795,13 @@ class Handler(BaseHTTPRequestHandler):
                 with r.lock:
                     on = {s["id"] for s in r.queue + r.songs}
                 return self.answer(200, {"ids": r.training.choose([str(i) for i in body["ids"][:600]], on)})
+            elif self.path == "/api/voyage" and r.voyages:
+                if isinstance(body.get("slots"), list):     # others for some places of a course
+                    got = r.voyages.others([(str(s.get("g")), str(s.get("to") or "")) for s in body["slots"][:60]], body.get("band"), body.get("without") or [])
+                    got = got if got is None else {"stops": got}
+                else:
+                    got = r.voyages.chart(body.get("from"), body.get("to"), body.get("minutes"), body.get("band"))
+                return self.answer(200 if got else 400, got or {"error": "no such voyage"})
             elif self.path == "/api/radio":
                 if not r.tune(body.get("id")):
                     return self.answer(400, {"error": "no such station"})
@@ -798,7 +814,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.answer(404, {"error": "not here"})
             self.answer(200, r.state())
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, TypeError):
             self.answer(400, {"error": "bad request"})
         except OSError as e:
             say("%s", e)
@@ -860,9 +876,10 @@ def main():
     training = living.Training(pick, os.path.join(folder, "coming.json"), COMING, SETLISTFM)
     training.taste = taste = living.Taste(os.path.join(folder, "taste.json"))
     settlers = living.Settlers(pick, taste, {t["g"] for t in pick.towns.values() if t.get("g")}, SETTLERS)
+    voyages = voyage.Voyages(pick, os.path.join(folder, "crew.json"), VOYAGES, taste)
     srv.folder, srv.route = folder, Route(client, pick, ROUTE)
     srv.route.box, srv.route.trips = Box(), Expeditions(EXPEDITIONS)
-    srv.route.settlers, srv.route.training = settlers, training
+    srv.route.settlers, srv.route.training, srv.route.voyages = settlers, training, voyages
     threading.Thread(target=training.run, daemon=True).start()
     threading.Thread(target=settlers.run, args=(srv.route.box,), daemon=True).start()
     threading.Thread(target=srv.route.run, daemon=True).start()

@@ -1,4 +1,6 @@
-import json, os, time, urllib.request, urllib.error
+import json, os, time, urllib.parse, urllib.request, urllib.error
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 UA = {"User-Agent": "genre-map-prototype/0.2", "Content-Type": "application/json"}
 LB = "https://api.listenbrainz.org/1"
 BANDS = [("known", 0, 15), ("between", 15, 45), ("deep", 45, 90)]  # 0 is the most listened to
@@ -13,9 +15,38 @@ def get(url, body=None, tries=6):
     for i in range(tries):
         try:
             r = urllib.request.Request(url, headers=UA, data=None if body is None else json.dumps(body).encode())
-            with urllib.request.urlopen(r, timeout=30) as f: return f.read()
+            with urllib.request.urlopen(r, timeout=30) as f:
+                if int(f.headers.get("X-RateLimit-Remaining") or 9) < 5: time.sleep(float(f.headers.get("X-RateLimit-Reset-In") or 2) + .5)   # before they have to say no
+                return f.read()
         except urllib.error.HTTPError as e:
             if e.code == 404: return None
             time.sleep(float(e.headers.get("X-RateLimit-Reset-In") or 2) + .5)
-        except OSError: time.sleep(2)
+        except OSError: time.sleep(2 + 8 * i)
     return None
+def radio(a):
+    tag, (band, lo, hi) = a
+    r = json.loads(get(LB + "/lb-radio/tags?" + urllib.parse.urlencode({"tag": tag, "pop_begin": lo, "pop_end": hi, "count": 100})) or b"[]")
+    return tag, band, r
+def metas(part): return json.loads(get(LB + "/metadata/recording/", {"recording_mbids": part, "inc": "artist release tag"}) or b"{}")
+def ranks(m):
+    """genre -> (level, rank) from the song's own, its album's and its artist's tags"""
+    out = {}
+    for lvl in ("recording", "release_group", "artist"):
+        c = Counter()
+        for t in (m.get("tag") or {}).get(lvl) or []: c[t["tag"].lower()] = max(c[t["tag"].lower()], t.get("count") or 0)
+        for i, (t, n) in enumerate(c.most_common()):
+            if n > 0: out.setdefault(t, []).append((lvl, i, n))
+    return out
+def gather(tags, known=()):
+    """(songs, how many asked, how many answered): a hundred songs per genre and
+    band of fame, by chance others each time. known: recordings to leave out"""
+    with ThreadPoolExecutor(2) as ex: res = list(ex.map(radio, [(t, b) for t in tags for b in BANDS]))
+    ids = sorted({x["recording_mbid"] for _, _, r in res for x in r} - set(known)); meta = {}
+    with ThreadPoolExecutor(2) as ex:
+        for m in ex.map(metas, [ids[i:i+250] for i in range(0, len(ids), 250)]): meta.update(m)
+    pool = []
+    for tag, band, r in res:
+        for x in r:
+            m = meta.get(x["recording_mbid"]); rel = (m or {}).get("release") or {}
+            if m: pool.append({"g": tag, "b": band, "id": x["recording_mbid"], "t": m["recording"]["name"], "a": m["artist"]["name"], "aid": (m["artist"].get("artists") or [{}])[0].get("artist_mbid"), "al": rel.get("name", ""), "y": rel.get("year"), "c": rel.get("caa_id"), "r": rel.get("caa_release_mbid") or rel.get("mbid"), "tags": ranks(m)})
+    return pool, len(ids), len(meta)

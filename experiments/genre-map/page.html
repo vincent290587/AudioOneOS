@@ -13,8 +13,15 @@
   canvas { transition: opacity .24s; } #ground { pointer-events: none; }
   #ferry { left: 16px; top: 16px; } #ferry button { padding: 10px 16px; display: block; } #ferry a { display: block; padding: 0 16px 9px; font-size: 13px; color: var(--soft); } #fame[hidden], #ferry[hidden] { display: none; }
   #star { flex: none; width: 40px; height: 40px; font-size: 24px; line-height: 1; color: #a87408; }
-  #trips { right: 16px; top: 66px; width: 320px; max-width: calc(100vw - 32px); max-height: calc(100vh - 190px); overflow: auto; padding: 14px; } #trips[hidden] { display: none; }
-  #save { display: flex; gap: 8px; } #name { flex: 1; min-width: 0; font: inherit; color: inherit; background: #fffdf8; border: 1px solid var(--edge); border-radius: 2px; padding: 8px 10px; } #name:focus-visible { outline: 3px solid var(--route); } #save button { background: var(--ink); color: #fff; padding: 0 14px; border-radius: 2px; }
+  #trips { right: 16px; top: 66px; max-width: calc(100vw - 32px); }
+  /* a voyage: the panel beside the map, which makes room for it */
+  #trips { width: 340px; padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: calc(100vh - 174px); } #plan, #kept { padding: 14px; } #kept { border-top: 1px solid var(--edge); overflow: auto; min-height: 0; } #trips h2 { font-size: 14px; font-weight: 400; color: var(--soft); margin: 0 0 6px; }
+  #ends { display: grid; grid-template-columns: 1fr 34px 1fr; align-items: end; } #ends .f { display: block; width: 100%; height: 42px; padding: 0 10px; text-align: left; background: #fffdf8; border: 1px solid var(--edge); border-radius: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #ends .f[aria-pressed=true] { outline: 3px solid var(--route); } #ends .f.none { color: var(--soft); } #swap { height: 42px; padding: 0; font-size: 18px; }
+  #any { padding: 9px 0 0; text-decoration: underline; text-underline-offset: 3px; } #any:hover, #crew h3 button:hover { color: var(--route); } #long { display: flex; border: 1px solid var(--edge); border-radius: 2px; margin-top: 12px; } #long button { flex: 1; height: 36px; padding: 0; } #long button[aria-pressed=true] { background: var(--ink); color: #fff; } #say { color: var(--soft); font-size: 14px; margin: 10px 0 0; }
+  #crew { border-top: 1px solid var(--edge); padding: 0 14px 6px; overflow: auto; min-height: 0; scrollbar-width: thin; } #crew h3 { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; margin: 0; padding: 10px 0 1px; } #crew h3 button { font-size: 14px; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; padding: 0 4px; } #crew div { display: flex; align-items: center; gap: 8px; padding: 3px 0; } #crew div.on b { color: var(--route); } #crew p { flex: 1; min-width: 0; margin: 0; } #crew b, #crew span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.28; } #crew span { color: var(--soft); font-size: 14px; } #crew div button { width: 36px; height: 36px; padding: 0; font-size: 19px; color: var(--soft); } #crew div button:hover { color: var(--route); }
+  #foot { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--edge); } #foot button { flex: 1; height: 42px; padding: 0; border: 1px solid var(--edge); border-radius: 2px; white-space: nowrap; } #foot #sail { flex: 1.25; background: var(--ink); color: #fff; } #foot button:disabled { opacity: .5; cursor: default; }
+  #head { display: none; } #trips[data-step=choose] :is(#crew, #foot), #trips:not([data-step=choose]) :is(#kept, #any) { display: none; } #trip[aria-expanded=true] { background: var(--ink); color: #fff; }
+  #trips[hidden] { display: none; } #save { display: flex; gap: 8px; } #name { flex: 1; min-width: 0; font: inherit; color: inherit; background: #fffdf8; border: 1px solid var(--edge); border-radius: 2px; padding: 8px 10px; } #name:focus-visible { outline: 3px solid var(--route); } #save button { background: var(--ink); color: #fff; padding: 0 14px; border-radius: 2px; }
   #none { margin: 12px 0 0; color: var(--soft); } #list div { display: flex; align-items: center; border-top: 1px solid var(--edge); } #list div:first-child { margin-top: 12px; } #list .go { flex: 1; min-width: 0; text-align: left; padding: 9px 4px; } #list .go b, #list .go span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #list .go span { color: var(--soft); font-size: 14px; } #list .go:hover b { color: var(--route); } #list .x { padding: 8px 10px; color: var(--soft); }
   #train { border-top: 1px solid var(--edge); padding: 8px 10px 9px 16px; max-width: 250px; } #train[hidden] { display: none; } #ferry #train button { display: inline-block; padding: 3px 6px; text-decoration: underline; text-underline-offset: 3px; } #train button:hover { color: var(--route); }
   @media (prefers-reduced-motion: reduce) { canvas { transition: none; } }
@@ -62,7 +69,10 @@
   .phone .up { display: block; left: 8px; right: 8px; bottom: 84px; max-height: 62vh; overflow: auto; padding: 14px; z-index: 2; } .phone .up[hidden] { display: none; } .phone.sheet #tools, .phone.sheet #count { display: none; }
   .phone #card b { display: block; font-size: 18px; } .phone #card .text span { color: var(--soft); } .phone .do { display: flex; gap: 10px; margin-top: 12px; } .phone .do button { flex: 1; height: 48px; border: 1px solid var(--edge); border-radius: 2px; } .phone .do .main { background: var(--ink); color: #fff; }
   .phone #menu h2 { font-size: 14px; font-weight: 400; color: var(--soft); margin: 0 0 6px; }
-  .phone #menu .panel { position: static; border: 0; padding: 0; width: auto; max-width: none; max-height: none; background: none; } .phone #menu #fame { display: flex; } .phone #fame button { flex: 1; height: 46px; padding: 0; border: 1px solid var(--edge); } .phone #menu #trips { margin: 16px 0 12px; } .phone #name { height: 46px; } .phone #list .x { min-width: 48px; height: 48px; } .phone #legend { font-size: 14px; }
+  .phone #menu .panel { position: static; border: 0; padding: 0; width: auto; max-width: none; max-height: none; background: none; } .phone #menu #fame { display: flex; } .phone #fame button { flex: 1; height: 46px; padding: 0; border: 1px solid var(--edge); } .phone #name { height: 46px; } .phone #list .x { min-width: 48px; height: 48px; } .phone #legend { font-size: 14px; }
+  .phone #menu > * + h2 { margin-top: 16px; }
+  .phone #trips { display: flex; width: auto; max-width: none; max-height: 52vh; padding: 0; top: auto; right: 8px; } .phone #trips[hidden] { display: none; } .phone #trips[data-step=choose] { max-height: 296px; overflow: auto; } .phone #trips[data-step=choose] #kept { overflow: visible; min-height: auto; } .phone #plan { padding-top: 0; } .phone #trips[data-step=course] :is(#plan, #crew), .phone #trips[data-step=list] #plan { display: none; }
+  .phone #head { display: flex; align-items: center; padding: 6px 4px 4px 14px; } .phone #head b { flex: 1; min-width: 0; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .phone #head button { height: 44px; padding: 0 10px; } .phone #who { text-decoration: underline; text-underline-offset: 3px; } .phone #who[hidden] { display: none; } .phone #shut { min-width: 44px; font-size: 24px; } .phone #ends .f, .phone #swap { height: 44px; } .phone #any { height: 40px; } .phone #long button { height: 44px; } .phone #plan #fame { display: flex; position: static; padding: 0; margin-top: 10px; background: none; } .phone #plan #fame button { height: 44px; border-width: 0; } .phone #crew div button { width: 48px; height: 46px; } .phone #crew h3 button { height: 40px; } .phone #foot button { height: 48px; }
   .phone #clear { display: block; margin-left: auto; height: 44px; } .phone #clear[hidden] { display: none; } #rows div { display: flex; border-top: 1px solid var(--edge); } #rows .gone { opacity: .45; } #rows .sent i { color: var(--route); } #rows div[data-head] { flex-wrap: wrap; } #rows div[data-head]::before { content: attr(data-head); flex: 0 0 100%; font-size: 14px; font-weight: 600; color: #6b6b6b; padding: 10px 2px 2px; } #rows .sent[data-head]::before { color: var(--route); } #rows .go { flex: 1; min-width: 0; position: relative; text-align: left; padding: 8px 4px 8px 38px; } #rows i { position: absolute; left: 2px; top: 9px; color: #767676; font-style: normal; } #rows b, #rows span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; } #rows span { color: var(--soft); font-size: 14px; } #rows .x { width: 50px; font-size: 22px; color: var(--soft); }
   .phone #ferry { left: 10px; top: 10px; right: 10px; } .phone #ferry a { display: none; } .phone #train { max-width: none; } .phone #ferry #train button { padding: 9px 8px; } .phone #ferry > button { height: 44px; }
   .phone #toast { bottom: 150px; white-space: normal; width: max-content; max-width: calc(100vw - 100px); left: 10px; transform: none; z-index: 3; } .phone.sheet #toast { bottom: auto; top: 70px; } .phone #toast.on { display: flex; align-items: center; } .phone #toast { line-height: 1.25; } .phone #toast button { padding: 10px 8px; margin: -4px 0; }
@@ -81,8 +91,14 @@
 </div>
 <div id="legend" class="panel"><i></i>Your artists<i class="d"></i>Discoveries<span id="newcomer" hidden><i class="n"></i>Newcomers</span></div>
 <div id="ferry" class="panel" hidden><button>← Ferry to the mainland</button><a href="https://www.setlist.fm/" target="_blank" rel="noopener">Concert songs from setlist.fm</a><div id="train" hidden>Train for <span id="years"></span></div></div>
-<div id="trips" class="panel" hidden><form id="save"><input id="name" maxlength="60" placeholder="Name this route" aria-label="Name this route"><button>Save</button></form><p id="none">Draw a route, give it a name, and travel it again another day with other songs.</p><div id="list"></div></div>
-<div id="tools" class="panel"><button id="draw" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z M13.5 6.5l4 4"/></svg>Draw</button><button id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>Here</button><button id="more"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>More</button></div>
+<div id="trips" class="panel up" data-step="choose" hidden>
+  <div id="head"><b></b><button id="who" hidden></button><button id="shut" aria-label="Close">×</button></div>
+  <div id="plan"><div id="ends"><div><h2>From</h2><button class="f" id="pa"></button></div><button id="swap" aria-label="The other way round">⇄</button><div><h2>To</h2><button class="f" id="pb"></button></div></div><button id="any">Unknown destination</button>
+    <div id="long" role="group" aria-label="How long"><button data-m="45">45 min</button><button data-m="90">90 min</button><button data-m="180">3 hours</button></div><p id="say" role="status"></p></div>
+  <div id="crew"></div><div id="foot"><button id="again">Another course</button><button id="sail">Put on the route</button></div>
+  <div id="kept"><h2>Your expeditions</h2><form id="save"><input id="name" maxlength="60" placeholder="Name this route" aria-label="Name this route"><button>Save</button></form><p id="none">Save the route you have on the map, and travel it again another day with other songs.</p><div id="list"></div></div>
+</div>
+<div id="tools" class="panel"><button id="draw" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z M13.5 6.5l4 4"/></svg>Draw</button><button id="tripper"><svg viewBox="0 0 24 24"><path d="M6 18c6 1 2-7 7-7s0-6 5-5"/><circle cx="4.5" cy="18" r="1.8"/><path d="M18 3.5l4 4M22 3.5l-4 4"/></svg>Trip</button><button id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>Here</button><button id="more"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>More</button></div>
 <button id="count" class="panel"></button>
 <div id="card" class="panel up" hidden></div><div id="songs" class="panel up" hidden><div id="rows"></div></div><div id="menu" class="panel up" hidden></div>
 <div id="tip"></div><div id="toast" role="status"><span></span><button>Undo</button></div>
@@ -164,6 +180,9 @@ const recent = RECENT.slice(0, 6).map((r, i) => { const g = by[r.g], a = i * 2.1
 /* --------------------------------------------------------- state -- */
 // queue: the staging area, still ours to change. lined: committed, in Spotify's own queue
 let band = "between", queue = [], lined = [], now = recent[0] || { t: "Nothing yet", a: "Click a town or draw a route", g: by["alternative rock"], x: by["alternative rock"].x, y: by["alternative rock"].y + 40 }, played = new Set(), hover = null, rivers = [], undo = null, busy = false;
+// a voyage being planned: from a to b (countries), the field that waits for a country, the course. "step" is what the panel shows
+const plan = { on: false, a: null, b: null, any: false, min: 90, pick: null, path: [], stops: [], seen: new Set(), asked: 0, low: 0, list: false };
+const course = () => plan.on && plan.stops.length > 0 && chart === CHARTS[0], picking = () => plan.on && !!plan.pick && chart === CHARTS[0], quiet = () => course() || picking(), lines = () => course() ? [] : way();
 let chart = CHARTS[0], cam = { x: (LEFT + W) / 2, y: H / 2, z: 1 }, want = null, route = null, from = null, glide = 1, needs = true;
 // what lies over the water: from the mainland per festival, from an island all the rest
 const over = (p, l) => l.filter(s => p.ferry === CHARTS[0] ? s.g.chart !== p.from : s.g.chart === p.ferry).length;
@@ -185,6 +204,7 @@ function offer(g, taken) {
   for (const l of [open(g.mine.filter(s => !s.heard)), levels.flat().filter(s => !s.lately), levels.flat()]) if (l.length) return any(apart(l)); // all heard: those of the last days last
 }
 function chooseRivers() {
+  if (quiet()) { rivers = []; chooseRivers.from = ""; return; }
   const end = way().at(-1) || now, g = end.g, from = [end.id || end.uri || end.t, g.id, band].join(); if (from !== chooseRivers.from) rivers = []; chooseRivers.from = from;
   rivers = rivers.filter(r => !onWay(r.s) && r.s !== now.town && !r.s.missing && !r.s.gone && (!r.s.heard || !r.fresh));
   const add = (label, q, at) => { const s = offer(q, rivers.map(r => r.s)); if (s) rivers.splice(at, 0, { label, s, fresh: !s.heard }); return !!s; };
@@ -304,6 +324,24 @@ function ferry(x, y) {
   c.fillStyle = c.strokeStyle = "#fffaf0"; for (const l of FERRY) { c.beginPath(); for (const [a, b] of l) c.lineTo(x + a, y + b); c.closePath(); c.fill(); }
   c.lineWidth = 1.5; for (const [d, w] of [[8.9, 12], [12.2, 9]]) { c.beginPath(); for (let a = -w; a <= w; a += .5) c.lineTo(x + a, y + d - Math.cos(a * Math.PI / 3) * .8); c.stroke(); }
 }
+/* A voyage on the map: a cross as on a treasure map under the name of the countries
+   chosen, and a dotted course over the artists, until it is put on the route. */
+const ARMS = [[-47, 21, 1.02, [[.38, .2], [.7, .12]]], [40, 20, .98, [[.3, .13], [.62, .22]]], [136, 23, 1, [[.55, .24]]], [222, 19, 1.05, [[.34, .16], [.72, .2]]]]; // angle, half its width there, length, where its end is torn and how deep
+const crossAt = g => { const R = clamp(34 * scale(), 17, 40), x = sx(g.x), y = sy(g.y) + g.label[0] * .75 * g.label[2].length + R * .8; return { R, x, y, box: [x - R * .85, y - R * .8, x + R * .85, y + R * .8] }; };
+function cross(g) {
+  const { R, x, y } = crossAt(g), P = (a, r) => [x + Math.cos(a * Math.PI / 180) * r * R, y + Math.sin(a * Math.PI / 180) * r * R * .94], [a0, w0, r0] = ARMS[0];
+  c.beginPath(); c.moveTo(...P(a0 - w0, r0));
+  ARMS.forEach(([a, w, r, torn], k) => { const n = ARMS[(k + 1) % 4], b = n[0] + (k === 3 ? 360 : 0), at = u => a - w + 2 * w * u; let last = 0;
+    for (const [t, d] of torn) { c.quadraticCurveTo(...P(at((last + t) / 2), r), ...P(at(t - .07), r * .93)); c.lineTo(...P(at(t + .02), r * (1 - d))); c.lineTo(...P(at(t + .09), r * .95)); last = t + .09; }
+    c.quadraticCurveTo(...P(at((last + 1) / 2), r * .94), ...P(a + w, r * .97)); c.quadraticCurveTo(...P(a + w * .62, .5), ...P((a + w + b - n[1]) / 2, .2)); c.quadraticCurveTo(...P(b - n[1] * .62, .52), ...P(b - n[1], n[2])); });
+  c.closePath(); c.lineJoin = "round"; c.strokeStyle = "#fffaf0b0"; c.lineWidth = 3; c.stroke(); c.fillStyle = "#9c1c1c"; c.fill();
+}
+function charted(busyAt) {
+  const l = plan.stops, F = `700 13px ${SANS}`; c.strokeStyle = INK; c.lineWidth = 2.6; c.lineCap = "round"; c.setLineDash([1, 7]); for (let i = 0; i < l.length - 1; i++) { curve([sx(l[i].x), sy(l[i].y)], [sx(l[i + 1].x), sy(l[i + 1].y)], .1); c.stroke(); } c.setLineDash([]);
+  for (const s of l) { const x = sx(s.x), y = sy(s.y), on = s === hover; c.fillStyle = "#8a5a4b"; c.beginPath(); c.arc(x, y, on ? 5.5 : 4, 0, 7); c.fill(); c.strokeStyle = "#b01e28"; c.lineWidth = on ? 3 : 1.8; c.beginPath(); c.arc(x, y, on ? 11 : 8, 0, 7); c.stroke(); busyAt.push([x - 9, y - 9, x + 9, y + 9]); }
+  if (PHONE && Z() < 1.2) return; // no room for names: the list has them
+  for (const s of [...l].sort((a, b) => (b === hover) - (a === hover))) { const x = sx(s.x), y = sy(s.y), n = cut(s.a, 26), w = wide(n, F) / 2; for (const [dx, dy] of [[0, -18], [0, 18], [w + 13, 0], [-w - 13, 0], [w * .7, -20], [-w * .7, -20], [w * .7, 20], [-w * .7, 20], [0, -32], [0, 32]]) { const q = [x + dx - w, y + dy - 7, x + dx + w, y + dy + 7]; if (q[0] > 2 && q[2] < VW - 2 && busyAt.every(e => q[2] < e[0] || q[0] > e[2] || q[3] < e[1] || q[1] > e[3])) { busyAt.push(q); text(n, x + dx, y + dy, F, 0, "#fffaf0d0"); break; } } }
+}
 function draw(T) {
   drawGround(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, VW, VH); c.imageSmoothingQuality = "high"; c.lineCap = c.lineJoin = "round";
   c.strokeStyle = "#7fb0c4"; for (const l of RIVERS) { const n = l.length; for (let i = 0; i < n - 1; i += 6) { c.lineWidth = (.5 + 1.1 * i / n) * Math.sqrt(Z()); c.beginPath(); for (let k = i; k <= Math.min(n - 1, i + 6); k++) c[k > i ? "lineTo" : "moveTo"](sx(l[k][0]), sy(l[k][1])); c.stroke(); } }
@@ -312,20 +350,21 @@ function draw(T) {
   continent();
   // where you have been
   c.setLineDash([2, 7]); c.lineCap = "round"; c.lineWidth = 2; c.strokeStyle = "#35251e80";
-  for (let i = 0; i < recent.length - 1; i++) { curve([sx(recent[i].x), sy(recent[i].y)], [sx(recent[i + 1].x), sy(recent[i + 1].y)], .12); c.stroke(); }
-  c.setLineDash([]); for (const r of recent) { c.fillStyle = "#35251e"; c.beginPath(); c.arc(sx(r.x), sy(r.y), 4, 0, 7); c.fill(); }
+  if (!course()) for (let i = 0; i < recent.length - 1; i++) { curve([sx(recent[i].x), sy(recent[i].y)], [sx(recent[i + 1].x), sy(recent[i + 1].y)], .12); c.stroke(); }
+  c.setLineDash([]); if (!course()) for (const r of recent) { c.fillStyle = "#35251e"; c.beginPath(); c.arc(sx(r.x), sy(r.y), 4, 0, 7); c.fill(); }
   const r = size(), hot = new Set(rivers.map(q => q.s)), busyAt = []; towns = [];
   const free = b => busyAt.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
   // the countries first, so that no town writes over them
   for (const g of G) { const f = clamp(16.5 * Math.pow(scale() / .68, .62), 12.5, 36), sp = f * .11, l = (g.short || g.name).toUpperCase().split(/ (?=\S+$)/), w = Math.max(...l.map(t => wide(t, `700 ${f}px ${SANS}`) + sp * t.length)), h = f * .56 * l.length; g.label = [f, sp, l]; busyAt.push([sx(g.x) - w / 2 - 3, sy(g.y) - h, sx(g.x) + w / 2 + 3, sy(g.y) + h]); }
   if (Z() < 1.9) for (const b of letters) busyAt.push(b);
-  for (const q of way()) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7]);
+  if (quiet()) for (const g of [plan.a, plan.b]) if (g) busyAt.push(crossAt(g).box);
+  for (const q of lines()) busyAt.push([sx(q.x) - r * .7, sy(q.y) - r * .7, sx(q.x) + r * .7, sy(q.y) + r * .7]);
   for (const q of rivers) { const w = Math.max(wide(cut(q.s.a, 22), `700 14px ${SANS}`), wide(q.label, `600 14px ${SANS}`) + 16) / 2 + 3; const x = sx(q.s.x), y = sy(q.s.y), under = [x - w, y - 11, x + w, y + 52], over = [x - w, y - 52, x + w, y + 11], hits = b => busyAt.filter(o => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3])).length;
     q.up = hits(over) < hits(under); q.box = q.up ? over : under; busyAt.push(q.box); } // not over a country's name
   for (const q of RADIO) { const k = mastSize(); busyAt.push([sx(q.x) - k * .75, sy(q.y) - k, sx(q.x) + k * .75, sy(q.y) + k]); if (Z() > 1.7) { const w = wide(q.name, `italic 700 14px ${SANS}`) / 2 + 2; busyAt.push([sx(q.x) - w, sy(q.y) + k, sx(q.x) + w, sy(q.y) + k + 18]); } }
   for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), far = 46 + 14 * scale(), f = `italic 700 15px ${SANS}`, w = wide(p.ferry.name, f), ex = clamp(x + p.dx * (far + w / 2 * Math.abs(p.dx)), Math.min(x, w / 2 + 10), Math.max(x, VW - w / 2 - 10)), ey = Math.abs(ex - x) < w / 2 + 24 && Math.abs(p.dy * far) < 32 ? y + 34 : y + p.dy * far; p.end = [ex, ey]; busyAt.push([x - 21, y - 21, x + 21, y + 21], [ex - w / 2 - 6, ey - 11, ex + w / 2 + 6, ey + 11]); }
   const off = s => hot.has(s) || onWay(s) || s === now;
-  { const fs = clamp(11.5 * Math.pow(Z(), .35), 11.5, 15);
+  if (!course()) { const fs = clamp(11.5 * Math.pow(Z(), .35), 11.5, 15);
     const order = G.flatMap(g => g.mine.filter(s => s.settler && !s.heard).map(s => [s, 0])); for (let i = 0; i < 400; i++) { let any2 = false; for (const g of G) { const d = shownSongs(g)[i], m0 = g.mine[i], m = m0 && m0.settler && !m0.heard ? null : m0; if (i < 2 && m) order.push([m, 0]); if (d) order.push([d, i === 0]); if (i >= 2 && m) order.push([m, 0]); any2 = any2 || d || m0; } if (!any2) break; }
     for (const [s, cap] of order) { if (off(s)) continue; const x = sx(s.x), y = sy(s.y); if (x < -80 || y < -20 || x > VW + 80 || y > VH) continue;
       const f = `${cap ? 700 : 400} ${fs + (cap ? 1 : 0)}px ${SANS}`, n = cut(s.a, 22), w = wide(n, f), k = cap ? 4 : s.mine ? 3.6 : 2.6; let put = null;
@@ -337,6 +376,8 @@ function draw(T) {
       c.globalAlpha = 1; towns.push({ s, x, y, box: put }); } }
   for (const q of RADIO) { const x = sx(q.x), y = sy(q.y), k = mastSize(); mast(x, y, k, "#f6f1e7c0", 3); mast(x, y, k, q === hover || q.id === now.onAir ? "#b01e28" : "#23566b", 0); if (Z() > 1.7 || q === hover) text(q.name, x, y + k * 1.02 + 9, `italic 700 14px ${SANS}`, 0, "#ffffffa0", "#23566b"); }
   for (const g of G) g.label[2].forEach((t, i, l) => text(t, sx(g.x), sy(g.y) + (i - (l.length - 1) / 2) * g.label[0] * 1.06, `700 ${g.label[0]}px ${SANS}`, g.label[1], null));
+  if (quiet()) for (const g of new Set([plan.a, plan.b])) if (g) cross(g);
+  if (course()) charted(busyAt);
   // the ferries
   for (const p of PORTS) if (p.from === chart) { const x = sx(p.x), y = sy(p.y), [ex, ey] = p.end, on = p === hover; c.strokeStyle = "#23566b"; c.lineWidth = 2; c.setLineDash([3, 5]); c.beginPath(); c.moveTo(x, y); c.lineTo(ex, ey); c.stroke(); c.setLineDash([]);
     c.fillStyle = on ? "#b01e28" : "#23566b"; c.beginPath(); c.arc(x, y, 19, 0, 7); c.fill(); c.strokeStyle = "#fffaf0"; c.lineWidth = 2; c.stroke(); ferry(x, y);
@@ -345,19 +386,19 @@ function draw(T) {
   if (hover && hover.g && hover.g.island) { c.strokeStyle = "#35251e"; c.lineWidth = 1.6; c.setLineDash([2, 6]); for (const g of chart.g) for (const s of g.songs.known) if (s !== hover && plain(s.a) === plain(hover.a)) { curve([sx(hover.x), sy(hover.y)], [sx(s.x), sy(s.y)], .14); c.stroke(); c.beginPath(); c.arc(sx(s.x), sy(s.y), 9, 0, 7); c.setLineDash([]); c.stroke(); c.setLineDash([2, 6]); } c.setLineDash([]); }
   if (shownTrip) { c.strokeStyle = "#23566b"; c.fillStyle = "#23566b"; c.lineWidth = 3; c.setLineDash([7, 6]); for (let i = 0; i < shownTrip.length; i++) { const s = shownTrip[i], n = shownTrip[i + 1]; if (s.g.chart !== chart) continue; if (n && n.g.chart === chart) { curve([sx(s.x), sy(s.y)], [sx(n.x), sy(n.y)], .08); c.stroke(); } c.beginPath(); c.arc(sx(s.x), sy(s.y), 6, 0, 7); c.fill(); } c.setLineDash([]); }
   // the route: now, what Spotify has (a whole line), the staging area (a broken one)
-  const pts = [now, ...way()]; c.lineWidth = 4;
+  const pts = [now, ...lines()]; c.lineWidth = 4;
   const leg = (a, b, bend) => { const A = a.g.chart, B = b.g.chart, l = A === B ? A === chart ? [[a, b]] : [] : A === chart ? [[a, port(A, B)]] : B === chart ? [[port(B, A), b]] : []; for (const [p, q] of l) { curve([sx(p.x), sy(p.y)], [sx(q.x), sy(q.y)], bend); c.stroke(); } };
   for (let i = 0; i < pts.length - 1; i++) { c.strokeStyle = i < lined.length ? "#b01e28" : STAGED; c.setLineDash(i < lined.length ? [] : [15, 8]); leg(pts[i], pts[i + 1], .08); } c.setLineDash([]);
   // three ways on
   const end = pts[pts.length - 1]; if (!route) for (const q of rivers) { c.setLineDash([9, 7]); c.lineWidth = 3; c.strokeStyle = "#b01e28b0"; c.lineDashOffset = -T / 60; leg(end, q.s, .16); c.setLineDash([]); c.lineDashOffset = 0; }
   if (!route) for (const q of rivers) { const x = sx(q.s.x), y = sy(q.s.y); c.fillStyle = q.s.mine ? GOLD : "#8a5a4b"; c.strokeStyle = "#b01e28"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, q.s === hover ? 9 : 7, 0, 7); c.fill(); c.stroke();
     const w = wide(q.label, `600 14px ${SANS}`) + 16, t = q.up ? y - 33 : y + 13; c.fillStyle = "#b01e28"; c.fillRect(x - w / 2, t, w, 20); text(q.label, x, t + 10, `600 14px ${SANS}`, 0, null, "#fff"); text(cut(q.s.a, 22), x, q.up ? y - 43 : y + 43, `700 14px ${SANS}`, 0, "#fffaf0c0"); }
-  const rq = r * onRoute(); way().forEach((s, i) => { const col = i < lined.length ? "#b01e28" : STAGED; cover(s, rq, col, i >= lined.length); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = col; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
+  const rq = r * onRoute(); lines().forEach((s, i) => { const col = i < lined.length ? "#b01e28" : STAGED; cover(s, rq, col, i >= lined.length); const x = sx(s.x) - rq * .5, y = sy(s.y) - rq * .5; c.fillStyle = col; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); text(String(i + 1), x, y + .5, `600 13px ${SANS}`, 0, null, "#fff"); });
   for (const p of PORTS) if (p.from === chart) { // songs over there
     if (over(p, [now])) { c.strokeStyle = "#b01e28"; c.lineWidth = 3; c.beginPath(); c.arc(sx(p.x), sy(p.y), 24, 0, 7); c.stroke(); }
     const l = [[over(p, lined), "queued", "#b01e28"], [over(p, queue), "to add", STAGED]].filter(t => t[0]).map(([n, w, col]) => [`${n} ${w}`, col, wide(`${n} ${w}`, `600 13px ${SANS}`) + 14]), full = l.reduce((a, t) => a + t[2] + 4, -4); let x = clamp(p.end[0] - full / 2, 6, VW - full - 6);
     for (const [say, col, w] of l) { c.fillStyle = col; c.fillRect(x, p.end[1] + 12, w, 19); text(say, x + w / 2, p.end[1] + 22, `600 13px ${SANS}`, 0, null, "#fff"); x += w + 4; } }
-  if (PHONE && hover && hover.g && !hover.place) { c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.arc(sx(hover.x), sy(hover.y), onWay(hover) ? rq * .8 : 13, 0, 7); c.stroke(); }
+  if (course()) ; else if (PHONE && hover && hover.g && !hover.place) { c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.arc(sx(hover.x), sy(hover.y), onWay(hover) ? rq * .8 : 13, 0, 7); c.stroke(); }
   else if (queue.includes(hover)) { const x = sx(hover.x), y = sy(hover.y); cover(hover, rq, STAGED, true); c.fillStyle = "#35251eb8"; c.fillRect(x - rq / 2, y - rq / 2, rq, rq); text("×", x, y, `${rq / 2}px ${SANS}`, 0, null, "#fff"); } // as in the bar
   // you are here
   const m = marker(), x = sx(m.x), y = sy(m.y), p = still ? .4 : T / 1600 % 1; c.strokeStyle = `rgba(176,30,40,${1 - p})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 12 + p * 34, 0, 7); c.stroke();
@@ -372,8 +413,8 @@ function tick(T) {
   if (needs || (!still && T - lastDraw > (PHONE ? 120 : 40))) { draw(T); needs = false; lastDraw = T; }
   requestAnimationFrame(tick);
 }
-function resize() { dpr = Math.min(2, devicePixelRatio || 1); VW = innerWidth; VH = innerHeight; cv.width = VW * dpr; cv.height = VH * dpr; gdpr = Math.min(dpr, 1.5); gv.width = VW * gdpr; gv.height = VH * gdpr; shown = ""; needs = true; }
-const bound = o => { o.z = clamp(o.z, 1, deepest()); const { l, r, t, b } = chart, hx = Math.min((r - l) / 2, VW / 2 / (base() * o.z)), hy = Math.min((b - t) / 2, (VH - BAR) / 2 / (base() * o.z)); o.x = clamp(o.x, l + hx, r - hx); o.y = clamp(o.y, t + hy, b - hy); return o; };
+function resize() { dpr = Math.min(2, devicePixelRatio || 1); VW = innerWidth - (!PHONE && plan.on && innerWidth > 900 ? 372 : 0); VH = innerHeight; cv.style.width = gv.style.width = VW + "px"; cv.width = VW * dpr; cv.height = VH * dpr; gdpr = Math.min(dpr, 1.5); gv.width = VW * gdpr; gv.height = VH * gdpr; shown = ""; needs = true; }
+const bound = o => { o.z = clamp(o.z, 1, deepest()); const { l, r, t, b } = chart, hx = Math.min((r - l) / 2, VW / 2 / (base() * o.z)), hy = Math.min((b - t) / 2, (VH - BAR) / 2 / (base() * o.z)); o.x = clamp(o.x, l + hx, r - hx); o.y = clamp(o.y, t + hy, b - hy + plan.low / (base() * o.z)); return o; };
 // the ferry: another chart, in a short fade
 function sail(to, then) {
   const f = () => { chart = to; hover = null; want = null; cam = bound(PHONE ? { x: to.g[0].x, y: to.g[0].y, z: .75 * PC / base() } : { x: (to.l + to.r) / 2, y: (to.t + to.b) / 2, z: 1 }); if (then) want = bound({ ...then }); const home = to === CHARTS[0]; $("fame").hidden = !home; $("ferry").hidden = home; trainers(); for (const e of [cv, gv]) e.style.opacity = 1; shown = ""; draw(lastT); }; // drawn at once: clicks go by the towns last drawn
@@ -395,7 +436,7 @@ async function box(path, body) { let bad = false; if (body) box.posts++; // mean
   return !bad;
 }
 box.posts = 0;
-const push = () => LIVE && (push.last = box("/api/route", { rev: seen, songs: queue.map(s => ({ id: s.id })) }));
+const push = () => LIVE && (push.last = box("/api/route", { rev: seen, songs: queue.map(s => s.voyage ? { id: s.id, g: s.g.id, x: s.x, y: s.y } : { id: s.id }) }));
 function spot(p) {
   if (p.radio) { const r = RADIO.find(q => q.id === p.radio), at = r || now; return { g: at.g, x: at.x, y: at.y, onAir: p.radio, station: p.station || (r ? r.name : "Radio"), t: p.title || (r ? r.name : "Radio"), a: p.artist || "", img: p.art || "", uri: p.uri }; }
   return song(p);
@@ -431,7 +472,8 @@ async function explore() {
 const code = s => [...s].reduce((h, c) => Math.imul(h, 31) + c.codePointAt(0) | 0, 7);
 function settler(n) {
   if (n.isle) return named(n); const g = by[n.g], old = ALL.get(n.id); if (!g) return; g.came = g.came || [];
-  if (old) { if (n.gone && !old.gone) { old.gone = true; g.mine.splice(g.mine.indexOf(old), 1); if (hover === old) hover = null; } return; }
+  if (old) { if (n.gone && !old.gone) { old.gone = true; g.mine.splice(g.mine.indexOf(old), 1); if (hover === old) hover = null; } else if (!n.gone && old.gone) { old.gone = false; g.mine.push(old); } return; }
+  if (n.voyage) { const s = { ...n, g, n: 0, settler: true, mine: false }; g.came.push(s); ALL.set(s.id, s); if (!s.gone) { g.mine.push(s); $("newcomer").hidden = false; } return; } // where the page that charted it put it
   let best = null; const h = code(n.id), all = [...g.came, ...g.mine, ...Object.values(g.songs).flat()];
   for (let k = 0; k < 40; k++) { const a = hash(h, k) * 6.283, d = g.r * (.28 + .75 * Math.sqrt(hash(k + 311, h))), o = settle({ g, x: g.x + Math.cos(a) * d * 1.05, y: g.y + Math.sin(a) * d * .95 }); if (Math.abs(o.y - g.y) < 22 && Math.abs(o.x - g.x) < 70) continue;
     let room = 1e9; for (const q of all) room = Math.min(room, Math.hypot(q.x - o.x, q.y - o.y)); if (!best || room > best[0]) best = [room, o]; }
@@ -460,11 +502,73 @@ async function listTrips() { try { trips = await (await fetch("/api/trips")).jso
     go.className = "go"; const b = document.createElement("b"), t = document.createElement("span"); b.textContent = e.name; t.textContent = `${l.length} stops, ${n[0] || "nowhere"}${n.length > 1 ? " to " + n.at(-1) : ""}`; go.append(b, t); go.onclick = () => travel(e, l); go.onpointerenter = go.onfocus = () => { shownTrip = l; needs = true; }; go.onpointerleave = go.onblur = () => { shownTrip = null; needs = true; };
     x.textContent = "×"; x.className = "x"; x.setAttribute("aria-label", `Forget ${e.name}`); x.onclick = () => { if (x.dataset.sure) return box("/api/trips", { name: e.name, drop: true }); x.dataset.sure = 1; x.textContent = "Forget?"; setTimeout(() => { delete x.dataset.sure; x.textContent = "×"; }, 3000); }; d.append(go, x); return d; }));
   $("none").hidden = trips.length > 0; }
-function travel(e, l) { const more = l.filter(s => !onWay(s) && s !== now.town).slice(0, 200 - queue.length); shownTrip = null; if (!more.length) return toast("All of it is on your route already"); change(() => queue.push(...more), `${e.name}: ${more.length} stops, with other songs`); if (PHONE) sheet(); else $("trips").hidden = true; }
-if (LIVE) { $("trip").hidden = false; $("trip").onclick = () => { $("trips").hidden = !$("trips").hidden; $("trip").setAttribute("aria-expanded", !$("trips").hidden); };
+function travel(e, l) { const more = l.filter(s => !onWay(s) && s !== now.town).slice(0, 200 - queue.length); shownTrip = null; if (!more.length) return toast("All of it is on your route already"); change(() => queue.push(...more), `${e.name}: ${more.length} stops, with other songs`); open(false); }
+if (LIVE) { $("trip").hidden = false; $("trip").onclick = () => open(!plan.on);
   $("save").onsubmit = async e => { e.preventDefault(); const n = $("name").value.trim(); if (!way().length) return toast("Draw a route first"); if (!n) return $("name").focus(); if (trips.some(t => t.name.toLowerCase() === n.toLowerCase()) && $("save").dataset.sure !== n) { $("save").dataset.sure = n; return toast(`${n} exists. Save again to replace it`); } delete $("save").dataset.sure; await box("/api/trips", { name: n }); if (!offline) { $("name").value = ""; toast(`Saved: ${n}`); } };
   $("star").onclick = () => box("/api/star", { title: heard.title }); }
 if (LIVE) { box("/api/state"); let beat = 0, asking = false; setInterval(async () => { if (!asking && !box.posts && !document.hidden && (++beat % 3 === 0 || adding || queue.some(s => s.search && !s.waits))) { asking = true; await box("/api/state"); asking = false; } }, 500); /* quicker while something is on its way */ addEventListener("visibilitychange", () => document.hidden || box("/api/state")); }
+
+/* ------------------------------------------------------------- voyages -- */
+/* From one country to another with artists you don't know. The box charts the
+   course (voyage.py); the page gives them a place and shows it. Until it is put
+   on the route nothing has changed. */
+const LONG = { 45: "45 min", 90: "90 min", 180: "3 hours" };
+function open(on) {
+  if (PHONE) return sheet(on ? "trips" : ""); $("trips").hidden = !on; $("trip").setAttribute("aria-expanded", on); planning(on);
+}
+function planning(on) { // the panel opens or shuts
+  if (plan.on === on) return; plan.on = on; drop(); if (on) { plan.a = now.g.island ? null : now.g; plan.b = null; plan.any = false; plan.pick = plan.a ? "b" : "a"; } else { plan.pick = null; plan.low = 0; }
+  if (PHONE) (on ? $("long") : $("menu").firstElementChild).after($("fame"));
+  hover = null; $("tip").style.display = "none"; resize(); show(); want = null; Object.assign(cam, bound({ ...cam })); if (on && PHONE && chart === CHARTS[0]) want = bound({ x: (plan.a || now.g).x, y: (plan.a || now.g).y + 60, z: Math.max(1, .62 * PC / base()) });
+}
+function drop() { plan.stops = []; plan.path = []; plan.seen = new Set(); plan.asked++; plan.list = false; }
+function show() { // the panel as things stand
+  const f = (e, g, k) => { e.textContent = g ? g.name : plan.pick === k ? `${PHONE ? "Tap" : "Click"} a country` : "Choose"; e.classList.toggle("none", !g); e.setAttribute("aria-pressed", plan.pick === k); }, on = plan.stops.length > 0, name = on || plan.a && plan.b ? `${plan.a.name} to ${plan.b.name}` : "Trip";
+  f($("pa"), plan.a, "a"); f($("pb"), plan.b, "b"); for (const b of $("long").children) b.setAttribute("aria-pressed", +b.dataset.m === plan.min);
+  $("say").textContent = plan.busy ? "Charting …" : on ? `${plan.stops.length} artists, none of them on your map yet` : "The box finds the way, with artists you don't know."; $("trips").dataset.step = !on ? "choose" : plan.list ? "list" : "course";
+  $("head").firstElementChild.textContent = name; $("who").hidden = !on; $("who").textContent = plan.list ? "See the map" : `See the ${plan.stops.length} artists`; $("again").disabled = $("sail").disabled = !!plan.busy;
+  const box = [], at = $("crew").scrollTop; let leg = -1; plan.stops.forEach((s, i) => { if (s.leg !== leg) { leg = s.leg; const h = document.createElement("h3"), n = document.createElement("span"); n.textContent = s.g.name; h.append(n, press("Other artists", () => others(plan.stops.filter(q => q.leg === s.leg)))); h.lastChild.setAttribute("aria-label", "Other artists for " + s.g.name); box.push(h); }
+    const d = document.createElement("div"), p = document.createElement("p"), b = document.createElement("b"), t = document.createElement("span"), x = press("↻", () => others([s])); b.textContent = s.a; t.textContent = s.t + (s.to ? `, on the way to ${s.to.name.toLowerCase()}` : ""); x.title = "Another artist"; x.setAttribute("aria-label", "Another artist instead of " + s.a); p.append(b, t); d.append(p, x); d.onpointerenter = () => { if (!PHONE) { hover = s; needs = true; } }; d.onpointerleave = () => { if (hover === s) hover = null; needs = true; }; s.row = d; box.push(d); });
+  $("crew").replaceChildren(...box); $("crew").scrollTop = at; if (PHONE) plan.low = plan.on ? $("trips").getBoundingClientRect().height + 8 : 0; chooseRivers(); needs = true;
+}
+async function ask(body) { try { const r = await fetch("/api/voyage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ band, ...body }), signal: AbortSignal.timeout(15000) }); return r.ok ? await r.json() : null; } catch (e) { return null; } }
+const known = s => ({ ...s, g: by[s.g], to: s.to ? by[s.to] : null, voyage: true, settler: true, mine: false, n: 0 });
+async function embark() { // charts, once both ends are known
+  if (!plan.a || !plan.b && !plan.any) return show(); const n = ++plan.asked; plan.pick = null; plan.busy = true; show(); const r = await ask({ from: plan.a.id, to: plan.any ? null : plan.b.id, minutes: plan.min });
+  if (n !== plan.asked) return; plan.busy = false; if (!r || !r.stops.length || r.stops.some(s => !by[s.g])) { if (plan.any) plan.b = null; if (!plan.stops.length) plan.pick = "b"; show(); return toast(r ? "Nobody new there" : "The box didn't chart it"); }
+  plan.path = r.path.map(g => by[g]); plan.b = plan.path.at(-1); plan.seen = new Set(r.stops.map(s => s.id)); plan.stops = along(r.stops.map(known)); $("crew").scrollTop = 0; show(); overview();
+}
+async function others(l) {
+  if (plan.busy) return; const n = plan.asked; plan.busy = true; const r = await ask({ slots: l.map(s => ({ g: s.g.id, to: s.to && s.to.id })), without: [...plan.seen] }); plan.busy = false; if (n !== plan.asked) return; if (!r) { show(); return toast("The box didn't answer"); }
+  let k = 0; r.stops.forEach((q, i) => { if (!q) return; k++; plan.seen.add(q.id); const s = l[i]; plan.stops[plan.stops.indexOf(s)] = { ...known(q), x: s.x, y: s.y, leg: s.leg }; }); hover = null; show(); if (k < l.length) toast(k ? "Nobody else for the rest" : `Nobody else for ${l[0].g.name}`);
+}
+// A place for each along the way, in the order they play: near the line from
+// country to country, clear of names, crosses, each other and the towns there.
+function along(l) {
+  const P = plan.path; let leg = 0; l.forEach((s, i) => { if (i && s.g !== l[i - 1].g) leg = P.indexOf(s.g, leg + 1); s.leg = leg; });
+  const beyond = (a, b) => ({ x: a.x * 2 - b.x, y: a.y * 2 - b.y }), put = [];
+  l.forEach((s, i) => { const g = s.g, core = l.filter(q => q.leg === s.leg && !q.to), next = P[s.leg + 1], last = P[s.leg - 1]; let a, b, f;
+    if (s.to) { a = g; b = s.to; f = .46; } else { const t = core.length < 2 ? 0 : core.indexOf(s) / (core.length - 1) * 2 - 1; if (t < 0) { a = last || (next ? beyond(g, next) : { x: g.x - 200, y: g.y }); b = g; f = 1 + t * .3; } else { a = g; b = next || (last ? beyond(g, last) : { x: g.x + 200, y: g.y }); f = t * .27; } }
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, w = (i % 2 ? 1 : -1) * (s.to ? 20 : 44), X = a.x + dx * f - dy / d * w, Y = a.y + dy * f + dx / d * w, ends = g === P[0] || g === P.at(-1), all = [...g.mine, ...Object.values(g.songs).flat()]; let best = null;
+    for (let k = 0; k < 90; k++) { const r = 7.4 * Math.sqrt(k), x = X + Math.cos(k * 2.4) * r, y = Y + Math.sin(k * 2.4) * r, p = where(x, y); if (p.g !== g || p.land < .05) continue; let room = 1e9, town = 1e9; for (const q of put) room = Math.min(room, Math.hypot(q.x - x, q.y - y)); for (const q of all) town = Math.min(town, Math.hypot(q.x - x, q.y - y));
+      const v = Math.min(room, 40) * 1.6 + Math.min(town, 14) - r * .55 - (Math.abs(y - g.y) < 24 && Math.abs(x - g.x) < 66 ? 45 : 0) - (ends && Math.abs(x - g.x) < 44 && y > g.y && y < g.y + 84 ? 45 : 0); if (!best || v > best[0]) best = [v, x, y]; }
+    if (!best) { const o = settle({ g, x: X, y: Y }); best = [0, o.x, o.y]; } s.x = Math.round(best[1] * 10) / 10; s.y = Math.round(best[2] * 10) / 10; put.push(s); });
+  return l;
+}
+function overview() { // the whole course in view, above the phone's sheet
+  const X = plan.stops.map(s => s.x), Y = plan.stops.map(s => s.y), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), z = clamp(Math.min((VW - (PHONE ? 50 : 170)) / (x1 - x0 + 1), (VH - BAR - plan.low - (PHONE ? 70 : 190)) / (y1 - y0 + 1)) / base(), 1, PHONE ? deepest() : 2);
+  want = bound({ z, x: (x0 + x1) / 2, y: (y0 + y1) / 2 + plan.low / 2 / (base() * z) });
+}
+function chosen(g) { if (!g || g.island) return; plan[plan.pick] = g; if (plan.pick === "b") plan.any = false; drop(); plan.pick = !plan.a ? "a" : !plan.b && !plan.any ? "b" : null; $("tip").style.display = "none"; embark(); }
+function pickAgain(k) { drop(); plan.busy = false; plan[k] = null; if (k === "b") plan.any = false; plan.pick = k; show(); if (chart !== CHARTS[0]) sail(CHARTS[0]); else if (!PHONE) want = bound({ z: 1, x: cam.x, y: cam.y }); else if (cam.z > .75 * PC / base()) want = bound({ z: Math.max(1, .62 * PC / base()), x: cam.x, y: cam.y + 60 }); } // all to choose from again
+function depart() {
+  const l = plan.stops.slice(0, 200 - queue.length), name = `${plan.a.name} to ${plan.b.name}`; if (!l.length || LIVE && !loaded) return toast(l.length ? "One moment: the box hasn't answered yet" : "The route is full: 200 songs");
+  const got = l.map(s => { const o = ALL.get(s.id); if (o) { if (o.gone) { o.gone = false; o.g.mine.push(o); } return o; } delete s.row; (s.g.came = s.g.came || []).push(s); s.g.mine.push(s); ALL.set(s.id, s); return s; }); $("newcomer").hidden = false; drop(); plan.pick = null; $("name").value = name;
+  change(() => queue.push(...got), `${name}: ${count(got.length)} on your route`); if (PHONE) sheet(); else show();
+}
+$("pa").onclick = () => pickAgain("a"); $("pb").onclick = () => pickAgain("b"); $("any").onclick = () => { plan.any = true; plan.b = null; if (!plan.a) { plan.pick = "a"; show(); toast("Where does it start?"); } else embark(); };
+$("swap").onclick = () => { if (!plan.a && !plan.b) return; [plan.a, plan.b] = [plan.b, plan.a]; plan.any = false; drop(); plan.pick = !plan.a ? "a" : !plan.b ? "b" : null; embark(); }; for (const b of $("long").children) b.onclick = () => { plan.min = +b.dataset.m; embark(); };
+$("again").onclick = () => embark(); $("sail").onclick = depart; $("shut").onclick = () => open(false); $("who").onclick = () => { plan.list = !plan.list; show(); if (!plan.list) overview(); };
 
 /* ------------------------------------------------------------ playing -- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
@@ -484,7 +588,7 @@ let sure = "", sureT = 0;
 function button() {
   const b = $("commit"), n = ready().length, on = going || !LIVE; b.hidden = !adding && !n && (on || !lined.length); b.disabled = !!adding || !n && (on || !lined.length); if (sure && sure !== ready().map(s => s.id).join()) sure = "";
   const full = adding ? "Adding …" : sure ? `Really all ${n}?` : on ? `Add ${n} to the queue` : !n ? "Play on the box" : lined.length ? `Add ${n} and play on the box` : `Play ${n} on the box`;
-  b.textContent = PHONE || VW < 800 ? adding ? "…" : sure ? `All ${n}?` : on ? `Add ${n}` : n ? `Play ${n}` : "Play" : full; b.setAttribute("aria-label", full);
+  b.textContent = PHONE || innerWidth < 800 ? adding ? "…" : sure ? `All ${n}?` : on ? `Add ${n}` : n ? `Play ${n}` : "Play" : full; b.setAttribute("aria-label", full);
 }
 async function commit() {
   const l = ready(); if (LIVE && !loaded || adding || !l.length && (going || !lined.length)) return;
@@ -530,6 +634,8 @@ function follow(line) {
 /* ------------------------------------------------------------ pointer -- */
 const onRoute = () => way().length > 14 && Z() < 2.2 ? .72 : 1.1; // the size of a cover on the route
 function hit(px, py) {
+  if (picking()) { const p = where(wx(px), wy(py)); return p.land > 0 && px < VW ? { place: p.g } : null; }
+  if (course()) { let best = [PHONE ? 24 : 13, null]; for (const s of plan.stops) { const d = Math.hypot(sx(s.x) - px, sy(s.y) - py); if (d < best[0]) best = [d, s]; } return best[1]; }
   const r = size(), inside = (o, k) => Math.abs(sx(o.x) - px) < r * k / 2 && Math.abs(sy(o.y) - py) < r * k / 2;
   for (const s of way().reverse()) if (inside(s, onRoute())) return s; for (const q of rivers) if (q.box && px > q.box[0] && px < q.box[2] && py > q.box[1] && py < q.box[3]) return q.s;
   for (const p of PORTS) if (p.from === chart && p.end && (Math.hypot(sx(p.x) - px, sy(p.y) - py) < 21 || Math.abs(p.end[0] - px) < 70 && Math.abs(p.end[1] - py) < 13)) return p;
@@ -546,7 +652,7 @@ const spread = () => { const [a, b] = [...fingers.values()]; return { d: Math.ma
 function lift(e) { fingers.delete(e.pointerId); if (pinch && !fingers.size) { pinch = null; return true; } return !!pinch; }
 cv.onpointerdown = e => { cv.focus(); cv.setPointerCapture(e.pointerId);
   if (e.pointerType === "touch") { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) { const f = spread(); down = route = want = null; pinch = { ...f, z: cam.z, wx: wx(f.x), wy: wy(f.y) }; needs = true; } if (pinch) return; }
-  want = PHONE ? null : want; down = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, pan: e.button !== 0 || space || PHONE && !drawing, moved: false, t: e.timeStamp }; if (down.pan) cv.classList.add("pan"); $("tip").style.display = "none"; };
+  want = PHONE ? null : want; down = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, pan: e.button !== 0 || space || PHONE && !drawing || quiet(), moved: false, t: e.timeStamp }; if (down.pan) cv.classList.add("pan"); $("tip").style.display = "none"; };
 cv.onpointermove = e => {
   const x = e.clientX, y = e.clientY;
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [x, y]);
@@ -555,7 +661,7 @@ cv.onpointermove = e => {
     if (down.pan) { want = null; const dt = Math.max(1, e.timeStamp - (down.at || down.t)); if (down.at) down.v = [(x - down.px) / dt, (y - down.py) / dt]; down.at = e.timeStamp; down.px = x; down.py = y; Object.assign(cam, bound({ z: cam.z, x: down.cx - (x - down.x) / scale(), y: down.cy - (y - down.y) / scale() })); } else { route = route || [[wx(down.x), wy(down.y)]]; route.push([wx(x), wy(y)]); } needs = true; return; }
   if (PHONE) return;
   const h = hit(x, y), t = $("tip"); if ((hover && hover.place ? hover.place : hover) !== (h && h.place ? h.place : h)) needs = true; hover = h; cv.classList.toggle("over", !!h && !(h && recent.includes(h)));
-  if (!h) return t.style.display = "none"; hint(h); clearTimeout(peekT); if (LIVE && h.id && ALL.has(h.id) && !onWay(h) && h !== asked) peekT = setTimeout(() => peek(h), 140);
+  if (!h) return t.style.display = "none"; hint(h); clearTimeout(peekT); if (LIVE && h.id && !quiet() && ALL.has(h.id) && !onWay(h) && h !== asked) peekT = setTimeout(() => peek(h), 140);
   place(h, x, y);
 };
 let peekT = 0, asked = null;
@@ -565,7 +671,7 @@ const tally = g => { const l = new Map(); for (const s of ALL.values()) if (s.g 
 const act = s => PHONE ? "" : s; // the card has buttons instead
 function about(h) {
   const w = what(h);
-  return h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}${over(h, lined) ? `<br>${count(over(h, lined))} in Spotify's queue` : ""}${over(h, queue) ? `<br>${count(over(h, queue))} not added yet` : ""}${over(h, [now]) ? "<br>The music is there now" : ""}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${h.place.coming && !h.place.songs.known.length ? "No names yet" : `${fog.on ? tally(h.place) + act("<br>") : ""}${act("Click for a surprise")}`}</span>` : h.radio ? `<b>${esc(h.name)}</b><span>${now.onAir === h.id ? `On air${now.a ? ": " + esc(now.t) + ", " + esc(now.a) : ""}` : "Radio" + act(". Click to listen now")}</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${h.settler ? `<br><span>Settled here because you starred ${esc(h.why)}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>${h.pick.night === "live" ? "From their concerts these days" : `Played here in ${h.g.short}`}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${lined.includes(h) ? "<br><span>In Spotify's queue</span>" : queue.includes(h) ? `<br><span>On your route${act(". Click to remove it")}</span>` : ""}`;
+  return h.ferry ? `<b>${esc(h.ferry.name)}</b><span>${h.ferry === CHARTS[0] ? "Take the ferry back" : `Take the ferry: ${h.ferry.g.map(g => g.short).join(", ")}`}${over(h, lined) ? `<br>${count(over(h, lined))} in Spotify's queue` : ""}${over(h, queue) ? `<br>${count(over(h, queue))} not added yet` : ""}${over(h, [now]) ? "<br>The music is there now" : ""}</span>` : h.place && picking() ? `<b>${esc(h.place.name)}</b><span>${plan.pick === "a" ? "Start here" : "Go here"}</span>` : h.place ? `<b>${esc(h.place.name)}</b><span>${h.place.coming && !h.place.songs.known.length ? "No names yet" : `${fog.on ? tally(h.place) + act("<br>") : ""}${act("Click for a surprise")}`}</span>` : h.radio ? `<b>${esc(h.name)}</b><span>${now.onAir === h.id ? `On air${now.a ? ": " + esc(now.t) + ", " + esc(now.a) : ""}` : "Radio" + act(". Click to listen now")}</span>` : `<b>${h.vague ? "Another song" : esc(w.t || "A song of theirs")}</b><span>${esc(h.a)}</span>${h.mine ? `<br><span>${h.pick ? h.pick.liked ? "A song you like" : "New to you, by an artist you like" : "You like this artist"}</span>` : ""}${h.voyage ? `<br><span>${h.to && course() ? `On the way to ${esc(h.to.name.toLowerCase())}` : "Found on a voyage"}</span>` : h.settler ? `<br><span>Settled here because you starred ${esc(h.why)}</span>` : ""}${fog.on && !h.heard && h.id ? "<br><span>Unexplored</span>" : ""}${h.pick && h.pick.night ? `<br><span>${h.pick.night === "live" ? "From their concerts these days" : `Played here in ${h.g.short}`}</span>` : ""}${recent.includes(h) ? "<br><span>You were here</span>" : ""}${lined.includes(h) ? "<br><span>In Spotify's queue</span>" : queue.includes(h) ? `<br><span>On your route${act(". Click to remove it")}</span>` : ""}`;
 }
 const hint = h => PHONE ? card(h) : $("tip").innerHTML = about(h);
 function place(h, x, y) { const t = $("tip");
@@ -573,7 +679,7 @@ function place(h, x, y) { const t = $("tip");
 };
 cv.onpointerup = e => { if (lift(e)) return; const d = down; down = null; cv.classList.remove("pan"); if (!d) return; if (route) { const l = route; route = null; needs = true; if (PHONE) pencil(false); return follow(l); }
   if (PHONE) { if (!d.moved) return tap(e.clientX, e.clientY); if (d.v && e.timeStamp - d.at < 60) want = bound({ z: cam.z, x: cam.x - d.v[0] * 170 / scale(), y: cam.y - d.v[1] * 170 / scale() }); return; } // it glides on a little
-  if (d.moved || d.pan) return;
+  if (d.moved || e.button !== 0 || space || d.pan && !quiet()) return; if (quiet()) { if (picking()) { const h = hit(e.clientX, e.clientY); if (h) chosen(h.place); } return; }
   const h = hit(e.clientX, e.clientY); if (!h || recent.includes(h)) return; if (h.ferry) sail(h.ferry); else if (h.place) surprise(h.place); else if (h.radio && LIVE) tune(h); else if (h.radio) change(() => { played.add(now); go(h); }, `Listening to ${h.name}`); else if (lined.includes(h)) theirs(); else if (queue.includes(h)) { remove(h); hover = null; $("tip").style.display = "none"; } else add(h, true); };
 cv.onpointercancel = e => { lift(e); down = route = null; needs = true; };
 cv.onpointerleave = () => { if (PHONE) return; hover = null; $("tip").style.display = "none"; needs = true; };
@@ -581,15 +687,15 @@ cv.oncontextmenu = e => e.preventDefault();
 cv.addEventListener("wheel", e => { e.preventDefault(); $("tip").style.display = "none"; zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), e.clientX, e.clientY); }, { passive: false });
 addEventListener("keydown", e => { if (e.target.tagName === "INPUT") return; if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return; if (e.key === " ") { space = true; e.preventDefault(); }
   const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (m) { const o = want || { ...cam }; want = bound({ z: o.z, x: o.x + m[0] * 120 / o.z, y: o.y + m[1] * 120 / o.z }); }
-  if (e.key === "+" || e.key === "=") zoomAt(1.4); if (e.key === "-") zoomAt(1 / 1.4); if (e.key === "Escape") { down = route = null; needs = true; } });
+  if (e.key === "+" || e.key === "=") zoomAt(1.4); if (e.key === "-") zoomAt(1 / 1.4); if (e.key === "Escape" && plan.on) open(false); if (e.key === "Escape") { down = route = null; needs = true; } });
 addEventListener("keyup", e => { if (e.key === " ") space = false; });
-document.querySelectorAll("#fame button").forEach(b => { const s = () => document.querySelectorAll("#fame button").forEach(x => x.setAttribute("aria-pressed", x.dataset.b === band)); s(); b.onclick = () => { band = b.dataset.b; s(); chooseRivers(); needs = true; }; });
+document.querySelectorAll("#fame button").forEach(b => { const s = () => document.querySelectorAll("#fame button").forEach(x => x.setAttribute("aria-pressed", x.dataset.b === band)); s(); b.onclick = () => { band = b.dataset.b; s(); if (plan.on && plan.stops.length) embark(); chooseRivers(); needs = true; }; });
 $("in").onclick = () => zoomAt(1.6); $("out").onclick = () => zoomAt(1 / 1.6); $("here").onclick = () => sail(now.g.chart, { x: now.x, y: now.y, z: PHONE ? 1.2 * PC / base() : 2.4 }); $("ferry").firstElementChild.onclick = () => sail(CHARTS[0]);
 $("commit").onclick = commit; $("clear").onclick = () => change(() => queue = [], "Route cleared"); $("toast").children[1].onclick = () => { if (undo) undo(); undo = null; $("toast").classList.remove("on"); };
 
 /* -------------------------------------------------------------- phone -- */
-const SHEETS = ["card", "songs", "menu"];
-function sheet(id) { for (const x of SHEETS) $(x).hidden = x !== id; document.documentElement.classList.toggle("sheet", !!id); if (id !== "card") hover = null; needs = true; }
+const SHEETS = ["card", "songs", "menu", "trips"];
+function sheet(id) { for (const x of SHEETS) $(x).hidden = x !== id; document.documentElement.classList.toggle("sheet", !!id); if (id !== "card") hover = null; planning(id === "trips"); needs = true; }
 const press = (label, f, main) => { const b = document.createElement("button"); b.textContent = label; if (main) b.className = "main"; b.onclick = f; return b; };
 function pencil(on) { drawing = on; $("draw").setAttribute("aria-pressed", on); if (on) { sheet(); toast("Draw a line with one finger"); } }
 // A tap opens the card and moves the message: what comes under the finger then
@@ -597,6 +703,7 @@ function pencil(on) { drawing = on; $("draw").setAttribute("aria-pressed", on); 
 let tapped = -1e9; addEventListener("click", e => { if (e.isTrusted && e.target !== cv && performance.now() - tapped < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
 function tap(x, y) {
   tapped = performance.now();
+  if (quiet()) { const h = hit(x, y); if (picking()) { if (h) chosen(h.place); } else { hover = h; needs = true; if (h) toast(`${h.a}: ${h.t}`); } return; }
   const h = hit(x, y); if (!$("songs").hidden || !$("menu").hidden) return sheet(); if (!h) return sheet(); if (h.ferry) { sheet(); return sail(h.ferry); }
   hover = h; card(h); if (LIVE && h.id && ALL.has(h.id) && !onWay(h)) peek(h);
 }
@@ -612,8 +719,8 @@ function songList() { // the route, as a list
   $("rows").replaceChildren(...way().map((s, i) => { const d = document.createElement("div"), a = document.createElement("button"), sent = i < lined.length, x = press("×", () => remove(s)), t = what(s).t; d.className = s.missing ? "gone" : sent ? "sent" : ""; if (i === 0 && sent) d.dataset.head = "In Spotify's queue"; if (i === lined.length) d.dataset.head = "Not added yet"; a.className = "go"; const n = document.createElement("i"), b = document.createElement("b"), p = document.createElement("span"); n.textContent = i + 1; b.textContent = t || s.a; p.textContent = (t ? s.a + ", " : "") + (s.missing ? "not on Spotify" : s.g.name); a.append(n, b, p); a.onclick = () => { sheet(); sail(s.g.chart, { x: s.x, y: s.y, z: 1.6 * PC / base() }); }; x.className = "x"; x.setAttribute("aria-label", `Take ${t || s.a} off the route`); d.append(a); if (!sent) d.append(x); return d; }));
 }
 if (PHONE) {
-  const title = t => { const h = document.createElement("h2"); h.textContent = t; return h; }; $("menu").append(title("How well known the discoveries are"), $("fame"), $("trips"), $("legend")); $("trips").prepend(title("Expeditions")); $("trips").hidden = false; $("songs").prepend($("clear"));
-  $("count").onclick = () => { const open = $("songs").hidden; sheet(open ? "songs" : ""); songList(); }; $("more").onclick = () => sheet($("menu").hidden ? "menu" : ""); $("draw").onclick = () => pencil(!drawing); $("me").onclick = () => { sheet(); $("here").onclick(); };
+  const title = t => { const h = document.createElement("h2"); h.textContent = t; return h; }; $("menu").append(title("How well known the discoveries are"), $("fame"), $("legend")); $("songs").prepend($("clear"));
+  $("count").onclick = () => { const open = $("songs").hidden; sheet(open ? "songs" : ""); songList(); }; $("more").onclick = () => sheet($("menu").hidden ? "menu" : ""); $("draw").onclick = () => pencil(!drawing); $("tripper").hidden = !LIVE; $("tripper").onclick = () => open(true); $("me").onclick = () => { sheet(); $("here").onclick(); };
 }
 addEventListener("resize", () => { resize(); button(); }); initGround(); resize(); if (PHONE) cam = bound({ x: now.x, y: now.y, z: .9 * PC / base() }); chooseRivers(); bar(); requestAnimationFrame(tick);
 </script>

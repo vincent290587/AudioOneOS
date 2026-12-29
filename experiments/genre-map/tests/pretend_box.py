@@ -7,7 +7,7 @@ fresh (nothing in its queue), down, up, touch (a new page)."""
 import json, logging, os, random, sys, threading, zlib
 HERE = os.path.dirname(os.path.abspath(__file__)); TOP = os.path.dirname(HERE)
 sys.path.insert(0, TOP + "/box"); sys.dont_write_bytecode = True
-import living, route, songs, test_route
+import living, route, songs, test_route, voyage
 logging.disable(logging.ERROR)
 f = test_route.Fake(); f.names["x"] = ("Radio song", "R"); T = json.load(open(sys.argv[2] + "/towns.json"))
 for t in T.values():
@@ -50,6 +50,21 @@ class Stars(route.Box):
         return list(Stars.l)
 
 
+def crew(file):
+    """Made-up artists for the voyages: nine for each country, three for each border."""
+    L = json.load(open(TOP + "/layout.json"))["g"]; near = lambda a, z: ((a[0] - z[0]) ** 2 + (a[1] - z[1]) ** 2) ** .5 < 1.02
+    ways = {a: {b: .2 for b in L if a != b and near(L[a], L[b])} for a in L}; d = {}
+    def one(name, g, band):
+        l = [["%s song %d" % (name, n), uri(name + str(n))[14:], "", next(iter(g))] for n in range(3)]
+        for t, u, _, _ in l: f.names["spotify:track:" + u] = (t, name)
+        d[songs.key(name)] = {"a": name, "mb": name, "b": band, "g": g, "s": l}
+    for a in ways:
+        for n in range(27): one("Crew <i>%s %d" % (a, n), {a: 1}, voyage.BANDS[n % 3])
+        for b in ways[a]:
+            for n in range(3): one("Crew %s to %s %d" % (a, b, n), {a: 1, b: .9}, voyage.BANDS[n])
+    json.dump({"ways": ways, "crew": d}, open(file, "w"))
+
+
 S = [0]
 
 
@@ -90,5 +105,5 @@ class Handler(route.Handler):
 if __name__ == "__main__":
     s = route.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler); s.daemon_threads = True; s.folder = sys.argv[2]
     P[0] = songs.Songs(f, T, None, random.Random(3)); s.route = route.Route(f, P[0]); TR[0] = s.route.training = living.Training(P[0], sys.argv[2] + "/coming.json", rng=random.Random(2))
-    s.route.box = Stars()
+    crew(sys.argv[2] + "/crew.json"); s.route.voyages = voyage.Voyages(P[0], sys.argv[2] + "/crew.json", rng=random.Random(4)); s.route.box = Stars()
     threading.Thread(target=s.route.run, daemon=True).start(); s.serve_forever()
