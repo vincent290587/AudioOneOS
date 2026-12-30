@@ -48,12 +48,13 @@ def main():
         a = artist.setdefault(t["k"], {"a": t["a"], "mb": None, "liked": 0}); a["mb"] = a["mb"] or t.get("mb"); a["liked"] = len(t["liked"]) or a["liked"]
     web, n, box = Who(), 0, {k: (at, mb) for k, at, mb in songsdb.before()}     # what the box asked needn't be asked again
     ids = {**{k: mb for k, (_, mb) in box.items() if mb}, **songsdb.ids(towns)}; who = ids.get
+    looked = load("who.json", {})      # whois.py looked for them in the whole list
     todo = sorted((k for k in artist if k not in tops and not box.get(k, (0,))[0] and len(pool.get(k, ())) < FEW), key=lambda k: (not who(k), -artist[k]["liked"], len(pool.get(k, ()))))
     print(len(todo), "artists to ask about,", sum(not who(k) for k in todo), "of them first who they are", flush=True)
     try:
         for k in todo:
             if time.time() > end: break
-            m = who(k) or web.who(artist[k]["a"]); tops[k] = {"a": artist[k]["a"], "mb": m, "s": songs(m) if m else []}; n += 1
+            m = who(k) or (None if k in looked else web.who(artist[k]["a"])); tops[k] = {"a": artist[k]["a"], "mb": m, "s": songs(m) if m else []}; n += 1
             if n % 25 == 0: save(tops)
             if n % 100 == 0: print(time.strftime("%H:%M"), n, flush=True)
     except (Later, urllib.error.HTTPError, ValueError) as e: print("Enough for today:", e, flush=True)

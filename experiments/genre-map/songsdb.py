@@ -57,9 +57,9 @@ def ids(towns):
     """artist -> MusicBrainz' id, as far as the PC knows it"""
     out, names = {}, {}
     for m, (a, _) in load("names.json", {}).items(): names.setdefault(key(a), []).append(m)
-    near, tops = load("near.json", {}), load("tops.json", {})
+    near, tops, who = load("near.json", {}), load("tops.json", {}), load("who.json", {})
     for t in towns.values(): out[t["k"]] = out.get(t["k"]) or t.get("mb")
-    return {k: m for k, x in out.items() if (m := x or (names[k][0] if len(names.get(k, ())) == 1 else None) or (near.get(k) or {}).get("mb") or (tops.get(k) or {}).get("mb"))}
+    return {k: m for k, x in out.items() if (m := x or (names[k][0] if len(names.get(k, ())) == 1 else None) or (near.get(k) or {}).get("mb") or (tops.get(k) or {}).get("mb") or who.get(k))}
 
 
 def before(file=FILE):

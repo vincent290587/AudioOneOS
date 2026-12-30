@@ -233,6 +233,9 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   collectors keep out of those hours, for the two count as one there. It writes only
   `finds.db`, as "nightly": that counts over the PC's lists, but never over what a search on
   Spotify gave. An address stays as long as ListenBrainz still names it for the song.
+- **Who an artist is, from MusicBrainz' own list** (user; `whois.py`). On 30 December 2026 its server
+  answered 9 questions in 90 minutes. In the list, 391 of 525 were clear. Of several with the same name only one that is listened to ten
+  times as much as the next is taken, or one chosen by hand: a wrong artist is worse than none.
 - **An address that doesn't play** (`dead` in `finds.db`). Spotify's client says "ok" to it; in the
   queue it never appears, and as the first song it makes everything silent (tried on
   29 December 2026). If other songs of the same commit did arrive or play, it is never used again.

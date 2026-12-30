@@ -126,6 +126,11 @@ Artists of whom few songs are known: `python3 tops.py` asks ListenBrainz for the
 played ones, `python3 tops.py 240` for four hours at most; again until nothing is left, then `build.py`. It needs
 the user token of a free ListenBrainz account (their site, Settings) in `~/listenbrainz.token`.
 
+MusicBrainz must say who an artist is, and its server is often too busy for hundreds of them (after a new festival, say).
+Then take its whole list: `artist.tar.xz` from https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/ (2 GB, check it
+against `SHA256SUMS`), `python3 whois.py artist.tar.xz` (3 minutes), then `tops.py`. Look at `who_found.json`, where
+several have the same name, and put your choices into `HAND` in `whois.py`. The download can go afterwards.
+
 All of them go into `songs.db`, which `send.sh` makes and sends, after fetching what the box
 found by itself. How it stands: `python3 songsdb.py`. If the file is lost, `./send.sh`
 gets the box's finds back from the copy there; the rest comes from the lists here.
