@@ -70,8 +70,8 @@ what the TV sends. The box sends no sound over HDMI, so the TV is silent.
 
 ## 3. CD pre-emphasis (5 min)
 
-Follow `docs/pre-emphasis-test.md`. It decides who corrects old CDs: the M-DAC
-or the box.
+Done on 30 December 2026: the M-DAC corrects old CDs itself when the box sends the
+flag. See `docs/pre-emphasis-test.md`.
 
 ## 4. Kept radio songs (10 min)
 
