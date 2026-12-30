@@ -551,12 +551,14 @@ CS_WORDLEN = {  # byte 4 bits 0-3: max-24 flag (bit 0) and length code
 
 def cs_decode(cs):
     """What consumer channel status (IEC 60958-3) announces: rate, word
-    length, and whether the samples are audio. None for professional."""
+    length, whether the samples are audio, and 50/15 us pre-emphasis. None
+    for professional."""
     if cs & 1:
         return None
     return {"rate": CS_FS.get(cs >> 24 & 0xF),
             "bits": CS_WORDLEN.get(cs >> 32 & 0xF),
-            "audio": not cs & 2}
+            "audio": not cs & 2,
+            "emphasis": cs & 0x3A == 0x08}
 
 
 def event_mask(names):

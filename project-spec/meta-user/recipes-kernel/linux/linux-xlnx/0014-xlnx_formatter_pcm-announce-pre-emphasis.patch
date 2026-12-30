@@ -1,0 +1,68 @@
+From: Vincent Golle
+Subject: [PATCH] ASoC: xlnx_formatter_pcm: announce pre-emphasis
+
+Old CDs with boosted treble carry a flag for the player to undo it. DACs do
+that themselves when the S/PDIF channel status says so. A parameter names the
+process whose 44.1 kHz playback has pre-emphasis, so that no other program's
+stream is announced with it.
+
+---
+diff --git a/sound/soc/xilinx/xlnx_formatter_pcm.c b/sound/soc/xilinx/xlnx_formatter_pcm.c
+index fc6ecd6..2a27e37 100644
+--- a/sound/soc/xilinx/xlnx_formatter_pcm.c
++++ b/sound/soc/xilinx/xlnx_formatter_pcm.c
+@@ -14,6 +14,7 @@
+ #include <linux/of_address.h>
+ #include <linux/of_irq.h>
+ #include <linux/platform_device.h>
++#include <linux/sched.h>
+ #include <linux/sizes.h>
+ 
+ #include <sound/asoundef.h>
+@@ -40,6 +41,16 @@ static uint fix;
+ module_param(fix, uint, 0644);
+ MODULE_PARM_DESC(fix, "test options: 1 reset at stop, 2 reset in hw_params, 4 wait for DMA idle at stop, 8 no hardware pause");
+ 
++/*
++ * CD pre-emphasis (50/15 us), told to the DAC in the channel status for it to
++ * undo. Holds the process ID of the player whose 44.1 kHz streams have it, 0
++ * for none: another program that takes the output is never announced so. The
++ * player writes it before it opens the output; read in hw_params.
++ */
++static int emphasis;
++module_param(emphasis, int, 0644);
++MODULE_PARM_DESC(emphasis, "process whose 44.1 kHz playback has 50/15 us pre-emphasis, 0: none");
++
+ #define DRV_NAME "xlnx_formatter_pcm"
+ 
+ #define XLNX_S2MM_OFFSET	0
+@@ -562,7 +573,7 @@ xlnx_formatter_pcm_pointer(struct snd_soc_component *component,
+  * 44.1 kHz and no word length whatever is played.
+  */
+ static void xlnx_formatter_set_ch_sts(void __iomem *mmio, unsigned int rate,
+-				      unsigned int width)
++				      unsigned int width, bool pre)
+ {
+ 	u32 fs, cs0, cs1;
+ 	int i;
+@@ -597,6 +608,8 @@ static void xlnx_formatter_set_ch_sts(void __iomem *mmio, unsigned int rate,
+ 	cs0 = IEC958_AES0_CON_NOT_COPYRIGHT |
+ 	      IEC958_AES1_CON_GENERAL << 8 |
+ 	      fs << 24;
++	if (pre)
++		cs0 |= IEC958_AES0_CON_EMPHASIS_5015;
+ 	if (width == 16)
+ 		cs1 = IEC958_AES4_CON_WORDLEN_20_16;
+ 	else if (width >= 24)
+@@ -729,7 +742,10 @@ static int xlnx_formatter_pcm_hw_params(struct snd_soc_component *component,
+ 		if (stream_data->xfer_mode == PCM_TO_AES)
+ 			xlnx_formatter_set_ch_sts(stream_data->mmio,
+ 						  params_rate(params),
+-						  bits_per_sample);
++						  bits_per_sample,
++						  emphasis > 0 &&
++						  emphasis == task_tgid_nr(current) &&
++						  params_rate(params) == 44100);
+ 	}
+ 	fmt_trace(stream_data->mmio, "hw_params-done", params_rate(params));
+ 

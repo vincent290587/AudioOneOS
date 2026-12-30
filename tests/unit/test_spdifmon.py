@@ -249,7 +249,9 @@ class DecodeTest(unittest.TestCase):
 
     def test_channel_status(self):
         self.assertEqual(self.m.cs_decode(0x0B02000004),
-                         {"rate": 48000, "bits": 24, "audio": True})
+                         {"rate": 48000, "bits": 24, "audio": True, "emphasis": False})
+        self.assertTrue(self.m.cs_decode(0x020000000C)["emphasis"])
+        self.assertFalse(self.m.cs_decode(0x020000000E)["emphasis"])    # not audio
         self.assertIsNone(self.m.cs_decode(1))
 
     def test_registers_are_written_as_whole_words(self):

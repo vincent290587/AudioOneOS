@@ -2,19 +2,24 @@
 
 **Done on 30 December 2026: the M-DAC corrects it.** With the flag, the boosted
 noise sounded like the normal one. So the box should pass the flag on, and never
-correct the sound itself. That isn't built yet. Another DAC needs its own test,
-which takes 5 minutes.
+correct the sound itself. Another DAC needs its own test, which takes 5 minutes.
+
+How the flag gets there: `audiolib` gives tracks with pre-emphasis a stream of their
+own, named `….emphasis.wav`. `gmrender` sees the name and writes its process ID to
+`/sys/module/snd_soc_xlnx_formatter_pcm/parameters/emphasis` (gmrender patch 0004).
+The audio driver announces it for that process only, at 44.1 kHz (kernel patch 0014).
+Where flagged and normal tracks meet, playback restarts: a short pause.
 
 Some old CDs were recorded with the treble boosted, and carry a flag that tells
 the player to undo it. AudioOne sees the flag and says so on the CD page, but
-neither corrects the sound nor passes the flag on. This test decides who should.
+at the time of this test neither corrected the sound nor passed the flag on. The
+test decided who should.
 
 ## Before
 
 - Connect the M-DAC to the box's S/PDIF output (coax) and select that input.
 - Stop all music on the box. The program refuses to start while something plays.
-- The CD isn't needed, and is no use here: when the box plays a CD, it doesn't
-  send the flag.
+- The CD isn't needed.
 
 ## The test
 

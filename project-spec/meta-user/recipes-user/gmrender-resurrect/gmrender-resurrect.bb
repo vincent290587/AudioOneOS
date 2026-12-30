@@ -9,6 +9,7 @@ SRC_URI = "git://github.com/hzeller/gmrender-resurrect.git;branch=master;protoco
            file://0001-output_gstreamer-hold-the-audio-device-only-while-playing.patch \
            file://0002-logging-print-tv_usec-as-long.patch \
            file://0003-output_gstreamer-a-new-URI-replaces-a-paused-or-start.patch \
+           file://0004-output_gstreamer-announce-CD-pre-emphasis.patch \
            file://60-spdif-out.conf"
 SRCREV = "3499c5d1c143aeea65a2e73951330146841dc0e2"
 

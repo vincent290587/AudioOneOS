@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AudioOne <audioone@localhost>
+Date: Wed, 30 Dec 2026 16:00:00 +0100
+Subject: [PATCH] output_gstreamer: announce CD pre-emphasis
+
+Before each stream, tell the S/PDIF driver whether it has pre-emphasis:
+audiocd's streams of such tracks end in ".emphasis.wav". The driver then puts
+it in the channel status, and the DAC corrects the treble.
+---
+diff --git a/src/output_gstreamer.c b/src/output_gstreamer.c
+index 164ef38..4f54683 100644
+--- a/src/output_gstreamer.c
++++ b/src/output_gstreamer.c
+@@ -168,6 +168,32 @@ static int uri_changed_ = 0;
+ // thread that uses song_meta_.
+ static gint song_meta_stale_ = 0;
+ 
++// The S/PDIF driver's switch for CD pre-emphasis: our process ID while what we
++// play has it, 0 otherwise.
++#define EMPHASIS_SWITCH \
++	"/sys/module/snd_soc_xlnx_formatter_pcm/parameters/emphasis"
++
++// Give the pipeline its URI, and tell the driver before the output is opened
++// whether it has pre-emphasis: audiocd's streams say so in their name.
++static void give_uri(void) {
++	static int announced = -1;
++	const int emphasis = gsuri_ != NULL &&
++		g_str_has_prefix(gsuri_, "http://127.0.0.1:") &&
++		g_str_has_suffix(gsuri_, ".emphasis.wav");
++	if (emphasis != announced) {
++		FILE *f = fopen(EMPHASIS_SWITCH, "w");
++		int ok = f != NULL &&
++			fprintf(f, "%d", emphasis ? (int)getpid() : 0) > 0;
++		if (f != NULL && fclose(f) != 0) ok = 0;
++		if (ok) {
++			announced = emphasis;
++		} else if (emphasis) {
++			Log_error("gstreamer", "pre-emphasis not announced");
++		}
++	}
++	g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++}
++
+ static void cancel_sink_retry(void) {
+ 	if (sink_retry_id_) {
+ 		g_source_remove(sink_retry_id_);
+@@ -232,7 +258,7 @@ static int play_locked(void) {
+ 			Log_error("gstreamer", "setting play state failed (1)");
+ 			// Error, but continue; can't get worse :)
+ 		}
+-		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++		give_uri();
+ 		uri_changed_ = 0;
+ 	}
+ 	if (gst_element_set_state(player_, GST_STATE_PLAYING) ==
+@@ -430,7 +456,7 @@ static gboolean retry_sink(gpointer data) {
+ 		if (gsuri_ != NULL) {
+ 			// "uri" can only be set below PAUSED
+ 			gst_element_set_state(player_, GST_STATE_NULL);
+-			g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++			give_uri();
+ 			uri_changed_ = 0;
+ 			gst_element_set_state(player_, GST_STATE_PLAYING);
+ 		}
+@@ -463,7 +489,7 @@ static gboolean my_bus_callback(GstBus * bus, GstMessage * msg,
+ 			gsuri_ = gs_next_uri_;
+ 			gs_next_uri_ = NULL;
+ 			gst_element_set_state(player_, GST_STATE_READY);
+-			g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++			give_uri();
+ 			gst_element_set_state(player_, GST_STATE_PLAYING);
+ 			if (play_trans_callback_) {
+ 				play_trans_callback_(PLAY_STARTED_NEXT_STREAM);
+@@ -715,7 +741,7 @@ static void prepare_next_stream(GstElement *obj, gpointer userdata) {
+ 	gsuri_ = gs_next_uri_;
+ 	gs_next_uri_ = NULL;
+ 	if (gsuri_ != NULL) {
+-		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++		give_uri();
+ 		uri_changed_ = 0;
+ 		if (play_trans_callback_) {
+ 			// TODO(hzeller): can we figure out when we _actually_

@@ -163,7 +163,7 @@ function output(st) {
   const tx = o.tx ? [khz(o.tx.rate), esc(o.tx.format)].filter(Boolean).join(" · ") : "closed";
   const a = m.announced || {}, xtal = (m.clocks || {}).crystal_ppm || 0;   // see integrity()
   const off = m.ppm == null ? null : (m.ppm + xtal).toFixed(1);
-  const ann = a.rate ? `${khz(a.rate)}${a.bits ? " · " + a.bits + "-bit" : ""}` +
+  const ann = a.rate ? `${khz(a.rate)}${a.bits ? " · " + a.bits + "-bit" : ""}${a.emphasis ? " · pre-emphasis" : ""}` +
     (m.announced_ok === false ? ' <span class="bad">≠ measured</span>' : m.announced_ok ? ' <span class="ok">✓</span>' : "") : "—";
   const v = m.track || m.last, pre = m.track && src ? "" : "last track: ";
   let ver = "—";

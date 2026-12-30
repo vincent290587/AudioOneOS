@@ -864,15 +864,18 @@ class Player:
 
     def _cd_stream(self, item):
         """The CD tracks from the current entry on, up to the next entry
-        that isn't one of this disc."""
+        that isn't one of this disc, or has pre-emphasis where this one
+        doesn't: the DAC is told when a stream starts."""
         row = [item]
         for x in self.queue[self.pos + 1:]:
-            if x.get("disc") != item["disc"]:
+            if x.get("disc") != item["disc"] or \
+                    bool(x.get("emphasis")) != bool(item.get("emphasis")):
                 break
             row.append(x)
         at = [0] + list(itertools.accumulate(x["seconds"] for x in row))
         return {"items": row, "from": at[:-1], "length": at[-1], "time": 0,
-                "uri": "%s/%s/%s.wav" % (AUDIOCD, item["disc"], "-".join(str(x["cd"]) for x in row))}
+                "uri": "%s/%s/%s%s.wav" % (AUDIOCD, item["disc"], "-".join(str(x["cd"]) for x in row),
+                                       ".emphasis" if item.get("emphasis") else "")}
 
     def _place(self, t):
         """Stream time -> (which of its tracks, time in that track). For a

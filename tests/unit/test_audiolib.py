@@ -1223,8 +1223,30 @@ class CdTest(unittest.TestCase):
         self.play()
         self.at(99)
         self.assertNotIn("emphasis", self.p.status()["track"])
-        self.at(101)
+        self.p.step(1)
+        self.p.started_at -= 10
+        self.at(1)
         self.assertTrue(self.p.status()["track"]["emphasis"])
+
+    def test_pre_emphasis_gets_a_stream_of_its_own(self):
+        """The DAC is told when a stream starts: a new one where it changes."""
+        for n in (2, 3):
+            self.p.disc.now["tracks"][n - 1]["emphasis"] = True
+        self.play()
+        self.at(99)
+        for _ in range(2):
+            self.p.state = "STOPPED"
+            self.p.watch()
+            self.p.started_at -= 10
+            self.at(self.p.stream["length"] - 1)
+        self.assertEqual(self.p.started, [self.U % "1", self.U % "2-3.emphasis", self.U % "4"])
+
+    def test_a_whole_disc_with_pre_emphasis_has_no_gaps(self):
+        for t in self.p.disc.now["tracks"]:
+            t["emphasis"] = True
+        self.play()
+        self.assertEqual(self.at(161)[1], "Song 3")
+        self.assertEqual(self.p.started, [self.U % "1-2-3-4.emphasis"])
 
     def test_the_time_of_the_song_before_is_not_believed(self):
         self.p.play(self.p.disc.items(), 1)

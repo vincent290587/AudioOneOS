@@ -144,6 +144,8 @@ class ServiceTest(unittest.TestCase):
         self.svc.forget()
         self.svc.look()
         self.assertEqual([t["n"] for t in self.svc.status()["tracks"] if t["emphasis"]], [3])
+        r = self.open(f"/{self.svc.disc.id}/3.emphasis.wav")    # the same sound
+        self.assertEqual((r.status, r.read()[44:]), (200, self.sound(3)))
 
     def test_tracks_in_a_row_without_a_gap(self):
         for row in ([1, 2, 3, 4], [2], [4, 2, 3], [3, 4]):

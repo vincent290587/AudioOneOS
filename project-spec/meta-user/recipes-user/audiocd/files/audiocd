@@ -10,6 +10,8 @@ client; the page never talks to it.
   GET  /disc                what is in the drive (JSON)
   GET  /art                 its cover
   GET  /<id>/1-2-3.wav      these tracks in a row; Range works, for seeking
+  GET  /<id>/2.emphasis.wav the same sound; the name tells gmrender to announce
+                            pre-emphasis to the DAC
   POST /eject
 
 Titles and covers come from MusicBrainz and the Cover Art Archive. Only the
@@ -149,7 +151,7 @@ class Image:
 class Disc:
     """The audio tracks of a disc: self.tracks = {number: (start, sectors)}.
     self.emphasis: those recorded with the treble boosted (50/15 us), for the
-    player to undo. We don't: the page tells. Only the track list's flag is
+    player to undo. The DAC does, when S/PDIF tells it to. Only the track list's flag is
     read; a few discs have it in the subcode alone, or nowhere."""
 
     def __init__(self, toc, end, barcode=""):
@@ -724,7 +726,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?")[0] == "/art":
             art = svc.names.art if svc.names else None
             return self.send(200, art, "image/jpeg") if art else self.send(404, {"error": "no cover"})
-        m = re.fullmatch(r"/([\w.-]+)/(\d+(?:-\d+)*)\.wav", self.path)
+        m = re.fullmatch(r"/([\w.-]+)/(\d+(?:-\d+)*)(?:\.emphasis)?\.wav", self.path)
         s, reader = svc.stream(m[1], [int(x) for x in m[2].split("-")]) if m else (None, None)
         if not s:
             return self.send(404, {"error": "not in the drive"})
