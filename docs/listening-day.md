@@ -46,11 +46,15 @@ Turn the volume back down after 7. Then, with music and the picture on:
 | 9 | Unplug the HDMI cable, plug it back in | |
 | 10 | TV to standby and on again: the music must go on | |
 
-The M-DAC's own check says "replay the test file" for our six `PerfectTest` files
-(`sudo mdac-play`, 30 December 2026). That says nothing about the box: Audiolab's
-check knows only the files of its own generator, reported to be one at 16/44.1 and
-one at 24/96, and an M-DAC owner got the same message with other files. Ours come
-from elsewhere. To do again once we have Audiolab's two files.
+**The M-DAC's own check: passed on 30 December 2026.** "Data is accurate" for both
+of Audiolab's files, 16-bit/44.1 kHz and 24-bit/96 kHz: bit-perfect up to the inside
+of the M-DAC. To repeat it: stop the music, choose the M-DAC's bit-perfect test, then
+(5 minutes per file)
+
+    ssh -t petalinux@192.168.1.47 'cd ~/mdac && sudo mdac-play audiolab-16-44.wav audiolab-24-96.wav'
+
+Only these two files work, made by Audiolab's own generator. With others, such as our
+six `PerfectTest` files, it says "replay the test file".
 
 **If something is wrong**: note the time and the row, and leave the box on; the
 monitor keeps a log. Wrong only with HDMI on: unplug it, the music side can stay
