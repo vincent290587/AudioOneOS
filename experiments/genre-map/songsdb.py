@@ -14,6 +14,7 @@ sys.path.insert(0, "box"); sys.dont_write_bytecode = True
 from songs import key, title, ODD
 from shelf import AGAIN, ASKED, SCHEMA, SPOTIFY, short
 FILE = "songs.db"
+NAMESAKES = {"zzz", "kingkhan"}      # the box searches by name, and for these it found somebody else
 load = lambda f, d: json.load(open(f)) if os.path.exists(f) else d
 # On the box. The songs in its memory are from searches before there was a finds.db; only the songs are read
 THERE = r'''
@@ -86,6 +87,8 @@ def merge(out, was, box, now):
     """out: the lists' rows, without a date, to which the box's are added. was:
     songs.db so far, (songs, looked); box: what fetch says."""
     now, looked = int(now), {}
+    was = [r for r in was[0] if r[0] not in NAMESAKES or len(r) > 7 and r[7] == "listenbrainz"], was[1]
+    box = {**box, "song": [r for r in box["song"] if r[0] not in NAMESAKES or r[7] == "nightly"], "memory": {k: l for k, l in box["memory"].items() if k not in NAMESAKES}}
     # until 2026-12-29 there were no dates, only 0 for the lists' songs
     was = [r if len(r) > 7 else (*r[:6], now, "box" if r[6] else "listenbrainz", 0) for r in was[0]], was[1]
     old = {(r[0], r[1]): r for r in was[0] if r[7] == "listenbrainz"}

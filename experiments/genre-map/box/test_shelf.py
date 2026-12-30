@@ -97,5 +97,9 @@ class Shelves(unittest.TestCase):
         self.pc([("a", t, t.lower()) for t in ("One", "Two", "Three")]); s = self.box(); T = {"f1": {"k": "a", "own": True, "a": "A", "t": "", "uri": "", "img": "", "liked": [], "night": ["Two"]}, "s1": {"k": "a", "own": True, "a": "A", "t": "", "uri": "", "img": "", "liked": []}}
         p = songs.Songs(None, T, shelf=s); self.assertEqual(p.known("f1")["uri"], "spotify:track:two"); self.assertTrue(p.known("s1")["uri"])
 
+    def test_songs_of_a_namesake_stay_away(self):
+        row = lambda k, n, src: (k, n, n, "i" + n, "", 0, int(self.t), src, 1); box = {"song": [row("zzz", "wrong", "box"), row("zzz", "night", "nightly"), row("a", "one", "box")], "looked": [], "memory": {"zzz": [{"t": "Bad", "uri": "spotify:track:9"}]}}
+        out, _ = songsdb.merge({("zzz", "grip"): ("zzz", "grip", "Grip", "g", "", 0)}, ([row("zzz", "old", "box")], []), box, self.t); self.assertEqual(sorted(out), [("a", "one"), ("zzz", "grip"), ("zzz", "night")])
+
 
 if __name__ == "__main__": unittest.main()
