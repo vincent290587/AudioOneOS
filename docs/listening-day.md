@@ -14,9 +14,15 @@ on the TV.
 
 - M-DAC on the box's coax output, that input selected. **Start with a low volume.**
 - HDMI cable out.
-- The box runs the latest bundle: http://192.168.1.33/status opens, no red.
+- The box runs the latest bundle: http://192.168.1.47/status opens, no red.
 
 ## 1. The sound, without and with HDMI (25 min)
+
+**Done on 30 December 2026** (bundle 20261230143531): radio, media server and Spotify,
+without and with HDMI: no click, nothing that disturbed. The monitor agrees: no
+breaks, clicks or parity errors, and the five songs played to their end were
+bit-perfect (two at 96 kHz, three at 44.1). Not reported: AirPlay, the paused noise
+check (row 7), and what the M-DAC showed for its own check.
 
 Everything twice: first with the HDMI cable out, then with the TV on and showing
 the box. Listen for clicks, dropouts, a missing start of a song, hiss or hum in
@@ -43,7 +49,7 @@ Turn the volume back down after 7. Then, with music and the picture on:
 The M-DAC's own check (music stopped; it plays the six `PerfectTest` files, and
 the M-DAC shows whether they arrive bit-perfect):
 
-    ssh -t -o HostKeyAlias=192.168.1.47 petalinux@192.168.1.33 'sudo mdac-play'
+    ssh -t petalinux@192.168.1.47 'sudo mdac-play'
 
 **If something is wrong**: note the time and the row, and leave the box on; the
 monitor keeps a log. Wrong only with HDMI on: unplug it, the music side can stay
@@ -75,7 +81,7 @@ flag. See `docs/pre-emphasis-test.md`.
 
 ## 4. Kept radio songs (10 min)
 
-On http://192.168.1.33/#/kept, play five songs, from FIP and Radio Paradise.
+On http://192.168.1.47/#/kept, play five songs, from FIP and Radio Paradise.
 
 | Song | Start: too early, right, cut | End: too late, right, cut |
 |---|---|---|
