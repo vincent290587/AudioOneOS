@@ -16,7 +16,8 @@ SPOTIFY, COVERS = "spotify:track:", "https://coverartarchive.org/release/"
 # ListenBrainz too, by this box (nightly.py)
 SCHEMA = """create table if not exists song (k text, n text, t text, id text, img text, r integer, at integer, src text, sure integer, primary key (k, n)) without rowid;
 create table if not exists looked (k text primary key, at integer) without rowid;"""
-# when an artist was last asked about at night, and who that is; it stays here
+# when ListenBrainz was last asked about an artist, and who that is (at 0: only that is known).
+# In songs.db what the PC asked, in finds.db what this box did at night; there it stays
 ASKED = "create table if not exists asked (k text primary key, at integer, mb text) without rowid;"
 # addresses that didn't play: how often, and when last. Once is a suspicion, and the song
 # rests for a day; twice, or once for sure, and the address is never used again. It stays here too
@@ -186,8 +187,15 @@ class Shelf:
         return {k: (n, at or time.time()) for k, (n, at) in out.items()}
 
     def asked(self):
+        """artist -> (when last asked about, who it is, when by this box)"""
+        out = {}
         with self.lock:
-            return {k: (at, mb) for k, at, mb in self.finds.execute("select k, at, mb from asked")} if self.finds else {}
+            for c in self.files:
+                if c.execute("select 1 from sqlite_master where name = 'asked'").fetchone():        # an older songs.db has none
+                    for k, at, mb in c.execute("select k, at, mb from asked").fetchall():
+                        was = out.get(k, (0, None, 0))
+                        out[k] = max(at, was[0]), mb or was[1], at if c is self.finds else 0
+        return out
 
     def asked_since(self, t):
         with self.lock:

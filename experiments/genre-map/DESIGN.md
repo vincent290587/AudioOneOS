@@ -227,7 +227,9 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
   from any source and hasn't for ten minutes, it asks ListenBrainz about artists with fewer than three songs,
   then about those asked or filled in longest ago, more than 90 days. 500 artists at most.
   One question at a time, with the PC's rests when they are busy, and while MusicBrainz rests it goes on with the
-  artists it needn't ask there; music ends it at once. The PC's
+  artists it needn't ask there, trying MusicBrainz every half hour at least until five; music ends it at once.
+  `songs.db` tells it whom the PC asked already and who they are (`asked`), and the PC hears the same
+  from it: in the first night 104 of 111 had been asked before, in vain. The PC's
   collectors keep out of those hours, for the two count as one there. It writes only
   `finds.db`, as "nightly": that counts over the PC's lists, but never over what a search on
   Spotify gave. An address stays as long as ListenBrainz still names it for the song.

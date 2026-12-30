@@ -13,7 +13,7 @@ sys.path.insert(0, "box"); sys.dont_write_bytecode = True
 from collect_lib import LB, Later, fetch
 from songs import key, title
 from nightly import PLAIN as FEW, top       # artists with fewer known songs than FEW
-import uris
+import songsdb, uris
 from living import Web
 TOKEN = open(os.path.expanduser("~/listenbrainz.token")).read().strip() if os.path.exists(os.path.expanduser("~/listenbrainz.token")) else ""
 load = lambda f, d: json.load(open(f)) if os.path.exists(f) else d
@@ -46,10 +46,9 @@ def main():
         if have.get(uris.ident(p["a"], p["t"])): pool.setdefault(key(p["a"]), set()).add(title(p["t"]))
     for t in towns.values():
         a = artist.setdefault(t["k"], {"a": t["a"], "mb": None, "liked": 0}); a["mb"] = a["mb"] or t.get("mb"); a["liked"] = len(t["liked"]) or a["liked"]
-    ids, near, web, n = {}, load("near.json", {}), Who(), 0
-    for m, (a, _) in load("names.json", {}).items(): ids.setdefault(key(a), []).append(m)
-    who = lambda k: artist[k]["mb"] or (ids[k][0] if len(ids.get(k, ())) == 1 else None) or (near.get(k) or {}).get("mb")
-    todo = sorted((k for k in artist if k not in tops and len(pool.get(k, ())) < FEW), key=lambda k: (not who(k), -artist[k]["liked"], len(pool.get(k, ()))))
+    web, n, box = Who(), 0, {k: (at, mb) for k, at, mb in songsdb.before()}     # what the box asked needn't be asked again
+    ids = {**{k: mb for k, (_, mb) in box.items() if mb}, **songsdb.ids(towns)}; who = ids.get
+    todo = sorted((k for k in artist if k not in tops and not box.get(k, (0,))[0] and len(pool.get(k, ())) < FEW), key=lambda k: (not who(k), -artist[k]["liked"], len(pool.get(k, ()))))
     print(len(todo), "artists to ask about,", sum(not who(k) for k in todo), "of them first who they are", flush=True)
     try:
         for k in todo:

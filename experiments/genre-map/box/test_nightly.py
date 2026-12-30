@@ -112,8 +112,20 @@ class Night(unittest.TestCase):
         def some(r, timeout=0):
             if "musicbrainz" in r.full_url: self.asked.append((self.t, r)); raise OSError
             return real(r, timeout)
-        with unittest.mock.patch.object(nightly.urllib.request, "urlopen", some): self.assertIn(j.once(), ("MusicBrainz stayed busy", "it is 5 o'clock"))
+        with unittest.mock.patch.object(nightly.urllib.request, "urlopen", some): self.assertEqual(j.once(), "it is 5 o'clock")
         self.assertEqual(self.names(), ["B"]); self.assertLessEqual(len(self.asked), len(nightly.PAUSES) + 4); self.assertEqual(list(self.s.asked()), ["b"])
+        m = [t for t, r in self.asked if "musicbrainz" in r.full_url]; self.assertEqual([round(b - a) for a, b in zip(m, m[1:])][:10], [*nightly.PAUSES, 1800])      # the last step again, until five
+
+    def test_what_the_pc_asked(self):
+        """Not again within a month; who they are, needn't be asked; an address that died since, is."""
+        self.top = {"idC": ["One"]}; self.ids = {"One": ["1"]}; j = self.job("ABCD", [("d", "Dead", "x", "listenbrainz", 1)]); [j.pick.towns[i].update(mb=None) for i in "0123"]
+        tops = {"a": {"a": "A", "mb": "idA", "s": [["Gone", "", "r", ""]]}, "b": {"a": "B", "mb": "idB", "s": [["Later", "", "r", ""]]}, "d": {"a": "D", "mb": "idD", "s": []}}
+        l = songsdb.answered(tops, {"a/gone": ""}, {"b": "idB", "c": "idC"}, [], [], self.t); self.assertEqual(l, {"a": (int(self.t), "idA"), "b": (0, "idB"), "c": (0, "idC"), "d": (int(self.t), "idD")})
+        c = sqlite3.connect(self.d + "/songs.db"); c.executemany("insert into asked values (?, ?, ?)", [(k, *x) for k, x in l.items()]); c.commit(); c.close(); self.s.fail("d", "spotify:track:x", True)
+        self.assertEqual(songsdb.before(self.d + "/songs.db"), [(k, *x) for k, x in sorted(l.items())]); j.once(); n = [r.full_url.rsplit("/", 1)[1] for _, r in self.asked if "top-rec" in r.full_url]
+        self.assertEqual((n[0], sorted(n)), ("idD", ["idB", "idC", "idD"])); self.assertFalse([1 for _, r in self.asked if "musicbrainz" in r.full_url])
+        self.t += 9 * DAY; self.assertEqual(j.artists(self.t), []); self.t += 22 * DAY; self.assertIn("a", [x[0] for x in j.artists(self.t)])
+        mine = self.s.finds.execute("select k, at, mb from asked").fetchall(); home = songsdb.answered(tops, {}, {}, [("a", 5, "idA")], mine, self.t); self.assertEqual(home["a"], (5, "idA")); self.assertEqual(home["c"][1], "idC"); self.assertGreater(home["c"][0], 0)
 
     def test_the_trace_says_it_all(self):
         self.top = {"mA": ["One", "Two"]}; self.ids = {"One": ["1"]}; self.bad = lambda n: b"<html>" if n < 3 else b'{"x": 1}' if n == 7 else None; j = self.job("AB"); self.loud = True; j.once(); j.once(); self.loud = False; self.t += 700; j.once(); l = open(self.d + "/log").read().splitlines(); t = [x[20:] for x in l]

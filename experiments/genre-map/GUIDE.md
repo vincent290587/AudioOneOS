@@ -140,7 +140,8 @@ The box does the same by itself, from 3 to 5 at night when nothing plays, for up
 with few songs, then the oldest addresses. For this it needs the token once: `./send.sh --key`.
 What came of it: on the box, `~/genre-map/nightly.log`, every artist and every rest, also after a restart; the last
 line of a night sums it up. Off: `touch ~/genre-map/nightly.off` there; on
-again: delete that file. The scripts here wait during those two hours.
+again: delete that file. The scripts here wait during those two hours. Neither
+asks again within a month what the other did: `songsdb.py` and `send.sh` tell them.
 
 How many searches the box did, and when Spotify said no: `ssh` to it, `audiolib searches`.
 Before trying things out there, `audiolib searches allow 15 60`: no more than 15 in the

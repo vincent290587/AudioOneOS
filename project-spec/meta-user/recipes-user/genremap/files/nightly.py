@@ -108,11 +108,9 @@ class Calm(Web):
             except ValueError:
                 why = "a page for browsers"
             site.busy += 1
-            if site.step >= len(PAUSES):
-                if site is self.lb:
-                    raise Stop("ListenBrainz stayed busy")
-                self.leave_be(site, 86400)
-            site.fine, s = 0, max(PAUSES[site.step], min(wait, 7200))
+            if site.step >= len(PAUSES) and site is self.lb:
+                raise Stop("ListenBrainz stayed busy")
+            site.fine, s = 0, max(PAUSES[min(site.step, len(PAUSES) - 1)], min(wait, 7200))      # MusicBrainz: every half hour, until five
             site.step += 1
             self.trace("%s is busy (%s): resting %d s", r.host, why, s)
             self.leave_be(site, s)
@@ -189,9 +187,9 @@ class Nightly:
         asked, have = self.shelf.asked(), self.shelf.count()
         broken, new, few, old = self.shelf.broken(), [], [], []
         for k, (a, mb) in who.items():
-            at, was = asked.get(k, (0, None))
+            at, was, mine = asked.get(k, (0, None, 0))      # by the PC or here; mine: here
             n, first = have.get(k, (0, 0))
-            if broken.get(k, 0) > at:       # an address was given up: is there another?
+            if broken.get(k, 0) > mine:     # an address was given up: is there another?
                 new.append((0, n, random.random(), k, a, mb or was))
             elif n < shelf.LEAST:
                 if now - at >= shelf.AGAIN:
@@ -276,8 +274,6 @@ class Nightly:
                 rests = self.web.mb.until - time.monotonic()
                 x = next((x for x in wait if x[2] or rests <= 0), None)     # who it is, is known; or can be asked
                 if not x:
-                    if rests > 7200:
-                        raise Stop("MusicBrainz stayed busy")
                     self.web.rest_for(rests)
                     continue
                 k, a, mb = x
