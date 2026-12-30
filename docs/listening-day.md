@@ -21,8 +21,8 @@ on the TV.
 **Done on 30 December 2026** (bundle 20261230143531): radio, media server and Spotify,
 without and with HDMI: no click, nothing that disturbed. The monitor agrees: no
 breaks, clicks or parity errors, and the five songs played to their end were
-bit-perfect (two at 96 kHz, three at 44.1). Not reported: AirPlay, the paused noise
-check (row 7), and what the M-DAC showed for its own check.
+bit-perfect (two at 96 kHz, three at 44.1). Not reported: AirPlay and the paused
+noise check (row 7).
 
 Everything twice: first with the HDMI cable out, then with the TV on and showing
 the box. Listen for clicks, dropouts, a missing start of a song, hiss or hum in
@@ -46,10 +46,11 @@ Turn the volume back down after 7. Then, with music and the picture on:
 | 9 | Unplug the HDMI cable, plug it back in | |
 | 10 | TV to standby and on again: the music must go on | |
 
-The M-DAC's own check (music stopped; it plays the six `PerfectTest` files, and
-the M-DAC shows whether they arrive bit-perfect):
-
-    ssh -t petalinux@192.168.1.47 'sudo mdac-play'
+The M-DAC's own check says "replay the test file" for our six `PerfectTest` files
+(`sudo mdac-play`, 30 December 2026). That says nothing about the box: Audiolab's
+check knows only the files of its own generator, reported to be one at 16/44.1 and
+one at 24/96, and an M-DAC owner got the same message with other files. Ours come
+from elsewhere. To do again once we have Audiolab's two files.
 
 **If something is wrong**: note the time and the row, and leave the box on; the
 monitor keeps a log. Wrong only with HDMI on: unplug it, the music side can stay
@@ -57,6 +58,10 @@ as it is. Wrong also with HDMI out: it may be the new design, tell Claude before
 going back to an older version.
 
 ## 2. The Philips 55OLED706 (15 min)
+
+**30 December 2026:** picture, favourites and remote work, also after unplugging and
+plugging in. The double arrow (fast forward) now means next song, in the next bundle.
+Not reported: colours, edges, rows 6 and 7.
 
 So far only a Panasonic of 2011 was tried. In the TV's settings, switch EasyLink
 on. Plug in, choose the input, wait 10 s.

@@ -174,7 +174,8 @@ class Remote:
 
     KEYS = {0x00: "ok", 0x01: "up", 0x02: "down", 0x03: "left", 0x04: "right",
             0x0D: "back", 0x44: "play", 0x45: "stop", 0x46: "pause", 0x61: "playpause",
-            0x4B: "next", 0x4C: "previous", 0x60: "play"}
+            0x4B: "next", 0x4C: "previous", 0x60: "play",
+            0x49: "next", 0x48: "previous"}     # fast forward, rewind (seen: Philips)
     TV, ALL = 0, 15
 
     def __init__(self, path="/dev/cec0", name="AudioOne"):
