@@ -102,4 +102,14 @@ class Shelves(unittest.TestCase):
         out, _ = songsdb.merge({("zzz", "grip"): ("zzz", "grip", "Grip", "g", "", 0)}, ([row("zzz", "old", "box")], []), box, self.t); self.assertEqual(sorted(out), [("a", "one"), ("zzz", "grip"), ("zzz", "night")])
 
 
+    def test_guests(self):
+        """The artists of the line-ups the box found come home, and who they are goes back with songs.db."""
+        os.makedirs(self.d + "/home/genre-map"); json.dump({"f-1": {"k": "a", "a": "A", "uri": "", "at": 1}, "f-2": {"k": "b", "a": "B", "mb": "idB"}, "f-3": {"k": "c", "a": "C", "gone": True}, "f-4": {"at": 1}}, open(self.d + "/home/genre-map/festivals.json", "w"))
+        got = self.home()["guests"]; self.assertEqual(got, {"f-1": {"k": "a", "a": "A", "mb": None}, "f-2": {"k": "b", "a": "B", "mb": "idB"}})
+        there = {songsdb.GUESTS: got, "towns.json": {"t": {"k": "d", "a": "D", "mb": "idD"}}, "who.json": {"a": "idA"}}
+        with unittest.mock.patch.object(songsdb, "load", lambda f, d: there.get(f, d)):
+            self.assertEqual({t["k"] for t in songsdb.people().values()}, {"a", "b", "d"}); who = songsdb.ids(songsdb.people())
+        self.assertEqual(who, {"a": "idA", "b": "idB", "d": "idD"}); self.assertEqual(songsdb.answered({}, {}, who, [], [], self.t)["a"], (0, "idA"))
+
+
 if __name__ == "__main__": unittest.main()

@@ -4,7 +4,8 @@
     python3 whois.py artist.tar.xz     https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/
                                        (2 GB, twice a week; read as it is, some minutes)
 
-Only artists whose id isn't known yet. One of that name: it is them. Several: the one far
+Only artists whose id isn't known yet: the map's, and those of the line-ups the box found
+(guests.json; `python3 songsdb.py HOST` fetches them first). One of that name: it is them. Several: the one far
 more listened to than the others (ListenBrainz), else nobody, for a wrong artist is worse than
 none. By another name of theirs (alias) only if nobody has it as the first name. A duo
 ("A b2b B") is found only if the list has it as such. tops.py and songsdb.py use what it finds,
@@ -59,7 +60,7 @@ def choose(found, heard):
 
 def main():
     from collect_lib import LB, fetch
-    towns, asked = songsdb.load("towns.json", {}), {k for k, at, _ in songsdb.before() if at}
+    towns, asked = songsdb.people(), {k for k, at, _ in songsdb.before() if at}
     known = songsdb.ids(towns); want = {t["k"]: t["a"] for t in towns.values() if t["k"] not in known and t["k"] not in asked}
     print(len(want), "artists to look for", flush=True)
     p = subprocess.Popen(["tar", "xJOf", sys.argv[1], "mbdump/artist"], stdout=subprocess.PIPE); found, room = [], threading.Semaphore(6)

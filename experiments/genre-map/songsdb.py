@@ -13,13 +13,13 @@ import json, os, sqlite3, subprocess, sys, time
 sys.path.insert(0, "box"); sys.dont_write_bytecode = True
 from songs import key, title, ODD
 from shelf import AGAIN, ASKED, SCHEMA, SPOTIFY, short
-FILE = "songs.db"
+FILE, GUESTS = "songs.db", "guests.json"      # GUESTS: artists of the line-ups the box found by itself, who aren't in towns.json
 NAMESAKES = {"zzz", "kingkhan"}      # the box searches by name, and for these it found somebody else
 load = lambda f, d: json.load(open(f)) if os.path.exists(f) else d
 # On the box. The songs in its memory are from searches before there was a finds.db; only the songs are read
 THERE = r'''
 import json, os, sqlite3
-g = os.path.expanduser("~/genre-map/"); out = {"song": [], "looked": [], "asked": [], "memory": {}}
+g = os.path.expanduser("~/genre-map/"); out = {"song": [], "looked": [], "asked": [], "memory": {}, "guests": {}}
 for f in ("site/songs.db", "finds.db"):
     if os.path.exists(g + f):
         c = sqlite3.connect("file:%s?mode=ro" % (g + f), uri=True, timeout=20)
@@ -27,6 +27,8 @@ for f in ("site/songs.db", "finds.db"):
         if f == "finds.db" and c.execute("select 1 from sqlite_master where name = 'asked'").fetchone(): out["asked"] = c.execute("select k, at, mb from asked").fetchall()
 try: out["memory"] = {k: m["more"] for k, m in json.load(open(g + "memory.json")).items() if m.get("more")}
 except FileNotFoundError: pass
+try: out["guests"] = {i: {"k": t["k"], "a": t["a"], "mb": t.get("mb")} for i, t in json.load(open(g + "festivals.json")).items() if t.get("k") and t.get("a") and not t.get("gone")}
+except (FileNotFoundError, ValueError): pass
 print(json.dumps(out))
 '''
 
@@ -52,6 +54,11 @@ def lists():
             for k, l in y.items():
                 for t in l: add(k, t, "", 90)
     return out
+
+
+def people():
+    """The map's artists, and those of the line-ups the box found, as main() last fetched them"""
+    return {**load(GUESTS, {}), **load("towns.json", {})}
 
 
 def ids(towns):
@@ -121,9 +128,12 @@ def main():
     if os.path.exists(FILE):
         c = sqlite3.connect(FILE); was = c.execute("select * from song").fetchall(), c.execute("select * from looked").fetchall(); c.close()
     box = fetch(sys.argv[1]) if sys.argv[1:] else {"song": [], "looked": [], "asked": [], "memory": {}}
+    if box.get("guests"):
+        with open(GUESTS + ".new", "w") as f: json.dump(box["guests"], f, ensure_ascii=False)
+        os.replace(GUESTS + ".new", GUESTS)
     out, looked = merge(lists(), was, box, time.time())
     if len(out) < .8 * len(was[0]): sys.exit("Only %d songs, there were %d: is a list missing? songs.db is as it was" % (len(out), len(was[0])))
-    asked = answered(load("tops.json", {}), load("uris.json", {}), ids(load("towns.json", {})), before(), box["asked"], time.time())
+    asked = answered(load("tops.json", {}), load("uris.json", {}), ids(people()), before(), box["asked"], time.time())
     write(FILE, out, looked, asked)
     print(len(out), "songs by", len({k for k, _ in out}), "artists;", sum(r[7] == "box" for r in out.values()), "found by the box,", sum(r[7] == "nightly" for r in out.values()), "at night,", sum(not r[3] for r in out.values()), "not on Spotify;", os.path.getsize(FILE) // 1024, "KB")
     print(sum(bool(at) for at, _ in asked.values()), "artists asked about,", sum(not at for at, _ in asked.values()), "more whose id is known")

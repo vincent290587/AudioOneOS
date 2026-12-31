@@ -236,6 +236,7 @@ the same however written: `key()` in `songs.py`, `plain()` in the page.
 - **Who an artist is, from MusicBrainz' own list** (user; `whois.py`). On 30 December 2026 its server
   answered 9 questions in 90 minutes. In the list, 391 of 525 were clear. Of several with the same name only one that is listened to ten
   times as much as the next is taken, or one chosen by hand: a wrong artist is worse than none.
+  The box's own line-ups count too (`guests.json`): on 31 December 2026 all 33 artists its night couldn't ask about were theirs.
 - **An address that doesn't play** (`dead` in `finds.db`). Spotify's client says "ok" to it; in the
   queue it never appears, and as the first song it makes everything silent (tried on
   29 December 2026). If other songs of the same commit did arrive or play, it is never used again.

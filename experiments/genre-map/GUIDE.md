@@ -128,7 +128,8 @@ the user token of a free ListenBrainz account (their site, Settings) in `~/liste
 
 MusicBrainz must say who an artist is, and its server is often too busy for hundreds of them (after a new festival, say).
 Then take its whole list: `artist.tar.xz` from https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/ (2 GB, check it
-against `SHA256SUMS`), `python3 whois.py artist.tar.xz` (3 minutes), then `tops.py`. Look at `who_found.json`, where
+against `SHA256SUMS`), `python3 songsdb.py audioone.local` (also brings the artists of the line-ups the box found
+by itself), `python3 whois.py artist.tar.xz` (3 minutes), then `tops.py`. Look at `who_found.json`, where
 several have the same name, and put your choices into `HAND` in `whois.py`. The download can go afterwards.
 
 All of them go into `songs.db`, which `send.sh` makes and sends, after fetching what the box
