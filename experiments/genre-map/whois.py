@@ -27,6 +27,7 @@ HAND = {"antal": "8db522dd-6eab-4515-b67f-f9e42c5940da", "batu": "b46f48c4-dc1b-
         "kele": "20b93f37-ab3c-4ed0-bf70-b61978f00e99", "zohar": "4b39f870-9755-40f4-995e-1bfc2e9caf6e", "maha": "a58269a2-0d1e-4ea6-9bb5-1ed842b01434",
         "chamos": "25530468-2b01-45a0-a322-cf7d6c51bcb0", "grca": "ed888731-c3f3-452a-a597-26364d917855", "carlosvaldes": "fc532018-b9de-4bba-9fa6-54592326554a",
         "nala": "a4c494f6-4109-4a35-b5ce-3e26ca80afc6", "harrymack": "7195d59c-423c-4122-a2cb-404e2bf9c902", "cinnaman": "cf75d2a8-58e3-4df8-86c2-6559800ef4d8",
+        "spray": "e599a8e0-3082-45b2-8eab-2ae0c7919cfc", "elmer": "60a1bba7-3af6-4426-be83-84366b8f7097", "dreamboat": "bbcca699-3779-4598-b394-44849ad252fa",      # Down The Rabbit Hole 2027, by the festival's own pages
         **dict.fromkeys("kat arnold bella versus vasco darwin sese salome alia deathfromabove fulco mendel lewisevans bronka srene denachtwacht mrjoe".split())}
 FAR = 10        # so many times as much listened to
 
