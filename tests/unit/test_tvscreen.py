@@ -268,6 +268,23 @@ class AppTest(unittest.TestCase):
         v = T.now_view(self.model)
         self.assertEqual((v["title"], v["art"]), (long, self.model.api + air["art"]))
 
+    def test_an_evening_of_covers_takes_little_memory(self):
+        page = T.Page(960, 540)
+        big, small = page.px(800), page.px(244)
+        img = Image.new("RGB", (960, 540))
+        for i in range(30):
+            page.picture(img, Image.new("RGB", (big, big), (i, 0, 0)), (0, 0, big), "radio")
+            self.assertLessEqual(sum(k[1] ** 2 for k in page.pics), 6 * big ** 2)
+        self.assertEqual(len(page.pics), 6)
+        # the favourites stay beside the song: drawn again, nothing is made anew
+        arts = [(Image.new("RGB", (small, small)), small) for _ in range(6)]
+        arts.append((Image.new("RGB", (big, big)), page.px(500)))
+        for n in range(2):
+            was = dict(page.pics)
+            for art, s in arts:
+                page.picture(img, art, (0, 0, s), "radio")
+        self.assertEqual({k: id(p) for k, p in page.pics.items()}, {k: id(p) for k, p in was.items()})
+
     def test_larger_cover_or_the_given_one(self):
         u = "https://i.scdn.co/image/ab67616d00001e02d2"
         self.app.sized(640, 360)
